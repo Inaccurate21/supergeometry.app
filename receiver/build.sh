@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the receiver for each system into receiver/dist/ (the app offers these to download, from the
-# "updates" branch on GitHub: receiver/dist/...).
+# Builds the receiver for each system into receiver/dist/. A release copies them into odbiornik/ on the
+# "updates" branch, and its workflow makes the GitHub release odbiornik-<version> the app downloads from.
 #   bash receiver/build.sh
 # Windows: one .exe without a console window. macOS: an app bundle in a .zip (keeps it runnable), Apple
 # silicon and Intel. Linux: one file.

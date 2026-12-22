@@ -129,18 +129,18 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 ### B. Szkic
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
-| L19 | Okrąg styczny do 2 i do 3 elementów (w szkicu 3D) | SC | ~ | w 2D jest „Okrąg styczny” |
+| L19 | Okrąg styczny do 2 i do 3 elementów (w szkicu 3D) | SC | ✓ | Okrąg › Styczny do 2 (promień) / Styczny do 3 – wiązania Styczne |
 | L20 | Linie konstrukcyjne: dwusieczna, styczna z punktu, wspólna styczna dwóch okręgów, pod kątem, równoległa/prostopadła przez punkt | SC | ~ | mamy linię konstrukcyjną i styczną w 2D |
 | L21 | Prostokąt od środka boku | SC | **✓** | zrobione 22.12; mała rzecz |
-| L22 | Szczelina łukowa przez 3 punkty | SC | ~ | mamy szczelinę łukową ze środka |
+| L22 | Szczelina łukowa przez 3 punkty | SC | ✓ | Szczelina › Łukowa (3 punkty), z wiązaniami |
 | L23 | Splajn: stopień 5, z węzłami, „w tolerancji” z punktów | SC | ~ | |
 | L24 | Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności | SC | ~ | |
-| L25 | Krzywa izoparametryczna ściany do szkicu | SC, MC | ✗ | |
+| L25 | Krzywa izoparametryczna ściany do szkicu | SC, MC | ✓ | Rzutuj › Krzywe ściany (przez kliknięty punkt) |
 | L26 | Profil skrzydła (NACA) | SC | **✓** | zrobione 22.12; prosty generator |
-| L27 | Przekrój siatki (STL) jako krzywe szkicu | SC, MC | ✗ | przydatne przy odtwarzaniu części z druku/skanu |
+| L27 | Przekrój siatki (STL) jako krzywe szkicu | SC, MC | ✓ | Rzutuj › Przekrój – bryła lub siatka przecięta płaszczyzną szkicu, linie/łuki/okręgi/splajny |
 | L28 | Profil obrotowy (sylwetka bryły obrotowej) | SC | ~ | mamy sylwetkę |
-| L29 | „Luźne końce” – pokaż i zwiąż otwarte końce | SC | ~ | mamy „Zamknij szczeliny” |
-| L30 | Okno „Sprawdź szkic”: stopnie swobody, co nie jest związane | SC | ~ | kolory stanu są; okna z listą brak |
+| L29 | „Luźne końce” – pokaż i zwiąż otwarte końce | SC | ✓ | Sprawdź szkic: czerwone znaczniki, zaznacz krzywe, Zamknij szczeliny |
+| L30 | Okno „Sprawdź szkic”: stopnie swobody, co nie jest związane | SC | ✓ | Modyfikuj › Sprawdź szkic: swobodne sposoby zmiany, luźne krzywe (zaznaczane), otwarte końce |
 | L31 | Wiązanie krzywizny (G2) między splajnami w szkicu | SC | ~ | |
 | L32 | Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu) | SC | ✗ | dobre na tablet z rysikiem |
 | L33 | Przycinanie przeciągnięciem po ścieżce | SC | ✓/~ | „przeciągnij przez kilka” jest – do sprawdzenia |
@@ -149,7 +149,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L36 | Bloki w szkicu (grupa krzywych wstawiana wiele razy) | MC | ~ | bloki są w 2D |
 | L37 | Szkic główny dla kilku komponentów | MC | ✗ | |
 | L38 | Wydruk szablonu 1:1 ze szkicu | MC | ~ | mamy wydruk |
-| L39 | Wiązanie wielokąta (pilnuje foremności po edycji) | SC | ✗ | |
+| L39 | Wiązanie wielokąta (pilnuje foremności po edycji) | SC | ✓ | Zachowaj foremność na karcie Wielokąta; Rozbij, zachowaj foremność |
 
 ### C. Bryły
 | # | Funkcja | Kto | My | Uwagi |
@@ -304,7 +304,7 @@ Etap 4 planu (analiza): L92–L100.
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
 | A. Otwieranie i zapis plików | 2 | 4 | 12 |
-| B. Szkic | 4 | 12 | 5 |
+| B. Szkic | 11 | 8 | 2 |
 | C. Bryły | 11 | 3 | 5 |
 | D. Powierzchnie | 0 | 3 | 5 |
 | E. Geometria konstrukcyjna | 2 | 2 | 0 |
@@ -315,7 +315,7 @@ Etap 4 planu (analiza): L92–L100.
 | J. Elementy gotowe i generatory | 4 | 3 | 1 |
 | K. Wygląd, widok, render | 2 | 1 | 3 |
 | L. Praca, historia, ustawienia | 0 | 3 | 1 |
-| **Razem** | **39** | **41** | **49** |
+| **Razem** | **46** | **37** | **46** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -330,7 +330,7 @@ Etap 4 planu (analiza): L92–L100.
 
 ### Brak (✗) – według grup
 - **A. Otwieranie i zapis plików**: L2 Parasolid XT (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L6 `.3dm` z bryłami i blokami, L7 `.rvt` z kondygnacjami, L8 `.kicad_pcb` / Gerber jako płytka 3D, L9 Chmura punktów (`.ply`, `.xyz`, `.e57`): wstaw, wyrównaj, odchyłka od bryły, L10 Eksport URDF (robotyka), MJCF, SDF, L11 Eksport FBX, VRML, L15 Zapis z podpisem cyfrowym / weryfikacja podpisu, L17 Strona przeglądarki do udostępnienia (podgląd modelu w linku)
-- **B. Szkic**: L25 Krzywa izoparametryczna ściany do szkicu, L27 Przekrój siatki (STL) jako krzywe szkicu, L32 Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu), L37 Szkic główny dla kilku komponentów, L39 Wiązanie wielokąta (pilnuje foremności po edycji)
+- **B. Szkic**: L32 Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu), L37 Szkic główny dla kilku komponentów
 - **C. Bryły**: L48 Czop i gniazdo (mortise & tenon), L49 Cięcia nacinane do gięcia sklejki (kerf), L50 Frez krawędzi (ogee, wklęsły – profil routera), L51 Gięcie bryły wzdłuż osi (flex), L52 Panelizacja (podział na płyty)
 - **D. Powierzchnie**: L59 Powierzchnia brzegowa (boundary) z 3–4 krawędzi, L61 Dopasuj powierzchnię do krawędzi (match), L62 Powierzchnia środkowa (midsurface), L63 Morfowanie / wygładzanie (fair) powierzchni, L64 Przywróć przyciętą powierzchnię (untrim)
 - **F. Blacha i tworzywa**: L71 Przetłoczenie (bead), L73 Wciskane elementy złączne (nakrętki/kołki w blachę), L74 Kołnierz po ścieżce, L75 Perforacja (otwory w siatce na blasze), L76 Rozpoznaj blachę w zwykłej bryle
@@ -342,7 +342,7 @@ Etap 4 planu (analiza): L92–L100.
 
 ### Częściowo (~) – według grup
 - **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L14 Konwersja STL → STEP jednym poleceniem, L16 Pakiet rysunków (wszystkie arkusze naraz, PDF + DXF), L18 Odzyskiwanie po awarii z listą wersji do wyboru
-- **B. Szkic**: L19 Okrąg styczny do 2 i do 3 elementów (w szkicu 3D), L20 Linie konstrukcyjne: dwusieczna, styczna z punktu, wspólna styczna dwóch okręgów, pod kątem, równoległa/prostopadła przez punkt, L22 Szczelina łukowa przez 3 punkty, L23 Splajn: stopień 5, z węzłami, „w tolerancji” z punktów, L24 Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności, L28 Profil obrotowy (sylwetka bryły obrotowej), L29 „Luźne końce” – pokaż i zwiąż otwarte końce, L30 Okno „Sprawdź szkic”: stopnie swobody, co nie jest związane, L31 Wiązanie krzywizny (G2) między splajnami w szkicu, L34 Rzutowanie szkicu na powierzchnię zakrzywioną, L36 Bloki w szkicu (grupa krzywych wstawiana wiele razy), L38 Wydruk szablonu 1:1 ze szkicu
+- **B. Szkic**: L20 Linie konstrukcyjne: dwusieczna, styczna z punktu, wspólna styczna dwóch okręgów, pod kątem, równoległa/prostopadła przez punkt, L23 Splajn: stopień 5, z węzłami, „w tolerancji” z punktów, L24 Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności, L28 Profil obrotowy (sylwetka bryły obrotowej), L31 Wiązanie krzywizny (G2) między splajnami w szkicu, L34 Rzutowanie szkicu na powierzchnię zakrzywioną, L36 Bloki w szkicu (grupa krzywych wstawiana wiele razy), L38 Wydruk szablonu 1:1 ze szkicu
 - **C. Bryły**: L54 Siatka komórek (cell grid) jako cecha, L56 Klon bryły (powiązana kopia), L57 Wyrównaj (Align) bryłę do bryły
 - **D. Powierzchnie**: L60 Przejście powierzchni (blend) z ciągłością G1/G2, L65 Odwróć normalną powierzchni, L66 Fazka/zaokrąglenie między powierzchniami
 - **E. Geometria konstrukcyjna**: L68 Płaszczyzna przez 2 krawędzie / przez oś i punkt / przez punkt prostopadle do linii, L69 Punkty: na ścieżce, średnia punktów, krawędź∩płaszczyzna, 3 płaszczyzny, 2 krawędzie, środek okręgu/kuli

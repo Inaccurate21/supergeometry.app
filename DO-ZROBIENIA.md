@@ -343,7 +343,7 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 - [x] **W aplikacji** (`src/io/lanSend.ts`, `src/ui/receiverWindow.ts`, APK: `lanRequest`/`lanFind`): Plik › Wyślij do slicera › „Na komputer w tej sieci” – sparowanie skanem QR, potem jedno kliknięcie; plik szyfrowany kluczem z parowania; gdy laptop nie odpowiada – komunikat i zapis pliku jak teraz.
 - Ograniczenie: działa z aplikacji na Androida (APK). Strona otwarta w przeglądarce telefonu nie może połączyć się z adresem w sieci domowej (blokada przeglądarek), więc tam zostaje udostępnienie / pobranie pliku albo synchronizacja projektów.
 - Nic nie idzie przez internet – tylko sieć domowa.
-- [ ] **Do wydania (za zgodą)**: pliki odbiornika (`bash receiver/build.sh` → `receiver/dist/`) jako wydanie GitHub `odbiornik-1.0.0` – przyciski „Pobierz” w aplikacji prowadzą tam; nowe APK z mostkiem sieciowym.
+- [x] **Wydane 22.12 razem z 1.10.44.0** (wydania `v1.10.44.0` i `odbiornik-1.0.0` na GitHubie): pliki odbiornika (`bash receiver/build.sh` → `receiver/dist/`) jako wydanie GitHub `odbiornik-1.0.0` – przyciski „Pobierz” w aplikacji prowadzą tam; nowe APK z mostkiem sieciowym.
 
 ## Pomysł właściciela na później (22.12.2026): analiza przepływu powietrza (aerodynamika)
 - Obok analizy nacisku (siła na powierzchnię) dodać analizę strumienia powietrza opływającego bryłę: linie prądu, ciśnienie na ścianach kolorami, opór i siła nośna (np. dla profilu skrzydła z L26, śmigła, obudowy z wentylatorem).
