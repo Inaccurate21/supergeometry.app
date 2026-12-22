@@ -1967,6 +1967,9 @@ export interface ProjectDoc {
   pins: PinDef[];
   /** Selection sets (the Browser's): picks kept under a name, picked again in one tap. */
   selectionSets?: SelectionSet[];
+  /** Notes drawn by hand on the model (tools/inkTool.ts), and whether they are hidden. */
+  ink?: import("../tools/inkTool").InkStroke[];
+  inkHidden?: boolean;
   /** Section views kept under a name (the Browser's Sections): a tap puts the cut back as it was. */
   sections?: { id: string; name: string; state: { plane: PlaneDef; offset: number; flipped: boolean; inset?: number; only?: boolean; flat?: boolean; tilt?: [number, number] } }[];
   /** Custom names for bodies (by body id), set from Items. */

@@ -1,6 +1,7 @@
 import { backupPrefs } from "./prefsBackup";
 // Per-device preferences (not part of the project file).
 
+import { STARTER_PROFILES } from "./production/printProfiles";
 import { isTouchDevice } from "./device";
 import { setDegreeSource } from "./units";
 
@@ -195,6 +196,9 @@ export interface Settings {
   printWalls: number;
   /** The printer's bed (x, y) and the tallest it prints (mm): Print Orientation checks a part fits. */
   printBed: [number, number, number];
+  /** Filament variants for a printer and nozzle (production/printProfiles.ts); the one picked last. */
+  printProfiles: import("./production/printProfiles").PrintProfile[];
+  printProfile: string;
   /** Scripts kept on this device (More → Scripts): each a name and its code. */
   scripts: { name: string; code: string }[];
   /** Laser / Cut Layout's last settings: sheet, gaps, kerf, machine. */
@@ -260,6 +264,10 @@ export interface Settings {
   showHiddenEdges: boolean;
   /** Shadows where faces meet (ambient occlusion) in the view: corners and grooves read better. Off: plain shading. */
   ambientOcclusion: boolean;
+  /** Views at once (view/multiView.ts): 1 the main view alone; 2 or 4 with flat views from the top, front, right. */
+  multiViews: "1" | "2" | "4";
+  /** The extra views pan and zoom with the main view (else each shows the whole model). */
+  multiLinked: boolean;
   showPinned: boolean;
   /** Measure: snap points (ends, middles, centres) shown by the pointer and picked as points. */
   measureSnap: boolean;
@@ -577,6 +585,8 @@ const DEFAULTS: Settings = {
   sheetInk: "#e4e7ec",
   printWalls: 1.2,
   printBed: [220, 220, 250],
+  printProfiles: STARTER_PROFILES,
+  printProfile: "",
   scripts: [],
   cutSetup: { w: 600, h: 400, gap: 3, kerf: 0.15, power: 1000, feed: 1200, passes: 1, mode: "laser", z: 1 },
   millSetup: { tool: 6, stepDown: 1, stepOver: 0.45, feed: 800, plunge: 200, rpm: 12000, safe: 5, outline: true },
@@ -619,6 +629,8 @@ const DEFAULTS: Settings = {
   showEdges: true,
   showHiddenEdges: false,
   ambientOcclusion: false,
+  multiViews: "1",
+  multiLinked: true,
   showPinned: true,
   measureSnap: true,
   degrees: "decimal",
@@ -732,6 +744,18 @@ class SettingsStore {
 
   set<K extends keyof Settings>(key: K, v: Settings[K]): void {
     this.value = { ...this.value, [key]: v };
+    try {
+      localStorage.setItem(KEY, JSON.stringify(this.value));
+    } catch {
+      // Ignore: preferences are a convenience.
+    }
+    backupPrefs();
+    this.listeners.forEach((fn) => fn(this.value));
+  }
+
+  /** Several values at once (one save, one notice to the listeners). */
+  update(v: Partial<Settings>): void {
+    this.value = { ...this.value, ...v };
     try {
       localStorage.setItem(KEY, JSON.stringify(this.value));
     } catch {

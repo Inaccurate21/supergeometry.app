@@ -5,6 +5,7 @@
 // button at the top. (Their lists are still kept by id: other parts of the
 // app open them.)
 
+import { matches, profileFrom, profileValues, withProfile } from "../production/printProfiles";
 import { lastSlicer, shareBridge } from "../io/slicer";
 import { savedReceiver } from "../io/lanSend";
 import { showReceiver } from "./receiverWindow";
@@ -124,6 +125,48 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         row.append(f);
         return row;
       };
+      // Filament variants for a printer and nozzle: picking one sets the play, bed, flow and price below.
+      const profRow = el("div", "pop-row print-profiles");
+      const pick = el("div", "print-profile-list");
+      for (const p of s.printProfiles ?? []) {
+        const on = s.printProfile === p.name && matches(p, s);
+        const b = el("button", `chip${on ? " active" : ""}`, p.name);
+        b.title = `${p.filament} · ${tr("nozzle")} ${p.nozzle} mm · ${p.nozzleTemp}/${p.bedTemp} °C`;
+        b.addEventListener("click", () => {
+          settings.update({ ...profileValues(p), printProfile: p.name });
+          ui.toast(tr("Printer profile: {0}").replace("{0}", p.name));
+          refresh();
+        });
+        const x = el("button", "chip-x", "×");
+        x.title = tr("Remove this profile");
+        x.addEventListener("click", (e) => {
+          e.stopPropagation();
+          settings.set("printProfiles", (settings.value.printProfiles ?? []).filter((q) => q.name !== p.name));
+          refresh();
+        });
+        const wrap = el("span", "chip-wrap");
+        wrap.append(b, x);
+        pick.append(wrap);
+      }
+      const keep = el("button", "text-btn", tr("Keep these values as a profile…"));
+      keep.addEventListener("click", () => {
+        const now = (settings.value.printProfiles ?? []).find((p) => p.name === settings.value.printProfile);
+        void ui.dialog("Keep as a printer profile", [
+          { key: "printer", label: "Printer", value: now?.printer ?? "" },
+          { key: "nozzle", label: "Nozzle (mm)", value: String(now?.nozzle ?? 0.4) },
+          { key: "filament", label: "Filament", value: now?.filament ?? "PLA" },
+        ]).then((v) => {
+          if (!v) return;
+          const nozzle = Number(String(v.nozzle).replace(",", "."));
+          if (!(nozzle > 0 && nozzle < 3)) return ui.toast("The nozzle is a size in mm, as 0.4", "error");
+          const p = profileFrom(settings.value, v.printer, nozzle, v.filament, now);
+          settings.update({ printProfiles: withProfile(settings.value.printProfiles ?? [], p), printProfile: p.name });
+          ui.toast(tr("Printer profile: {0}").replace("{0}", p.name));
+          refresh();
+        });
+      });
+      profRow.append(el("span", "", tr("Printer, nozzle and filament")));
+      host.append(profRow, pick, keep);
       host.append(
         play("Play between parts that fit (mm)", "printPlay"),
         play("Play between parts that move (mm)", "printPlayMoving"),
@@ -334,6 +377,10 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     }
     host.append(heading("Options"));
     host.append(toggleRow("Show edges", s.showEdges, (v) => settings.set("showEdges", v)), toggleRow("Show hidden edges", s.showHiddenEdges, (v) => settings.set("showHiddenEdges", v)), toggleRow("Shadows in corners (ambient occlusion)", s.ambientOcclusion, (v) => settings.set("ambientOcclusion", v)));
+    host.append(
+      segRow("Views at once", s.multiViews, [["1", "1"], ["2", "2"], ["4", "4"]], (v) => settings.set("multiViews", v)),
+      toggleRow("Views move together", s.multiLinked, (v) => settings.set("multiLinked", v)),
+    );
     // Windows pulled to a size by their edges and corners (kept for each kind of window).
     const sized = Object.keys(s.winSizes ?? {}).length;
     const back = el("button", "text-btn", sized ? `All windows as they came (${sized})` : "All windows as they came");

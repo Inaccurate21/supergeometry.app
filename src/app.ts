@@ -124,6 +124,7 @@ import { el, isExpression, UI } from "./ui/ui";
 import { Timelapse } from "./ui/timelapse";
 import { fileFreshBodies } from "./doc/insertProject";
 import { CompareTool } from "./tools/compareTool";
+import { InkTool, showInk } from "./tools/inkTool";
 import { Sentence } from "./ui/sentence";
 import { Ghost } from "./tools/ghost";
 import { onGuideOff, setDemoMode, showGuide } from "./ui/toolDemo";
@@ -511,6 +512,8 @@ export class App implements AppContext {
     this.items.toggle(true);
 
     this.store.onChange(() => (this.timelapse.exit(), this.docChanged()));
+    // Notes by hand drawn over the model (tools/inkTool.ts), as the project has them.
+    this.store.onChange(() => showInk(this.view, this.store.doc));
     this.ui.playButton("idle", () => {
       if (this.timelapse.state === "idle") this.setTool(null);
       this.timelapse.press();
@@ -3002,6 +3005,7 @@ export class App implements AppContext {
           // A picture as a photograph; the project as it was at named points.
           { id: "renderM", label: "Render", icon: "eye", sub: "photographs: shots, gallery, turntable", beta: true, run: () => this.setTool(new RenderTool(this)) },
           { id: "scripts", label: "Scripts", icon: "menu", sub: "a few lines that make steps (macros)", beta: true, run: () => this.scripts() },
+          { id: "ink", label: "Notes by hand", icon: "line", sub: "draw on the model with a pen, finger or mouse", run: () => this.setTool(new InkTool(this)) },
           { id: "addons", label: "Add-ons", icon: "insert", sub: "packs of commands and parts, from a file", run: () => void this.addons() },
           { id: "versionsM", label: "Versions", icon: "file", sub: "the project kept under a name, to come back to", run: () => void this.versions() },
           { id: "configsM", label: "Configurations", icon: "variable", sub: "versions of the part: a table of values, export all", run: () => this.openConfigurations() },
@@ -3821,6 +3825,7 @@ export class App implements AppContext {
     item("m-stl2step", () => void this.stlToStep());
     item("m-comparefile", () => void this.compareWithFile());
     item("m-vrml", () => void this.exportVRML());
+    item("m-webview", () => void this.exportWebView());
     item("m-each", () => {
       // Which format each body is saved in: a menu where the File menu was.
       const r = document.getElementById("file-btn")!.getBoundingClientRect();
@@ -5126,6 +5131,24 @@ export class App implements AppContext {
     const { pickFile } = await import("./io/insert");
     const shown = (this.result?.bodies ?? []).filter((b) => !this.view.isHidden(b.id)).map((b) => b.id);
     await openPointCloud({ app: this, meshes: () => (shown.length ? this.fineMeshes(shown) : Promise.resolve([])), pick: pickFile, save: (b, n) => download(b, n) });
+  }
+
+  /** A web page to share (io/viewerHtml.ts): the bodies and a 3D viewer of their own in one .html file. */
+  async exportWebView(how: Delivery = "download"): Promise<void> {
+    const ids = this.exportIds();
+    if (!ids.length) return this.ui.toast("Nothing to export");
+    try {
+      this.ui.setStatus("Exporting the web page…");
+      const { viewerHtml } = await import("./io/viewerHtml");
+      const name = this.exportName(ids);
+      const meshes = (await this.fineMeshes(ids)).map((m) => ({ ...m, name: tr(m.name) }));
+      const html = viewerHtml(name, meshes, { bodies: tr("Bodies"), hint: tr("Drag to turn · wheel or two fingers to zoom · right drag to move") });
+      await this.deliver(new Blob([html], { type: "text/html" }), `${name}.html`, how);
+    } catch (err) {
+      this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
+    } finally {
+      this.ui.setStatus(null);
+    }
   }
 
   /** VRML 97 (.wrl): the meshes in their colours, for older viewers and simulators. */

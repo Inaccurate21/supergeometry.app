@@ -1,4 +1,5 @@
 import { uniqueEnds } from "./corners";
+import { MultiView, type MultiLayout } from "./multiView";
 import { isHeadset } from "../device";
 import {
   GreaterDepth,
@@ -222,6 +223,8 @@ export const OPEN_EDGE = 0xff4040;
 export class Viewport {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
+  /** Views from the top, front and right beside the main one (Display modes › Views at once). */
+  readonly multi: MultiView = new MultiView(this);
   readonly cam: CameraController;
   readonly overlay = new Group();
   readonly grid = new AdaptiveGrid();
@@ -506,6 +509,9 @@ export class Viewport {
       if (this.constructionGroup) this.rebuildPlanes();
     }
     this.cam.animate = s.animateCamera;
+    // Views at once (view/multiView.ts).
+    const layout = Number(s.multiViews ?? "1") as MultiLayout;
+    if (layout !== this.multi.layout || s.multiLinked !== this.multi.linked) this.multi.set(layout, s.multiLinked);
     // A 2D section is always seen straight on, without perspective.
     // (Orthographic chosen in Settings: no longer only flat for a view of the cube's.)
     if (s.ortho) this.cam.flatForNow = false;
@@ -2085,6 +2091,12 @@ export class Viewport {
       this.grid.mesh.visible = settings.value.showGrid;
     }
     this.dirty = true;
+  }
+
+  /** The ray from the eye through a point of the view (canvas px). */
+  rayAt(x: number, y: number): import("three").Ray {
+    this.setRay(x, y);
+    return this.raycaster.ray.clone();
   }
 
   private setRay(x: number, y: number): void {
