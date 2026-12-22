@@ -130,7 +130,14 @@ function curveSlot(app: AppContext, label: string, get: () => CurvePick | null, 
     rejectHint: straightOnly ? "Tap a straight edge or sketch line" : "Tap an edge or a sketch curve",
     shows: () => (get() ? [get()!.sel] : []),
     accept(hit) {
-      const c = curvePick(app, hit);
+      let c = curvePick(app, hit);
+      // A sketch's curve that won't do (a rectangle's, or a curve where a straight one is wanted) drawn over an edge:
+      // the edge there. (A box's own sketch, at its bottom, took the taps on its top edges.)
+      if ((!c || (straightOnly && !c.line)) && hit.kind === "curve") {
+        const s = app.view.toScreen(new Vector3(...hit.point));
+        const under = s && app.view.pick(s[0], s[1], { edgeTolPx: 10, profiles: false, curves: false, planes: false, edges: true, vertices: false });
+        if (under) c = curvePick(app, under);
+      }
       if (!c || (straightOnly && !c.line)) return false;
       set(c);
       return true;

@@ -26,6 +26,17 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
   - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
+## Z etapu 8 – większe (przeniesione 22.12)
+- L51 gięcie bryły wzdłuż osi (flex): jądro w przeglądarce nie ma zamiany bryły na NURBS (BRepBuilderAPI_NurbsConvert)
+  – trzeba by dołożyć to wiązanie do własnej kompilacji jądra albo giąć przez siatkę (traci dokładność).
+- Wygładzanie i dopasowanie powierzchni działają na całym prostokącie (u, v) ściany: ściana przycięta traci przycięcie
+  – dodać ponowne przycięcie do starego obrysu.
+- Wybieranie: krzywe szkicu wygrywają z krawędziami brył nawet gdy leżą za bryłą (szkic prostopadłościanu na jego
+  spodzie łapał kliknięcia w górne krawędzie). Dla płaszczyzn i punktów konstrukcyjnych jest już obejście (krawędź
+  pod krzywą, gdy krzywa się nie nadaje); ogólnie – brać głębokość pod uwagę.
+- Test mutacji (mutate.test.ts, „valve”): wartości null w przekształceniu i klatce swobodnej formy dają TypeError
+  zamiast komunikatu (znalezione przy pełnym przebiegu 22.12; nie z etapów 7–8).
+
 ## Z etapu 7 – większe (przeniesione 22.12)
 - L78 odgięcie części gięć i ponowne zagięcie (cięcia robione na rozwinięciu przenoszone na bryłę).
 - Kołnierz po krawędziach z podcięciami narożnymi zamiast ukosu (żeby dało się go rozwinąć).

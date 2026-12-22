@@ -177,21 +177,21 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 ### D. Powierzchnie
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
-| L59 | Powierzchnia brzegowa (boundary) z 3–4 krawędzi | SC | ✗ | mamy łatkę/wypełnienie |
-| L60 | Przejście powierzchni (blend) z ciągłością G1/G2 | SC | ~ | |
-| L61 | Dopasuj powierzchnię do krawędzi (match) | SC | ✗ | |
-| L62 | Powierzchnia środkowa (midsurface) | SC, MC | ✗ | przydatne do blach i FEA |
-| L63 | Morfowanie / wygładzanie (fair) powierzchni | SC | ✗ | |
-| L64 | Przywróć przyciętą powierzchnię (untrim) | SC | ✗ | |
-| L65 | Odwróć normalną powierzchni | SC | ~ | |
-| L66 | Fazka/zaokrąglenie między powierzchniami | SC | ~ | |
+| L59 | Powierzchnia brzegowa (boundary) z 3–4 krawędzi | SC | **✓** | zrobione 22.12 (płat Coonsa na 3 lub 4 krzywych/krawędziach); mamy też wypełnienie |
+| L60 | Przejście powierzchni (blend) z ciągłością G1/G2 | SC | **✓** | zrobione 22.12 (między dwiema krawędziami, G1 lub G2, napięcie) |
+| L61 | Dopasuj powierzchnię do krawędzi (match) | SC | **✓** | zrobione 22.12 (G0 lub G1 do ściany za krawędzią) |
+| L62 | Powierzchnia środkowa (midsurface) | SC, MC | **✓** | zrobione 22.12 (grubość ścianki mierzona sama) |
+| L63 | Morfowanie / wygładzanie (fair) powierzchni | SC | **✓** | zrobione 22.12 (wygładzanie z zachowaniem krawędzi; nierówności przed/po); morfowanie: dopasowanie (L61) |
+| L64 | Przywróć przyciętą powierzchnię (untrim) | SC | **✓** | zrobione 22.12 |
+| L65 | Odwróć normalną powierzchni | SC | **✓** | zrobione 22.12 |
+| L66 | Fazka/zaokrąglenie między powierzchniami | SC | **✓** | zrobione 22.12 (zaokrąglenie na styku, zszywa powierzchnie) |
 
 ### E. Geometria konstrukcyjna
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
 | L67 | Płaszczyzna styczna do walca/kuli | SC | **✓** | zrobione 22.12 |
-| L68 | Płaszczyzna przez 2 krawędzie / przez oś i punkt / przez punkt prostopadle do linii | SC | ~ | mamy 7 rodzajów |
-| L69 | Punkty: na ścieżce, średnia punktów, krawędź∩płaszczyzna, 3 płaszczyzny, 2 krawędzie, środek okręgu/kuli | SC | ~ | mamy „Punkt” – do sprawdzenia rodzajów |
+| L68 | Płaszczyzna przez 2 krawędzie / przez oś i punkt / przez punkt prostopadle do linii | SC | **✓** | zrobione 22.12; razem 11 rodzajów |
+| L69 | Punkty: na ścieżce, średnia punktów, krawędź∩płaszczyzna, 3 płaszczyzny, 2 krawędzie, środek okręgu/kuli | SC | **✓** | zrobione 22.12 (7 rodzajów; środek kuli: przez przyciąganie do środka ściany) |
 | L70 | Oś przez 2 płaszczyzny i przez 2 punkty | SC | ✓ | |
 
 ### F. Blacha i tworzywa
@@ -302,14 +302,15 @@ Etap 3 planu (generatory do druku): L107, L112, L113, L114, L115.
 Etap 4 planu (analiza): L92–L100.
 Etap 6 planu (drewno, CNC, laser): L48, L49, L50, L52, L110, L111; częściowo L109, L117.
 Etap 7 planu (blacha i tworzywa): L71–L77, L79; L78 nadal częściowo.
+Etap 8 planu (powierzchnie i konstrukcja): L59–L66, L68, L69; L51 (gięcie bryły) przeniesione do DO-ZROBIENIA.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
 | A. Otwieranie i zapis plików | 2 | 4 | 12 |
 | B. Szkic | 14 | 5 | 2 |
 | C. Bryły | 15 | 3 | 1 |
-| D. Powierzchnie | 0 | 3 | 5 |
-| E. Geometria konstrukcyjna | 2 | 2 | 0 |
+| D. Powierzchnie | 8 | 0 | 0 |
+| E. Geometria konstrukcyjna | 4 | 0 | 0 |
 | F. Blacha i tworzywa | 8 | 1 | 0 |
 | G. Złożenia i ruch | 1 | 3 | 8 |
 | H. Analiza | 9 | 1 | 0 |
@@ -317,7 +318,7 @@ Etap 7 planu (blacha i tworzywa): L71–L77, L79; L78 nadal częściowo.
 | J. Elementy gotowe i generatory | 4 | 4 | 0 |
 | K. Wygląd, widok, render | 2 | 1 | 3 |
 | L. Praca, historia, ustawienia | 0 | 3 | 1 |
-| **Razem** | **63** | **33** | **33** |
+| **Razem** | **73** | **28** | **28** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -334,7 +335,6 @@ Etap 7 planu (blacha i tworzywa): L71–L77, L79; L78 nadal częściowo.
 - **A. Otwieranie i zapis plików**: L2 Parasolid XT (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L6 `.3dm` z bryłami i blokami, L7 `.rvt` z kondygnacjami, L8 `.kicad_pcb` / Gerber jako płytka 3D, L9 Chmura punktów (`.ply`, `.xyz`, `.e57`): wstaw, wyrównaj, odchyłka od bryły, L10 Eksport URDF (robotyka), MJCF, SDF, L11 Eksport FBX, VRML, L15 Zapis z podpisem cyfrowym / weryfikacja podpisu, L17 Strona przeglądarki do udostępnienia (podgląd modelu w linku)
 - **B. Szkic**: L32 Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu), L37 Szkic główny dla kilku komponentów
 - **C. Bryły**: L51 Gięcie bryły wzdłuż osi (flex)
-- **D. Powierzchnie**: L59 Powierzchnia brzegowa (boundary) z 3–4 krawędzi, L61 Dopasuj powierzchnię do krawędzi (match), L62 Powierzchnia środkowa (midsurface), L63 Morfowanie / wygładzanie (fair) powierzchni, L64 Przywróć przyciętą powierzchnię (untrim)
 - **G. Złożenia i ruch**: L80 Grupa sztywna, L81 Przegub „jak zbudowane” (bez przesuwania części), L83 Znajdź granice przegubu (do kolizji), L84 Wykres ruchu (położenie/prędkość w czasie) i ślad punktu, L85 Zestawy kontaktów (które części mogą się stykać), L86 Symulacja fizyczna, L87 Elastyczne podzespoły, pozy złożenia, L90 Nadpisanie masy komponentu
 - **I. Druk 3D i produkcja**: L108 Filament: warianty na drukarkę i dyszę
 - **K. Wygląd, widok, render**: L121 Okluzja otoczenia (AO) w widoku, L123 Kilka widoków naraz, połączone kamery, L124 Render ze śledzeniem promieni
@@ -344,8 +344,6 @@ Etap 7 planu (blacha i tworzywa): L71–L77, L79; L78 nadal częściowo.
 - **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L14 Konwersja STL → STEP jednym poleceniem, L16 Pakiet rysunków (wszystkie arkusze naraz, PDF + DXF), L18 Odzyskiwanie po awarii z listą wersji do wyboru
 - **B. Szkic**: L23 Splajn: stopień 5, z węzłami, „w tolerancji” z punktów, L24 Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności, L28 Profil obrotowy (sylwetka bryły obrotowej), L34 Rzutowanie szkicu na powierzchnię zakrzywioną, L36 Bloki w szkicu (grupa krzywych wstawiana wiele razy)
 - **C. Bryły**: L54 Siatka komórek (cell grid) jako cecha, L56 Klon bryły (powiązana kopia), L57 Wyrównaj (Align) bryłę do bryły
-- **D. Powierzchnie**: L60 Przejście powierzchni (blend) z ciągłością G1/G2, L65 Odwróć normalną powierzchni, L66 Fazka/zaokrąglenie między powierzchniami
-- **E. Geometria konstrukcyjna**: L68 Płaszczyzna przez 2 krawędzie / przez oś i punkt / przez punkt prostopadle do linii, L69 Punkty: na ścieżce, średnia punktów, krawędź∩płaszczyzna, 3 płaszczyzny, 2 krawędzie, środek okręgu/kuli
 - **F. Blacha i tworzywa**: L78 Ponowne zagięcie (refold) i odgięcie części
 - **G. Złożenia i ruch**: L82 Zębatka–zębnik, krzywka jako przeguby z przełożeniem, L88 Edycja komponentu w miejscu, wyodrębnij do pliku, L91 Zapamiętaj / przywróć położenie
 - **H. Analiza**: L101 Okno porównania z drugim plikiem

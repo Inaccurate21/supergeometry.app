@@ -2724,7 +2724,7 @@ export class App implements AppContext {
             label: "Surfaces",
             icon: "fill",
             children: [
-              { id: "boundarySurf", label: "Boundary Surface", short: "Boundary", icon: "fill", sub: "spanning 3 or 4 curves or edges", run: () => this.setTool(new SurfaceOp(this, "boundary", { paths: this.pickedCurves() })) },
+              { id: "boundarySurf", label: "Boundary Surface", icon: "fill", sub: "spanning 3 or 4 curves or edges", run: () => this.setTool(new SurfaceOp(this, "boundary", { paths: this.pickedCurves() })) },
               { id: "blendSurf", label: "Blend Surface", short: "Blend", icon: "loft", sub: "bridging two edges smoothly (G1 / G2)", run: () => this.setTool(new SurfaceOp(this, "blend")) },
               { id: "matchSurf", label: "Match Surface", short: "Match", icon: "loft", sub: "a surface bent to meet an edge", run: () => this.setTool(new SurfaceOp(this, "match")) },
               { id: "fairSurf", label: "Smooth Surface", short: "Smooth", icon: "fill", sub: "bumps and ripples smoothed out", run: () => this.setTool(new SurfaceOp(this, "fair")) },

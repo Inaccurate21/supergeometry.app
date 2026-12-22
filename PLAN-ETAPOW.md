@@ -52,9 +52,12 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
   L72 (narożniki zamknięte), L77 (CSV + reguły materiałów), L79 (wybranie pod część). L78 zostaje częściowo
   (DO-ZROBIENIA). Testy: sheet7 24/24, przeglądarka sheet7 7/7; sheetmetal 30/30 bez zmian.
 
-## Etap 8 – powierzchnie i geometria konstrukcyjna
+## Etap 8 – powierzchnie i geometria konstrukcyjna – ZROBIONY 22.12
 - L59 powierzchnia brzegowa, L61 dopasuj do krawędzi, L62 powierzchnia środkowa, L63 wygładzanie, L64 untrim,
   L60, L65, L66, L68, L69 (dokończenie), L51 gięcie bryły (flex).
+- **Zakończony 22.12**: zrobione L59–L66 (Modyfikuj › Powierzchnie), L68 (3 nowe płaszczyzny), L69 (Konstrukcja ›
+  Punkt: 7 rodzajów). L51 gięcie bryły nie zrobione – jądro w przeglądarce nie ma zamiany bryły na NURBS potrzebnej
+  do wygięcia (DO-ZROBIENIA). Testy: surface8 45/45, przeglądarka surface8 5/5; surfaces 10/10 bez zmian.
 
 ## Etap 9 – złożenia i ruch
 - L80 grupa sztywna, L81 przegub „jak zbudowane”, L83 granice przegubu, L84 wykres ruchu i ślad punktu,
