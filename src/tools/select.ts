@@ -1287,18 +1287,24 @@ export class SelectTool implements Tool {
     const s = this.picks[0] as Extract<Sel, { kind: "plane" }>;
     const plane = app.view.planeOf(s.id);
     const isFeature = !!app.store.find(s.id);
+    const made = this.constructionPicked();
     return [
       { id: "sketch", label: "Sketch", icon: "sketch", shortcut: "S", run: () => plane && (app.setSelection([]), app.setTool(new SketchTool(app, { plane, onPlane: isFeature ? s.id : undefined }))) },
       { id: "plane", label: "Plane – Offset", icon: "plane", run: () => plane && app.setTool(new PlaneOp(app, plane, undefined)) },
       { id: "split", label: "Split Body", icon: "split", disabled: !app.view.bodyList.length, why: "Needs a body", run: () => plane && this.splitWith(plane) },
-      { id: "delete", label: "Delete", icon: "trash", shortcut: "Del", disabled: !isFeature, why: "Origin planes can't be deleted", run: () => (app.store.remove(s.id), app.setSelection([])) },
+      { id: "delete", label: "Delete", icon: "trash", shortcut: "Del", disabled: !made.length, why: "Origin planes can't be deleted", run: () => (app.store.remove(...made), app.setSelection([])) },
     ];
+  }
+
+  /** Every plane and axis picked that is a step of the project (not an origin plane): Delete took the first only. */
+  private constructionPicked(): string[] {
+    return [...new Set(this.picks.flatMap((p) => ((p.kind === "plane" || p.kind === "axis") && this.app.store.find(p.id) ? [p.id] : [])))];
   }
 
   private axisActions(): ToolItem[] {
     const app = this.app;
-    const s = this.picks[0] as Extract<Sel, { kind: "axis" }>;
-    return [{ id: "delete", label: "Delete", icon: "trash", shortcut: "Del", run: () => (app.store.remove(s.id), app.setSelection([])) }];
+    const made = this.constructionPicked();
+    return [{ id: "delete", label: "Delete", icon: "trash", shortcut: "Del", run: () => (app.store.remove(...made), app.setSelection([])) }];
   }
 
   // ------------------------------------------------------------- helpers
