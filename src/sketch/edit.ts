@@ -133,14 +133,20 @@ export function explodeJoined(
   e: SketchEntity,
   constraints: SketchConstraint[],
   newId: () => string,
-): { lines: SketchEntity[]; constraints: SketchConstraint[]; ref: (r: { e: string; p: string }) => { e: string; p: string } | null } | null {
+  regular = false,
+): { lines: SketchEntity[]; extra: SketchEntity[]; constraints: SketchConstraint[]; ref: (r: { e: string; p: string }) => { e: string; p: string } | null } | null {
   if (e.kind !== "rect" && e.kind !== "polygon") return null;
   const k = entityCorners(e);
   const n = k.length;
   const lines: SketchEntity[] = k.map((a, i) => ({ id: newId(), kind: "line", a, b: k[(i + 1) % n], was: `${e.id}:${i}`, ...(e.construction ? { construction: true } : {}) }));
   const sid = (i: number) => lines[((i % n) + n) % n].id;
+  // `regular`: a polygon's sides stay a regular polygon - its corners on a construction circle round its centre, its
+  // sides all the same length; a corner or side dragged turns and sizes the whole polygon, it doesn't bend it.
+  // (Without it a corner moves alone.)
+  const ring: SketchEntity | null = e.kind === "polygon" && regular ? { id: newId(), kind: "circle", center: [...e.center] as Vec2, radius: e.radius, construction: true } : null;
   const ref = (r: { e: string; p: string }) => {
     if (r.e !== e.id) return r;
+    if (ring && r.p === "c") return { e: ring.id, p: "c" };
     const m = /^k(\d+)$/.exec(r.p);
     return m ? { e: sid(Number(m[1])), p: "a" } : null;
   };
@@ -159,6 +165,10 @@ export function explodeJoined(
     } else cs.push(c);
   }
   for (let i = 0; i < n; i++) cs.push({ id: newId(), type: "coincident", pts: [{ e: sid(i), p: "b" }, { e: sid(i + 1), p: "a" }] });
+  if (ring) {
+    for (let i = 0; i < n; i++) cs.push({ id: newId(), type: "coincident", pts: [{ e: sid(i), p: "a" }], curves: [ring.id] });
+    for (let i = 0; i + 1 < n; i++) cs.push({ id: newId(), type: "equal", curves: [sid(i), sid(i + 1)] });
+  }
   if (e.kind === "rect") {
     const turn = ((e.rotation % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2);
     if (Math.min(turn, Math.PI / 2 - turn) < 1e-9) {
@@ -170,7 +180,7 @@ export function explodeJoined(
       cs.push({ id: newId(), type: "parallel", curves: [sid(0), sid(2)] }, { id: newId(), type: "parallel", curves: [sid(1), sid(3)] });
     }
   }
-  return { lines, constraints: cs, ref };
+  return { lines, extra: ring ? [ring] : [], constraints: cs, ref };
 }
 
 /** Parameters where other entities cross primitive `p`. */

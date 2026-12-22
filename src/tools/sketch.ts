@@ -27,7 +27,8 @@ import type { AutoTag } from "../ui/autoSizes";
 import { isCoarse, screenClass } from "../device";
 import { arcFrom3, closestOnPrim, entityCorners, entityPolylines, entityPrims, evalPrim, splineHeights } from "../sketch/curves";
 import { conicSpline, equationSpline } from "../sketch/equation";
-import { silhouetteCurves } from "../sketch/silhouette";
+import { outlineCurves, silhouetteCurves } from "../sketch/silhouette";
+import { sectionCurves } from "../sketch/meshSection";
 import {
   offsetChain,
   outlineOffsetCurves,
@@ -216,6 +217,8 @@ function hintOf(kind: Kind): string {
   if (kind === "fillet" && memory.corner === "dogbone") return "Tap an inside corner: a round relief of the cutter's radius, so a square part fits in a milled or cut pocket.";
   if (kind === "spline" && memory.spline === "control") return "Tap points that pull the curve towards them. Tap the first to close it, or double-tap to stop.";
   if (kind === "project" && memory.project === "silhouette") return "Tap a body: its outline, seen square to the sketch, is drawn on it (lines, arcs, circles and curves).";
+  if (kind === "project" && memory.project === "section") return "Tap a body - a mesh from a file too: where the sketch's plane cuts it is drawn on it (lines, arcs, circles and curves).";
+  if (kind === "project" && memory.project === "faceCurves") return "Tap a curved face where its lines should run: its two lines through that point (along and across the face) are drawn on the sketch.";
   if (kind === "split" && memory.split === "point") return "Tap a curve right where it should be broken: it is cut in two there (Break at Point).";
   if (kind === "polygon" && memory.polygon === "circumscribed") return "Tap the centre, then the middle of a side.";
   if (kind === "polygon" && memory.polygon === "edge") return "Tap one end of a side, then the other: the polygon is drawn on its left.";
@@ -234,7 +237,7 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer" | "dogbone", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
+const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer" | "dogbone", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette" | "section" | "faceCurves", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
 
 /** The last equation curve typed: the next starts from it. */
 let equationMemory = { x: "20*cos(t)", y: "10*sin(t)", t0: "0", t1: "2*pi", n: "48" };
@@ -247,7 +250,7 @@ const fillMemory: Omit<SketchFill, "id" | "at"> = { kind: "lines", spacing: 5, a
  * The way each tool draws (Rectangle: Center, Diagonal...) survives a reload:
  * a window drawn all by centre rectangles came back to Diagonal halfway through.
  */
-const VARIANTS: Record<string, readonly string[]> = { line: ["2pt", "mid"], ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt", "mid"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer", "dogbone"], trim: ["cut", "join"], split: ["middle", "point"], project: ["edges", "silhouette"], polygon: ["inscribed", "circumscribed", "edge"] };
+const VARIANTS: Record<string, readonly string[]> = { line: ["2pt", "mid"], ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt", "mid"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer", "dogbone"], trim: ["cut", "join"], split: ["middle", "point"], project: ["edges", "silhouette", "section", "faceCurves"], polygon: ["inscribed", "circumscribed", "edge"] };
 try {
   const saved = JSON.parse(localStorage.getItem("sg.sketchVariants") ?? "{}") as Record<string, string>;
   for (const [k, v] of Object.entries(saved)) if (VARIANTS[k]?.includes(v)) (memory as unknown as Record<string, string>)[k] = v;
@@ -1088,16 +1091,16 @@ export class SketchTool implements Tool {
    * two sides' lengths) - the same lines a corner drag makes. The lines are
    * selected, so their card (and Constraints, to free them) is right there.
    */
-  private explodeShape(id: string): void {
+  private explodeShape(id: string, regular = false): void {
     const e = this.entities.find((x) => x.id === id);
-    const out = e && explodeJoined(e, this.constraints, uid);
+    const out = e && explodeJoined(e, this.constraints, uid, regular);
     if (!out) return;
-    this.commit(this.entities.flatMap((x) => (x.id === id ? out.lines : [x])), out.constraints);
+    this.commit(this.entities.flatMap((x) => (x.id === id ? [...out.lines, ...out.extra] : [x])), out.constraints);
     this.selected = new Set(out.lines.map((l) => l.id));
     for (const l of out.lines) this.pickSeq.set(l.id, ++this.seq);
     this.selPts = [];
     this.selectionChanged();
-    this.app.ui.toast(`${out.lines.length} lines, joined at the corners`);
+    this.app.ui.toast(regular ? `${out.lines.length} lines, joined at the corners - kept a regular polygon` : `${out.lines.length} lines, joined at the corners`);
   }
 
   /** Ends of the selected curves sitting on another end without being joined. */
@@ -1934,7 +1937,7 @@ export class SketchTool implements Tool {
       { id: "airfoil", label: "Airfoil", icon: "spline", sub: "a wing or blade section, by its four-digit code", run: () => void this.airfoilAsk() } as ToolItem,
       { id: "qrCode", label: "QR Code", icon: "grid", sub: "a link or a text, as outlines to extrude", run: () => void this.qrAsk() } as ToolItem,
       { id: "pointsList", label: "Points from a List", icon: "sketchPoint", sub: "a CSV of X, Y: a curve or a line through them", run: () => void this.pointsListAsk() } as ToolItem,
-      t("project", memory.project === "silhouette" ? "Silhouette" : "Project", "project", "P", { sub: memory.project === "silhouette" ? "a body's outline" : "Edges", children: variant("project", "project", [["edges", "Project edges"], ["silhouette", "Silhouette"]]) }),
+      t("project", { silhouette: "Silhouette", section: "Section", faceCurves: "Face Curves", edges: "Project" }[memory.project], "project", "P", { sub: { silhouette: "a body's outline", section: "where the plane cuts a body", faceCurves: "a face's own lines", edges: "Edges" }[memory.project], children: variant("project", "project", [["edges", "Project edges"], ["silhouette", "Silhouette"], ["section", "Section"], ["faceCurves", "Face Curves"]]) }),
       t("offset", "Offset Edge", "offset", "O"),
       t("fill", "Fill Pattern", "hatch", undefined, { sub: "lines or shapes in a closed shape" }),
       // Lines between points on a body, not on the sketch's plane: straight from each to the next, through space - a
@@ -4159,7 +4162,7 @@ export class SketchTool implements Tool {
       const e = es.find((x) => x.id === id);
       const out = e && explodeJoined(e, cs, uid);
       if (!out) continue;
-      es = es.flatMap((x) => (x.id === id ? out.lines : [x]));
+      es = es.flatMap((x) => (x.id === id ? [...out.lines, ...out.extra] : [x]));
       cs = out.constraints;
       maps.push(out.ref);
       if (this.selected.delete(id)) for (const l of out.lines) this.selected.add(l.id);
@@ -7445,7 +7448,7 @@ export class SketchTool implements Tool {
         const out = (e.kind === "rect" || e.kind === "polygon") && explodeJoined(e, all, uid);
         if (!out) return [e];
         all = out.constraints;
-        return out.lines;
+        return [...out.lines, ...out.extra];
       });
     }
     this.commit([...this.entities, ...es.map((e) => (this.construction ? { ...e, construction: true } : e))], all);
@@ -7676,7 +7679,7 @@ export class SketchTool implements Tool {
     // Picking changes nothing in the sketch: the shape is taken apart only on screen (a live change, no step), and
     // it is a step only with what is then done to its sides (dragged, deleted, sized: one step from the shape as it
     // was). Let go of with nothing done, it is the rectangle or polygon again.
-    const next = this.entities.flatMap((x) => (x.id === id ? out.lines : [x]));
+    const next = this.entities.flatMap((x) => (x.id === id ? [...out.lines, ...out.extra] : [x]));
     const sid = this.sketchId;
     this.app.store.transient((doc) => {
       const f = doc.features.find((x) => x.id === sid);
@@ -9888,6 +9891,36 @@ export class SketchTool implements Tool {
       this.commitAdd(es);
       return this.app.ui.toast(`Silhouette: ${describePieces(es) || `${es.length} curves`}`);
     }
+    // Section: where this sketch's plane cuts the body tapped (its triangles: a mesh from a file as well as a solid).
+    if (memory.project === "section") {
+      const hit = this.app.view.pick(p.x, p.y, { profiles: false, planes: false, axes: false, curves: false, images: false, edgeTolPx: p.tol });
+      const body = hit && (hit.kind === "face" || hit.kind === "edge") ? hit.body : null;
+      const mesh = body ? this.app.view.body(body) : null;
+      if (!mesh || !this.plane) return this.app.ui.toast("Tap a body to draw where the sketch's plane cuts it");
+      const es = sectionCurves(mesh.positions, mesh.indices, this.plane, uid);
+      if (!es.length) return this.app.ui.toast("The sketch's plane doesn't cut that body");
+      this.commitAdd(es);
+      return this.app.ui.toast(`Section: ${describePieces(es) || `${es.length} curves`}`);
+    }
+    // Face curves: the tapped face's two iso lines through the point tapped, laid on this sketch.
+    if (memory.project === "faceCurves") {
+      const hit = this.app.view.pick(p.x, p.y, { profiles: false, planes: false, axes: false, curves: false, images: false, edges: false, vertices: false, edgeTolPx: p.tol });
+      if (hit?.kind !== "face" || !this.plane) return this.app.ui.toast("Tap a face of a body where its lines should run");
+      const plane = this.plane;
+      void this.app.kernel.query<{ u: Vec3[][]; v: Vec3[][] } | null>(this.app.store.doc.features as Feature[], "isoAt", { body: hit.body, face: hit.face, at: hit.point }).then((iso) => {
+        const runs = iso ? [...iso.u, ...iso.v] : [];
+        const es = runs.flatMap((r) => {
+          const flat = r.map((q) => toPlane(plane, q));
+          const size = Math.max(...flat.map((q) => Math.hypot(q[0] - flat[0][0], q[1] - flat[0][1])), 1);
+          // (A line seen end on - square to the sketch - is a point here: left out.)
+          return size < 1e-6 ? [] : outlineCurves(flat, size * 2e-3, uid);
+        }).filter((e) => e.kind !== "line" || Math.hypot(e.a[0] - e.b[0], e.a[1] - e.b[1]) > 1e-6);
+        if (!es.length) return this.app.ui.toast("That face has no lines to draw from this sketch");
+        this.commitAdd(es);
+        this.app.ui.toast(`Face curves: ${describePieces(es) || `${es.length} curves`}`);
+      }, (e) => this.app.ui.toast(String((e as Error).message ?? e)));
+      return;
+    }
     // A curve of this sketch: picked to project out (to a parallel plane or face, tapped next).
     const own = this.sketchId ? this.app.view.pick(p.x, p.y, { curves: this.sketchId, profiles: false, bodies: false, planes: false, axes: false, images: false, edgeTolPx: p.tol }) : null;
     const hit = own?.kind === "curve" && own.sketch === this.sketchId ? own : this.app.view.pick(p.x, p.y, { profiles: false, planes: true, axes: false, edgeTolPx: p.tol });
@@ -10099,6 +10132,8 @@ export class SketchTool implements Tool {
       ...this.constraintChips(),
       { type: "toggle", label: "Construction", icon: "construction", value: !!e.construction, onChange: () => this.toggleConstruction() },
       ...(e.kind === "rect" || e.kind === "polygon" ? [{ type: "button", label: "Explode", icon: "line", onClick: () => this.explodeShape(id) } as PanelItem] : []),
+      // (Its sides as lines that stay a regular polygon: corners on a construction circle, sides equal.)
+      ...(e.kind === "polygon" ? [{ type: "button", label: "Explode, keep regular", icon: "polygon", onClick: () => this.explodeShape(id, true) } as PanelItem] : []),
       { type: "button", label: "Delete", icon: "trash", onClick: () => this.deleteSelected() },
     );
     this.app.ui.showPanel({ title: titleOf(e.kind as Kind), items, onDone: () => this.clearSelection() });

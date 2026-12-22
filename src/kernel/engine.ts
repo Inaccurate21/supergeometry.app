@@ -90,7 +90,7 @@ import { bearingFault, bearingPlan, cycloFault, cycloidOutline, lanternFault, la
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
-import { checkGeometry, edgeContinuity, faceRadii, holeStacks, isoCurves } from "./inspect";
+import { checkGeometry, edgeContinuity, faceRadii, holeStacks, isoCurves, isoAt } from "./inspect";
 import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";
 import { edgesAlong, seamsAway, smoothRun } from "./seam";
 import { railLoft } from "./loftRails";
@@ -919,6 +919,9 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       return holeStacks(ctx.bodies as Map<string, Shape3D>, a.bodies as string[] | undefined, (a.tol as number) ?? 0.05, !!a.all);
     case "checkGeometry":
       return checkGeometry(ctx.bodies as Map<string, Shape3D>, a.bodies as string[] | undefined);
+    case "isoAt":
+      // {body, face, at}: the face's u and v iso curves through that point.
+      return isoAt(ctx.bodies as Map<string, Shape3D>, a.body as string, a.face as number, a.at as Vec3);
     case "isoCurves":
       return isoCurves(ctx.bodies as Map<string, Shape3D>, a.bodies as string[] | undefined, (a.n as number) ?? 5, !!a.flat);
     case "symmetry": {

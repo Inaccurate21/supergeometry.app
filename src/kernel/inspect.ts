@@ -437,3 +437,40 @@ export function isoCurves(bodies: Bodies, only?: string[], n = 5, flat = false, 
   }
   return out;
 }
+
+/**
+ * The two iso curves of one face through a point on it (its u line and its v line), each as runs of points along the
+ * face (broken where the face is trimmed away). For drawing a face's own lines into a sketch (Project › Face curves).
+ */
+export function isoAt(bodies: Bodies, bodyId: string, faceIndex: number, at: Vec3, samples = 64): { u: Vec3[][]; v: Vec3[][] } | null {
+  const oc = getOC();
+  const body = bodies.get(bodyId);
+  if (!body || !isSolidLike(body)) return null;
+  const face = body.faces[faceIndex];
+  if (!face) return null;
+  const [u0, v0] = face.uvCoordinates(at) as [number, number];
+  const ad = new oc.BRepAdaptor_Surface(face.wrapped, true);
+  try {
+    const { uMin, uMax, vMin, vMax } = face.UVBounds;
+    const run = (pt: (k: number) => [number, number]) => {
+      const out: Vec3[][] = [];
+      let line: Vec3[] = [];
+      for (let k = 0; k <= samples; k++) {
+        const [u, v] = pt(k / samples);
+        if (onFace(oc, face, u, v)) {
+          const p = ad.Value(u, v);
+          line.push([p.X(), p.Y(), p.Z()]);
+          p.delete();
+        } else if (line.length) {
+          if (line.length > 1) out.push(line);
+          line = [];
+        }
+      }
+      if (line.length > 1) out.push(line);
+      return out;
+    };
+    return { u: run((k) => [u0, vMin + (vMax - vMin) * k]), v: run((k) => [uMin + (uMax - uMin) * k, v0]) };
+  } finally {
+    ad.delete();
+  }
+}

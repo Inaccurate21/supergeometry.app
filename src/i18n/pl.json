@@ -9121,5 +9121,18 @@
  ".f3d and .f3z files: Insert File reads the bodies, components in place, sketches with constraints and dimensions, parameters as variables, and many timeline steps as steps of our own.": "Pliki .f3d i .f3z: Wstaw plik wczytuje bryły, komponenty na swoich miejscach, szkice z wiązaniami i wymiarami, parametry jako zmienne i wiele kroków osi czasu jako nasze kroki.",
  "Sketch: QR code, airfoil from a four-digit code, rectangle from the middle of a side, dog-bone corner for a cutter.": "Szkic: kod QR, profil skrzydła z czterocyfrowego kodu, prostokąt od środka boku, narożnik psia kość pod frez.",
  "Tab and slot joint for plates, a plane tangent to a cylinder, hole or sphere, Dome on a flat face, Identical Bodies in Inspect, and fillet or chamfer switched on the card keeping its edges.": "Połączenie płyt na wpust i występ, płaszczyzna styczna do walca, otworu lub kuli, Kopuła na płaskiej ścianie, Identyczne bryły w Sprawdź oraz zmiana zaokrąglenia na fazowanie na karcie bez utraty krawędzi.",
- "Copy Look and Paste Look between bodies, and a scale bar in the view's corner (Settings › Appearance).": "Kopiuj wygląd i Wklej wygląd między bryłami oraz podziałka w rogu widoku (Ustawienia › Wygląd)."
+ "Copy Look and Paste Look between bodies, and a scale bar in the view's corner (Settings › Appearance).": "Kopiuj wygląd i Wklej wygląd między bryłami oraz podziałka w rogu widoku (Ustawienia › Wygląd).",
+ "Tap a body - a mesh from a file too: where the sketch's plane cuts it is drawn on it (lines, arcs, circles and curves).": "Stuknij bryłę – także siatkę z pliku: miejsce, w którym płaszczyzna szkicu ją przecina, zostanie narysowane (linie, łuki, okręgi i krzywe).",
+ "Tap a curved face where its lines should run: its two lines through that point (along and across the face) are drawn on the sketch.": "Stuknij zakrzywioną ścianę tam, gdzie mają biec jej linie: dwie linie przez ten punkt (wzdłuż i w poprzek ściany) zostaną narysowane w szkicu.",
+ "Face Curves": "Krzywe ściany",
+ "where the plane cuts a body": "gdzie płaszczyzna przecina bryłę",
+ "a face's own lines": "własne linie ściany",
+ "Tap a body to draw where the sketch's plane cuts it": "Stuknij bryłę, aby narysować, gdzie przecina ją płaszczyzna szkicu",
+ "The sketch's plane doesn't cut that body": "Płaszczyzna szkicu nie przecina tej bryły",
+ "Tap a face of a body where its lines should run": "Stuknij ścianę bryły tam, gdzie mają biec jej linie",
+ "That face has no lines to draw from this sketch": "Ta ściana nie ma linii do narysowania w tym szkicu",
+ "Section: {0}": "Przekrój: {0}",
+ "Face curves: {0}": "Krzywe ściany: {0}",
+ "Explode, keep regular": "Rozbij, zachowaj foremność",
+ "{0} lines, joined at the corners - kept a regular polygon": "Linie ({0}) połączone w narożnikach – nadal wielokąt foremny"
 }
