@@ -99,6 +99,9 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
   zapamiętane na urządzeniu, do usunięcia. Testy: addons (14/14), przeglądarka addons12 (4/4). P10, P13, P4,
   wtyczki-importery WASM i wspólny katalog paczek w DO-ZROBIENIA.
 
+## Wydanie 1.10.45.0 (22.12)
+- Etapy 5–12, wysyłka do slicera z bryły, odbiornik 1.0.1; wydania v1.10.45.0 i odbiornik-1.0.1 na GitHubie.
+
 ## Równolegle, bez osobnego etapu
 - Kolejka testów 2 (telefon i dotyk), testy przeglądarkowe 101/371/372 do dostosowania, 119 do zbadania.
 - Netlify: po odblokowaniu kredytów (~24.12) – przypomnę.
