@@ -76,8 +76,12 @@ const ROUNDED = (100 - 4 * (4 - PI)) * 3;
   const t0 = performance.now();
   const f = await after([...plate, hs, bore, rep(["D"], { kind: "circular", axis: { origin: [50, 30, 0], dir: [0, 0, 1] }, count: 72, angle: 360 })], "B");
   const ms = performance.now() - t0;
-  // 72 holes of 4 across on a circle of 20: 1.75 apart, they lap - a ring cut right through, the middle loose.
-  check("72 lapping holes round a circle (the middle cut loose): refused, saying the body is cut in pieces, in reasonable time", !!f.err && /in pieces/.test(f.err) && ms < 30000, `${f.err} ${ms.toFixed(0)} ms`);
+  // 72 holes of 4 across on a circle of 20: 1.75 apart, they lap - a ring cut right through, the middle loose: a body of
+  // its own, as when one cut does it. A step kept before that still says it cuts the body in pieces.
+  const made = f.r.bodies.length;
+  check("72 lapping holes round a circle (the middle cut loose): the plate with its gap and the middle, a body each, in reasonable time", !f.err && made === 2 && sound(f.body) && volume(f.body) < V - Math.PI * (22 * 22 - 18.2 * 18.2) * 10 && ms < 30000, `${f.err} ${made} ${volume(f.body)} ${ms.toFixed(0)} ms`);
+  const old = await after([...plate, hs, bore, rep(["D"], { kind: "circular", axis: { origin: [50, 30, 0], dir: [0, 0, 1] }, count: 72, angle: 360 }, "M", { gen: 8 })], "B");
+  check("... kept before pieces were bodies of their own: refused, saying the body is cut in pieces", !!old.err && /in pieces/.test(old.err), old.err);
   const g = await after([...plate, hs, { ...bore, distance: -5 } as Feature, rep(["D"], { kind: "circular", axis: { origin: [50, 30, 0], dir: [0, 0, 1] }, count: 72, angle: 360 })], "B");
   // (Its edges scalloped: a little less than the whole ring 18 to 22.)
   const ring = PI * (22 * 22 - 18 * 18) * 5;
