@@ -26,6 +26,15 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
   - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
+## Z etapu 5 – większe (przeniesione 22.12, do zrobienia w osobnych krokach)
+
+- [ ] L28 profil obrotowy – połowa przekroju bryły obrotowej na płaszczyźnie przez oś (dziś: Przekrój daje cały).
+- [ ] L32 notatki „pędzlem” na modelu (rysik): pociągnięcia rzutowane na bryły, zapisywane w projekcie, do ukrycia.
+- [ ] L34 rzutowanie szkicu na powierzchnię zakrzywioną (krzywe 3D na ścianie, wzdłuż normalnej szkicu).
+- [ ] L36 bloki w szkicu (definicja + wstawienia, zmiana definicji zmienia wszystkie).
+- [ ] L37 szkic główny dla kilku komponentów (szkielet).
+- [ ] L23 splajn stopnia 5 z węzłami; L24 uchwyty styczności na końcach splajnu.
+
 ## Zmiany autora czekające na scalenie (od 0.7.26)
 
 Scalać dopiero za zgodą właściciela (nasze zostaje, autora dokładamy). **Decyzja 22.12: scalić 0.7.26 po zakończeniu etapu 5.**

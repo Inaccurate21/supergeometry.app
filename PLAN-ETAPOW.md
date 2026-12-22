@@ -30,7 +30,11 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
 - L27 przekrój siatki (STL) jako szkic, L25 krzywa izoparametryczna do szkicu, L39 wiązanie wielokąta,
   L19, L20, L22–L24, L28–L31, L34, L36, L38 (dokończenie pozycji częściowych), L37 szkic główny dla komponentów,
   L32 notatki „pędzlem” na modelu (rysik).
-- **W toku (22.12)**: zrobione L27, L25, L39, L22, L29, L30, L19 (testy: meshSection, inspect, polygonRegular, arcSlot, sketchReport, tangentCircle, przeglądarka sketch5 6/6). Zostały: L20, L23, L24, L28, L31, L34, L36, L38, L37, L32.
+- **Zakończony 22.12**: zrobione L27, L25, L39, L22, L29, L30, L19, L20, L31 (test), L38; częściowo L23 (mniej punktów
+  w tolerancji), L24 (dodaj/usuń punkt, odwróć). Testy: meshSection, inspect, polygonRegular, arcSlot, sketchReport,
+  tangentCircle, constructionLines, splineEdit, sketchPrint, sketchmore, przeglądarka sketch5 10/10.
+  Większe pozycje przeniesione do DO-ZROBIENIA („Z etapu 5 – większe”): L28, L32, L34, L36, L37, splajn stopnia 5
+  z węzłami (L23), uchwyty styczności (L24).
 
 ## Etap 6 – drewno, CNC, laser
 - L48 czop i gniazdo, L49 nacięcia do gięcia sklejki, L50 frez krawędzi, L52 panelizacja, L117 meble i szafki,
