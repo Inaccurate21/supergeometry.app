@@ -60,6 +60,8 @@ export const LABELS: Record<FeatureType, string> = {
   scaleFace: "Scale Face",
   dome: "Dome",
   corner: "Corner",
+  pocket: "Insert Pocket",
+  fillCavity: "Fill Recess",
   boundBody: "Bounding Body",
   replaceFace: "Replace Face",
   repair: "Repair",

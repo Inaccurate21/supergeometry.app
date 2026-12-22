@@ -5,7 +5,8 @@
 // a rim, and the groove for it in the other half. Rib: lines of a sketch made a thin wall.
 
 import { settings } from "../settings";
-import type { BossFeature, FaceRef, LipFeature, PathRef, RibFeature, SnapFeature, Vec3 } from "../doc/types";
+import type { BossFeature, FaceRef, FillCavityFeature, LipFeature, PathRef, PocketFeature, RibFeature, SnapFeature, Vec3 } from "../doc/types";
+import { POCKET_SIZES, pocketSize } from "../doc/pocketSizes";
 import { BOSS_SIZES, bossFor, bossSize } from "../doc/bossSizes";
 import { dot, sub } from "../geom";
 import type { PanelItem } from "../ui/ui";
@@ -190,6 +191,109 @@ export class SnapOp extends PlacedOp<SnapFeature> {
     if (panel) this.render();
     this.update();
     if (!panel) this.setHint();
+  }
+}
+
+// ------------------------------------------------------------------ insert pocket
+
+const POCKET_KINDS: { id: PocketFeature["kind"]; label: string }[] = [
+  { id: "hex", label: "Hex nut" },
+  { id: "square", label: "Square nut" },
+  { id: "round", label: "Magnet" },
+];
+
+/** The pocket made last: the next starts the same (a lid has four magnets). */
+let lastPocket: Pick<PocketFeature, "kind" | "size" | "width" | "depth" | "clearance" | "angle" | "slot" | "hole"> | null = null;
+
+/** Insert Pocket: a pocket for a nut or a magnet, on a flat face, put down and moved like a hole. */
+export class PocketOp extends PlacedOp<PocketFeature> {
+  readonly id = "pocket";
+
+  constructor(app: AppContext, face: FaceRef, at: Vec3, tolPx = 12, existing?: PocketFeature) {
+    const m3 = pocketSize("hex", "M3")!;
+    const start = { kind: "hex" as const, size: "M3", width: m3.width, depth: m3.height, clearance: settings.value.printPlay, angle: 0, slot: 0, hole: 0 };
+    super(app, { ...app.store.newIdentity("pocket"), type: "pocket", face, at, ...(lastPocket ?? start) }, tolPx, existing);
+  }
+
+  protected hint(): string {
+    const f = this.feature;
+    const what = `${f.kind === "round" ? "A magnet's" : f.kind === "hex" ? "A hex nut's" : "A square nut's"} pocket ${fmtLen(f.width + 2 * f.clearance)} across, ${fmtLen(f.depth)} deep`;
+    return `${what}. ${this.where()}`;
+  }
+
+  protected ready(): boolean {
+    return this.feature.width > 0 && this.feature.depth > 0;
+  }
+
+  protected items(): PanelItem[] {
+    const f = this.feature;
+    const sizes = POCKET_SIZES[f.kind];
+    const items: PanelItem[] = [
+      { type: "choice", label: "For", options: POCKET_KINDS, value: f.kind, lead: true, onChange: (id) => this.setPart(id as PocketFeature["kind"], f.kind === id ? (f.size ?? "") : (lastPocket?.kind === id ? (lastPocket.size ?? "") : sizesDefault(id as PocketFeature["kind"]))) },
+      { type: "choice", label: "Size", list: true, options: [...sizes.map((s) => ({ id: s.name, label: s.name })), { id: "", label: "Other" }], value: f.size ?? "", onChange: (id) => this.setPart(f.kind, id) },
+      this.num(f.kind === "round" ? "Diameter" : f.kind === "hex" ? "Across flats" : "Side", "width", "length", { min: 0.01, onInput: () => this.changed() }),
+      this.num("Depth", "depth", "length", { min: 0.01, onInput: () => this.changed() }),
+      this.num("Clearance", "clearance", "length", { min: 0, onInput: () => this.changed() }),
+    ];
+    if (f.kind !== "round") items.push(this.num("Slot from the side", "slot", "length", { min: 0, onInput: () => this.changed() }), this.num("Screw hole", "hole", "length", { min: 0, onInput: () => this.changed() }));
+    if (f.kind !== "round" || (f.slot ?? 0) > 0) items.push(this.num("Turn", "angle", "angle", { onInput: () => this.changed() }));
+    return items;
+  }
+
+  /** A part chosen: its sizes from the table (the hole for its screw kept on if it was on). */
+  private setPart(kind: PocketFeature["kind"], name: string): void {
+    const f = this.feature;
+    const size = pocketSize(kind, name);
+    f.kind = kind;
+    if (size) {
+      f.size = size.name;
+      f.width = size.width;
+      f.depth = size.height;
+      if ((f.hole ?? 0) > 0 && size.screw) f.hole = size.screw + 2 * f.clearance;
+    } else delete f.size;
+    if (kind === "round") {
+      f.slot = 0;
+      f.hole = 0;
+    }
+    for (const k of ["width", "depth", "hole"]) this.setExpr(k, null);
+    this.changed(true);
+  }
+
+  private changed(panel = false): void {
+    const f = this.feature;
+    lastPocket = { kind: f.kind, ...(f.size ? { size: f.size } : {}), width: f.width, depth: f.depth, clearance: f.clearance, angle: f.angle, slot: f.slot, hole: f.hole };
+    if (panel) this.render();
+    this.update();
+    if (!panel) this.setHint();
+  }
+}
+
+function sizesDefault(kind: PocketFeature["kind"]): string {
+  return kind === "round" ? "6×3" : "M3";
+}
+
+// ------------------------------------------------------------------ fill recess
+
+/** Fill Recess: a pocket or a hole, told by a face of it, filled up to the flat face it opens in. */
+export class FillCavityOp extends FeatureOp<FillCavityFeature> {
+  readonly id = "fillCavity";
+
+  constructor(app: AppContext, face: FaceRef | null, existing?: FillCavityFeature) {
+    super(app, { ...app.store.newIdentity("fillCavity"), type: "fillCavity", face: face ?? { body: "", center: [0, 0, 0], normal: [0, 0, 1], area: 0 } }, existing);
+    const one = facesSlot(app, "Recess", () => (this.feature.face.body ? [this.feature.face] : []), (f) => {
+      const last = f.at(-1);
+      if (last) this.feature.face = last;
+    });
+    this.slots = [{ ...one, multi: false, presets: [], describe: () => (this.feature.face.body ? "1 face" : "Tap a face in the recess") }];
+    this.finishWhenPicked = true;
+  }
+
+  protected hint(): string {
+    return this.feature.face.body ? "The recess is filled up to the face it opens in." : "Tap the floor or a wall of a pocket or a hole to fill it.";
+  }
+
+  protected items(): PanelItem[] {
+    return [];
   }
 }
 

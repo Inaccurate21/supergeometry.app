@@ -1078,6 +1078,37 @@ export interface BossFeature extends FeatureBase, OnFace {
 }
 
 /**
+ * A pocket for something pressed or slid into a part: a round magnet, a hex nut, a square nut - its size with a
+ * clearance all round, `depth` deep into the flat face. Optionally a slot from it out sideways (a nut slid in from
+ * the side) and a hole for the screw on through.
+ */
+export interface PocketFeature extends FeatureBase, OnFace {
+  type: "pocket";
+  kind: "round" | "hex" | "square";
+  /** The part the sizes are for ("M3", "6×3"); missing: typed (Other). */
+  size?: string;
+  /** Round: across; hex: across the flats; square: its side. */
+  width: number;
+  depth: number;
+  /** Room all round (each side). */
+  clearance: number;
+  /** Which way a hex or a square, and the slot, turns (degrees). */
+  angle: number;
+  /** A slot from the pocket out sideways this long (0: none), as deep and as wide as the pocket. */
+  slot?: number;
+  /** A hole for the screw from the pocket's floor on through the body (0: none). */
+  hole?: number;
+}
+
+/**
+ * Fill a recess: a pocket or a hole in a body - told by a face of it - filled up to the flat face it opens in.
+ */
+export interface FillCavityFeature extends FeatureBase {
+  type: "fillCavity";
+  face: FaceRef;
+}
+
+/**
  * A snap fit: a springy arm standing on a flat face with a hook at its end - or the slot in a wall that the hook
  * springs into (the hook's size, a clearance all round).
  */
@@ -1523,6 +1554,8 @@ export interface UcsFeature extends FeatureBase {
 export type Feature =
   | DomeFeature
   | CornerFeature
+  | PocketFeature
+  | FillCavityFeature
   | BoundBodyFeature
   | StdPartFeature
   | BoltFeature

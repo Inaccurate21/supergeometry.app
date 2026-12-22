@@ -101,7 +101,7 @@ import { coneOf, cylinderOf, deleteFace,
  deleteFaces as deleteBodyFaces, fittedNeighbour, editNotes, enclosedFaces, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, roundsMeet, sizeOf, unify } from "./faceEdit";
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
-import { bossFault, bossOn, bossOverhangs, faceOffset, LINES_INSIDE, lipFault, lipOn, NO_OPENING, offsetFlat, outlinesAsBefore, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
+import { bossFault, bossOn, bossOverhangs, faceOffset, LINES_INSIDE, lipFault, lipOn, NO_OPENING, offsetFlat, outlinesAsBefore, pocketFault, pocketOn, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
 import { meshFlatFaces, meshModel, meshParts, stlBadPoint, stlTriangles, type MeshModel, type MeshCylinder, type MeshFace, type MeshStandIn } from "./meshRound";
 import { holeFromLines } from "../doc/holeSizes";
 import { anchorOf, arcPath, freeformFaces, meshViews, mergeRuns, straightRun as flatRun, viewEdge } from "./viewLines";
@@ -5026,6 +5026,23 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       return;
     }
 
+    case "pocket": {
+      const body = need(bodies, f.face.body);
+      const face = resolveFace(body, f.face, (g) => g.geomType === "PLANE");
+      const out = norm(face.normalAt().toTuple() as Vec3);
+      const fault = pocketFault(f);
+      if (fault) throw new Error(fault);
+      const at = placedAt(body, face, out, f);
+      const made = pocketOn(body, f, at, out);
+      if (isEmpty(made)) throw new Error("The pocket took the whole body");
+      bodies.set(f.face.body, made);
+      return;
+    }
+    case "fillCavity": {
+      const body = need(bodies, f.face.body);
+      bodies.set(f.face.body, fillRecess(body, f.face));
+      return;
+    }
     case "lip": {
       if (!f.faces.length) throw new Error("Tap the rim the lip goes along");
       const fault = lipFault(f);
@@ -7311,6 +7328,49 @@ function vertexCorner(body: Shape3D, f: Extract<Feature, { type: "corner" }>): S
   const cut = fuzzyBoolean("cut", body, tool);
   if (isEmpty(cut)) throw new Error("The corner took the whole body");
   return staysClosed(body, cut);
+}
+
+/**
+ * Fill a recess (FillCavityFeature): the pocket or hole that the face `ref` is a wall or the floor of, filled up to
+ * the flat face it opens in. Each hole in a flat face's outline is tried: its outline run straight into the body to
+ * as far as the body goes that way, less the body - the piece of that which starts at the opening is the recess, and
+ * it is the one the face borders.
+ */
+function fillRecess(body: Shape3D, ref: FaceRef): Shape3D {
+  const size = sizeOf(body) || 1;
+  const tol = size * 1e-6;
+  const wall = resolveFace(body, ref);
+  // A point just off the face, in the recess.
+  // (A point on the face itself: a round wall's centre is on its axis, off the face.)
+  const on = wall.pointOnSurface(0.5, 0.5);
+  const n = norm(wall.normalAt(on).toTuple() as Vec3);
+  const inRecess = add(on.toTuple() as Vec3, scale(n, Math.max(tol * 10, size * 1e-4)));
+  const [lo, hi] = body.boundingBox.bounds as [Vec3, Vec3];
+  const corners: Vec3[] = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [k & 1 ? hi[0] : lo[0], k & 2 ? hi[1] : lo[1], k & 4 ? hi[2] : lo[2]]);
+  for (const g of body.faces) {
+    if (g.geomType !== "PLANE") continue;
+    const holes = g.clone().innerWires();
+    if (!holes.length) continue;
+    const plane = planeOf(g);
+    const into = scale(norm(plane.normal), -1);
+    // (As far as the body reaches below the face.)
+    const deep = Math.max(...corners.map((q) => dot(sub(q, plane.origin), into)));
+    if (!(deep > tol)) continue;
+    for (const w of holes) {
+      let piece: Shape3D | null = null;
+      try {
+        const column = basicFaceExtrusion(makeFace(w.clone() as Wire), new Vector(scale(into, deep))) as Shape3D;
+        const voids = subShapes(fuzzyBoolean("cut", column, body), "SOLID").map((x) => cast(x) as Shape3D);
+        piece = voids.find((x) => insideOf(x, [inRecess])[0]) ?? null;
+      } catch {
+        continue;
+      }
+      if (!piece) continue;
+      const out = fuzzyBoolean("fuse", body, piece);
+      return staysClosed(body, out);
+    }
+  }
+  throw new Error("That face is not in a recess that opens in a flat face - tap the floor or a wall of a pocket or a hole");
 }
 
 /** The smallest circle round points in a plane (Welzl's way, points taken in a shuffled order). */

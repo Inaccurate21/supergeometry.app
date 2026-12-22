@@ -3,7 +3,7 @@
 
 import { plainArea as measureArea, plainVolume as measureVolume } from "./ocFree";
 import { basicFaceExtrusion, cast, getOC, makeCylinder, makeFace, makePolygon, makeVertex, Vector, type Face, type Shape3D, type Wire } from "replicad";
-import { since, type BossFeature, type LipFeature, type RibFeature, type SnapFeature, type Vec3 } from "../doc/types";
+import { since, type BossFeature, type LipFeature, type PocketFeature, type RibFeature, type SnapFeature, type Vec3 } from "../doc/types";
 import { add, cross, dist, dot, norm, scale, sub, xDirFor } from "../geom";
 import { subShapes } from "./health";
 import { measureArea as trueArea } from "./ocFree";
@@ -176,6 +176,48 @@ export function snapFault(f: SnapFeature): string | null {
  * to hold; sloped on top, to slide in). A slot: the pocket in a wall that the nose springs into, the hook's size
  * and a clearance all round.
  */
+/** What is wrong with a pocket's sizes, or null. */
+export function pocketFault(f: PocketFeature): string | null {
+  if (!(f.width > 0)) return "The pocket's width must be more than 0";
+  if (!(f.depth > 0)) return "The pocket's depth must be more than 0";
+  if (!(f.clearance >= 0)) return "The pocket's clearance can't be less than 0";
+  if (f.slot !== undefined && !(f.slot >= 0)) return "The slot's length can't be less than 0";
+  if (f.hole !== undefined && !(f.hole >= 0)) return "The hole can't be less than 0 across";
+  if ((f.hole ?? 0) >= f.width + 2 * f.clearance) return "The screw's hole must be narrower than the pocket";
+  return null;
+}
+
+/**
+ * A pocket (PocketFeature) cut into the body at `at` on a flat face facing `out`: round, hex (its flats `width`
+ * apart) or square, the clearance all round, `depth` in; a slot from it out sideways along the turned direction, as
+ * deep and as wide; a hole for the screw from its floor on through the body.
+ */
+export function pocketOn(body: Shape3D, f: PocketFeature, at: Vec3, out: Vec3): Shape3D {
+  const c = f.clearance;
+  const W = f.width + 2 * c;
+  const u = turned(norm(xDirFor(out)), out, f.angle ?? 0);
+  const v = cross(out, u);
+  if (!inside(body, [sub(at, scale(out, Math.min(f.depth, W) * 0.05))])[0]) throw new Error("The pocket is off the body there: drag it onto the face.");
+  // (From a hair above the face, so the cut opens it cleanly.)
+  const over = Math.max(1e-3, W * 0.01);
+  const top = add(at, scale(out, over));
+  const p = (x: number, y: number): Vec3 => add(add(top, scale(u, x)), scale(v, y));
+  const down = scale(out, -(f.depth + over));
+  let tool: Shape3D;
+  if (f.kind === "round") tool = makeCylinder(W / 2, f.depth + over, top, scale(out, -1)) as Shape3D;
+  else if (f.kind === "hex") {
+    const R = W / Math.sqrt(3);
+    tool = prism(Array.from({ length: 6 }, (_, k) => p(R * Math.cos((k * Math.PI) / 3), R * Math.sin((k * Math.PI) / 3))), down);
+  } else tool = prism([p(-W / 2, -W / 2), p(W / 2, -W / 2), p(W / 2, W / 2), p(-W / 2, W / 2)], down);
+  if ((f.slot ?? 0) > 0) tool = tool.fuse(prism([p(0, -W / 2), p(f.slot!, -W / 2), p(f.slot!, W / 2), p(0, W / 2)], down)) as Shape3D;
+  if ((f.hole ?? 0) > 0) {
+    const reach = reachOf(body) * 2 + f.depth;
+    tool = tool.fuse(makeCylinder(f.hole! / 2, reach, add(at, scale(out, -f.depth + over)), scale(out, -1)) as Shape3D) as Shape3D;
+  }
+  const made = body.cut(tool) as Shape3D;
+  return made;
+}
+
 export function snapOn(body: Shape3D, f: SnapFeature, at: Vec3, out: Vec3): Shape3D {
   const u = turned(norm(xDirFor(out)), out, f.angle ?? 0);
   const v = cross(out, u);

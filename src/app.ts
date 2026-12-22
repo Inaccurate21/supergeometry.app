@@ -54,7 +54,7 @@ import { ItemsPanel } from "./ui/items";
 import { OffsetEdgeOp } from "./tools/offsetEdge";
 import { faceFreeformTool } from "./tools/faceFreeform";
 import { HoleOp } from "./tools/holeOp";
-import { BossOp, LipOp, RibOp, SnapOp } from "./tools/enclosureOps";
+import { BossOp, FillCavityOp, LipOp, PocketOp, RibOp, SnapOp } from "./tools/enclosureOps";
 import { bodyCenter, faceTapEdge, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, DomeOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
@@ -892,19 +892,19 @@ export class App implements AppContext {
   }
 
   /** A hole, a boss or a snap fit: on the flat face picked, where it was tapped. */
-  private startOnFace(what: "hole" | "boss" | "snap"): void {
+  private startOnFace(what: "hole" | "boss" | "snap" | "pocket"): void {
     // (The face picked last, as the line is for: see startThread.)
     const s = this.selection[this.selection.length - 1];
     const info = s?.kind === "face" ? this.view.body(s.body)?.faces[s.face] : undefined;
     const ref = s?.kind === "face" ? faceRefOf(this, s) : null;
     if (s?.kind !== "face" || !info?.plane || !ref) {
-      return void this.ui.toast(what === "hole" ? "Holes go into flat faces: tap one where the screw goes" : what === "boss" ? "A boss stands on a flat face: tap one where the screw goes" : "A snap fit goes on a flat face: tap one where it stands");
+      return void this.ui.toast(what === "pocket" ? "A pocket goes into a flat face: tap one where it goes" : what === "hole" ? "Holes go into flat faces: tap one where the screw goes" : what === "boss" ? "A boss stands on a flat face: tap one where the screw goes" : "A snap fit goes on a flat face: tap one where it stands");
     }
     const tap = this.selectTool.tapPoint;
     const hit = tap ? this.view.pick(tap.x, tap.y, { edgeTolPx: 0 }) : null;
     const at = hit?.kind === "face" && hit.body === s.body && hit.face === s.face ? hit.point : info.center;
     this.setSelection([s]);
-    this.setTool(what === "hole" ? new HoleOp(this, ref, at, tap?.tol) : what === "boss" ? new BossOp(this, ref, at, tap?.tol) : new SnapOp(this, ref, at, tap?.tol));
+    this.setTool(what === "pocket" ? new PocketOp(this, ref, at, tap?.tol) : what === "hole" ? new HoleOp(this, ref, at, tap?.tol) : what === "boss" ? new BossOp(this, ref, at, tap?.tol) : new SnapOp(this, ref, at, tap?.tol));
   }
 
   /** A lip (or its groove) along the flat faces picked: a rim. */
@@ -2336,6 +2336,10 @@ export class App implements AppContext {
         return this.setTool(new BossOp(this, f.face, f.at, undefined, f));
       case "snap":
         return this.setTool(new SnapOp(this, f.face, f.at, undefined, f));
+      case "pocket":
+        return this.setTool(new PocketOp(this, f.face, f.at, undefined, f));
+      case "fillCavity":
+        return this.setTool(new FillCavityOp(this, f.face, f));
       case "lip":
         return this.setTool(new LipOp(this, f.faces, f));
       case "rib":
@@ -2536,6 +2540,8 @@ export class App implements AppContext {
           { id: "lip", label: "Lip", icon: "lip", row: "Enclosure", run: wait("Lip (tap the rim: the flat face on top of the wall)", ["face"], () => this.startLip()) },
           { id: "boss", label: "Boss", icon: "boss", row: "Enclosure", run: wait("Boss (tap a flat face where the screw goes)", ["face"], () => this.startBoss()) },
           { id: "snap", label: "Snap Fit", icon: "snap", row: "Enclosure", run: wait("Snap Fit (tap a flat face where the hook stands)", ["face"], () => this.startSnap()) },
+          // A pocket for a nut or a magnet pressed or slid in.
+          { id: "pocket", label: "Insert Pocket", icon: "boss", row: "Enclosure", sub: "a pocket for a nut or a magnet", run: wait("Insert Pocket (tap a flat face where it goes)", ["face"], () => this.startOnFace("pocket")) },
           { id: "rib", label: "Rib", icon: "rib", row: "Enclosure", run: () => this.startRib() },
           // Sheet metal and frames: in a row of their own.
           { id: "flangeC", label: "Flange", icon: "foldUp", row: "Sheet & Frame", run: wait("Flange (tap a sheet's edges)", ["edge"], () => this.setTool(new FlangeOp(this, this.pickedEdges()))) },
@@ -2594,6 +2600,11 @@ export class App implements AppContext {
             if (body) this.setTool(new ThickenOp(this, body, faces));
           }) },
           // A flat face's outline raised into a dome (a lid, a button, a knob's top) - or pressed in as a dish.
+          // A pocket or a hole filled up to the face it opens in.
+          { id: "fillCavity", label: "Fill Recess", icon: "fill", sub: "a pocket or a hole filled in", run: wait("Fill Recess (tap a face in the recess)", ["face"], () => {
+            const s = this.selection.find((x) => x.kind === "face");
+            this.setTool(new FillCavityOp(this, s?.kind === "face" ? faceRefOf(this, s) : null));
+          }) },
           { id: "dome", label: "Dome", icon: "ffSphere", sub: "a flat face raised round, or pressed in", run: wait("Dome (tap a flat face)", ["face"], () => {
             const s = this.selection.find((x) => x.kind === "face");
             this.setTool(new DomeOp(this, s?.kind === "face" ? faceRefOf(this, s) : null));
@@ -5037,6 +5048,10 @@ function guideKeyOf(tool: Tool): string | null {
       return "dome";
     case "corner":
       return "corner";
+    case "pocket":
+      return "pocket";
+    case "fillCavity":
+      return "fillCavity";
     case "boundBody":
       return "boundBody";
     case "thicken":
