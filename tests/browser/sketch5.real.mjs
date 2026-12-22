@@ -544,6 +544,34 @@ await item(8, "Szkic › splajn › Dodaj punkt, Usuń punkt, Odwróć kierunek"
   return `${n0} → ${n0 + 1} → ${n0} points; reversed: starts at (${r2(sp3.points[0][0])}, ${r2(sp3.points[0][1])})`;
 });
 
+// Print 1:1 -----------------------------------------------------------------------------------------
+await item(9, "Szkic › Modyfikuj › Drukuj 1:1 (szablon w prawdziwej wielkości)", async () => {
+  await draw(["Rysuj", "Okrąg"], [[0, 0], [20, 0]]);
+  await noTool();
+  await menu(P(), "Modyfikuj", "Drukuj 1:1");
+  await sleep(900);
+  const w = P().locator(".plot-win:visible");
+  check(await w.count(), "no print window");
+  const en = await english();
+  check(!en, `English: ${en}`);
+  // On the preview (an SVG the paper's size in mm): the circle's width, in paper mm.
+  const m = await P().evaluate(() => {
+    const svg = document.querySelector(".plot-win .plot-preview svg");
+    if (!svg) return null;
+    const vb = svg.viewBox.baseVal;
+    const r = svg.getBoundingClientRect();
+    const paths = [...svg.querySelectorAll("path")].filter((p) => p.getAttribute("fill") === "none");
+    if (!paths.length) return { n: 0 };
+    const b = paths[0].getBoundingClientRect();
+    const k = vb.width / r.width;
+    return { n: paths.length, w: b.width * k, h: b.height * k, paper: [vb.width, vb.height] };
+  });
+  check(m && m.n >= 1 && Math.abs(m.w - 40) < 0.6 && Math.abs(m.h - 40) < 0.6, `preview ${JSON.stringify(m)}`);
+  await click(P(), P().locator(".plot-x"));
+  await sleep(300);
+  return `a circle Ø 40 on the print window's preview: ${r2(m.w)} × ${r2(m.h)} mm on paper ${m.paper.join(" × ")} mm`;
+});
+
 // ------------------------------------------------------------------------------------------------ the end
 const failed = t.finish([]);
 writeFileSync(join(SHOTS, "sketch5-results.json"), JSON.stringify({ results, blocked: [...new Set(blocked)] }, null, 1));

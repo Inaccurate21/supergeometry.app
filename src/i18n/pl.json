@@ -9199,5 +9199,8 @@
  "A closed spline keeps at least 3 points": "Zamknięty splajn musi mieć co najmniej 3 punkty",
  "A spline keeps at least 2 points": "Splajn musi mieć co najmniej 2 punkty",
  "Direction reversed: it now starts at the other end": "Kierunek odwrócony: zaczyna się teraz od drugiego końca",
- "Add point": "Dodaj punkt"
+ "Add point": "Dodaj punkt",
+ "Print 1:1": "Drukuj 1:1",
+ "a template at true size": "szablon w skali 1:1",
+ "Nothing to print: draw something first": "Nie ma czego drukować: najpierw coś narysuj"
 }

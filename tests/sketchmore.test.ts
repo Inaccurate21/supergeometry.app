@@ -105,6 +105,23 @@ const off = (p: number[], a: number[], b: number[]) => {
   check("its shape turns into an exact curve (lead point kept for the kernel)", !!pr.ctrl?.ends?.[0]);
 }
 
+// --- Smooth (G2) between two splines: one runs on into the other, same way and same bend.
+{
+  const s1: SketchEntity = { id: "s1", kind: "spline", points: [[0, 0], [8, 6], [16, 4], [22, 9]], closed: false, mode: "fit" };
+  const s2: SketchEntity = { id: "s2", kind: "spline", points: [[22, 9], [28, 2], [36, 6]], closed: false, mode: "fit" };
+  check("Smooth is offered for two splines that meet end to end", applicable("smooth", [], [s1, s2]));
+  const built = buildConstraints("smooth", [], [s1, s2]);
+  check("…joining the first's last point to the second's first", built.length === 1 && built[0].pts?.[0].p === "k3" && built[0].pts?.[1].p === "k0", built);
+  const fixAll = (id: string, n: number): SketchConstraint => ({ id: `f${id}`, type: "fix", pts: Array.from({ length: n }, (_, i) => ({ e: id, p: `k${i}` })) });
+  const r = addForUser(withLeads([s1, s2], built), [fixAll("s1", 4)], built, "s1");
+  const f1 = endFrame(r.result.entities[0], "k3")!;
+  const f2 = endFrame(r.result.entities[1], "k0")!;
+  check("it goes in, the first held still", r.ok, r);
+  check("the two meet", Math.hypot(f1.at[0] - f2.at[0], f1.at[1] - f2.at[1]) < 1e-6, [f1.at, f2.at]);
+  check("no kink at the join", f1.t[0] * f2.t[0] + f1.t[1] * f2.t[1] < -0.999999, [f1.t, f2.t]);
+  check("the same bend running on", Math.abs(f1.k + f2.k) < 1e-5 && Math.abs(f1.k) > 1e-3, [f1.k, f2.k]);
+}
+
 // --- Smooth with a line: the spline leaves it straight (no bend at the join).
 {
   const line = L("ln", [-10, 0], [0, 0]);

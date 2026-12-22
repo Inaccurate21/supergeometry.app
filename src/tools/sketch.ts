@@ -99,6 +99,8 @@ import { sketchApart, type Clip, type ClipSketch } from "../doc/clip";
 import { edgeRefOf, edgesOfFace, hitToSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tool";
 import { showGuide } from "../ui/toolDemo";
 import { remembering } from "../ui/repeat";
+import { openPlot } from "../ui/plot";
+import { printBody, printExtents } from "../sketch/sketchPrint";
 
 export type SketchKind = Kind;
 type Kind =
@@ -1166,6 +1168,26 @@ export class SketchTool implements Tool {
     this.app.ui.toast("Direction reversed: it now starts at the other end");
   }
 
+  /**
+   * Sketch › Print 1:1: the sketch's curves in the print window, at their true size (a template to cut round or
+   * drill through); paper, scale and the rest can be changed there. Construction curves are left out.
+   */
+  private printTemplate(): void {
+    const es = this.entities;
+    if (!printExtents(es)) return this.app.ui.toast("Nothing to print: draw something first");
+    void openPlot(this.app, {
+      title: this.sketch?.name ?? "Sketch",
+      yUp: true,
+      units: "mm",
+      extents: () => printExtents(es),
+      display: () => printExtents(es),
+      limits: () => null,
+      body: (lk) => printBody(es, lk.lwScale),
+      settings: { area: "extents", fit: false, scale: 1, center: true, scaleLw: false, style: "mono", stamp: false },
+      save: () => {},
+    });
+  }
+
   private explodeShape(id: string, regular = false): void {
     const e = this.entities.find((x) => x.id === id);
     const out = e && explodeJoined(e, this.constraints, uid, regular);
@@ -2057,6 +2079,7 @@ export class SketchTool implements Tool {
       { id: "closeGaps", label: "Close Gaps", icon: "connect", sub: "ends that just miss", run: () => void this.closeGaps() } as ToolItem,
       // What the sketch still lets change: free ways, curves not held, ends joined to nothing (a window to fix them from).
       { id: "checkSketch", label: "Check Sketch", icon: "check", sub: "what is still free or open", run: () => this.checkSketch() } as ToolItem,
+      { id: "print11", label: "Print 1:1", icon: "sheet", sub: "a template at true size", run: () => this.printTemplate() } as ToolItem,
       // An outline offset with a distance of its own for each side (a frame wider at the bottom).
       { id: "offsetSides", label: "Offset Sides", icon: "offset", sub: "each side its own distance", run: () => void this.offsetSidesAsk() } as ToolItem,
       t("move", "Move/Rotate", "move", "M"),
