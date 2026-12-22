@@ -10,7 +10,12 @@ export interface MeshBody {
   color?: string;
   /** The filament slot it prints with (the slicer's extruder, 1, 2, …); missing: the slicer's first. */
   slot?: number;
+  /** Supports wanted (1) or kept off (2) on each triangle (by its place in `indices`); 0 or missing: as the slicer decides. */
+  supports?: Uint8Array;
 }
+
+/** A whole triangle painted, as slicers write it: "4" supports here, "8" none here. */
+const PAINT = ["", "4", "8"];
 
 // (Control characters left out, as in the drawing's SVG: a name with one pasted in made a file that is not XML.)
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "").replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
@@ -21,7 +26,8 @@ function modelXml(bodies: MeshBody[], title: string, counts: number[] = []): str
   const colors = [...new Set(bodies.map((b) => b.color).filter((c): c is string => !!c))];
   const out: string[] = [];
   out.push('<?xml version="1.0" encoding="UTF-8"?>');
-  out.push('<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">');
+  const painted = bodies.some((b) => b.supports?.some((v) => v));
+  out.push(`<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"${painted ? ' xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06"' : ""}>`);
   out.push(`<metadata name="Title">${esc(title)}</metadata>`);
   out.push('<metadata name="Application">superGeometry.app</metadata>');
   out.push("<resources>");
@@ -54,7 +60,9 @@ function modelXml(bodies: MeshBody[], title: string, counts: number[] = []): str
     for (let t = 0; t < ix.length; t += 3) {
       const [a, c, d] = [remap[ix[t]], remap[ix[t + 1]], remap[ix[t + 2]]];
       if (a === c || c === d || a === d) continue; // collapsed by the shared corners
-      out.push(`<triangle v1="${a}" v2="${c}" v3="${d}"/>`);
+      const paint = PAINT[b.supports?.[t / 3] ?? 0] ?? "";
+      // (Written under both names slicers read it by.)
+      out.push(`<triangle v1="${a}" v2="${c}" v3="${d}"${paint ? ` slic3rpe:custom_supports="${paint}" paint_supports="${paint}"` : ""}/>`);
       n++;
     }
     counts[k] = n;

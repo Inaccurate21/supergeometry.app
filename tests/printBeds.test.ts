@@ -5,7 +5,7 @@
 // number, as set by hand or the next free one; written into the 3MF's two settings files.
 import { unzipSync, strFromU8 } from "fflate";
 import { check, done } from "./kit";
-import { cleanBeds, cleanSlots, footprintOf, packBeds, placeMesh, placedOutline, slotsFor, turnedBox, turnsOf, type Footprint, type Spot } from "../src/production/printBeds";
+import { cleanBeds, cleanSlots, cleanSupportMarks, downTurn, footprintOf, packBeds, placeMesh, placedOutline, slotsFor, turnedBox, turnsOf, type Footprint, type Spot } from "../src/production/printBeds";
 import { exportThreeMF } from "../src/io/threemf";
 
 const rect = (id: string, w: number, d: number, h = 10): Footprint => ({ id, points: [[0, 0], [w, 0], [w, d], [0, d]], height: h });
@@ -88,6 +88,39 @@ const overlaps = (a: ReturnType<typeof boxOf>, b: ReturnType<typeof boxOf>, g: n
   check("3MF: config files have their content type", /Extension="config"/.test(strFromU8(z["[Content_Types].xml"])));
   const plain = unzipSync(new Uint8Array(await (await exportThreeMF([{ name: "One", ...tri }], "T", new Blob(["x"]))).arrayBuffer()));
   check("3MF with no slots: no settings files", !plain["Metadata/Slic3r_PE_model.config"] && !plain["Metadata/model_settings.config"]);
+}
+
+{
+  // Face to bed: the turn that points a face's normal straight down.
+  const turned = (n: [number, number, number]) => {
+    const t = downTurn(n);
+    const a = (t.angle * Math.PI) / 180;
+    const [x, y, z] = t.axis;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const d = x * n[0] + y * n[1] + z * n[2];
+    // (Rodrigues: v cos a + (k × v) sin a + k (k·v)(1 − cos a).)
+    return [n[0] * c + (y * n[2] - z * n[1]) * s + x * d * (1 - c), n[1] * c + (z * n[0] - x * n[2]) * s + y * d * (1 - c), n[2] * c + (x * n[1] - y * n[0]) * s + z * d * (1 - c)];
+  };
+  const down = (v: number[]) => Math.abs(v[0]) < 1e-9 && Math.abs(v[1]) < 1e-9 && Math.abs(v[2] + 1) < 1e-9;
+  const cases: [number, number, number][] = [[1, 0, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 1, 1], [0.3, -0.2, -0.9]];
+  check("face to bed: each face's normal turned straight down", cases.every((n) => down(turned([n[0] / Math.hypot(...n), n[1] / Math.hypot(...n), n[2] / Math.hypot(...n)]))), JSON.stringify(cases.map(turned)));
+  check("…a face down already: no turn; one facing up: turned over", downTurn([0, 0, -1]).angle === 0 && Math.abs(downTurn([0, 0, 1]).angle - 180) < 1e-9);
+  check("…a side face: a quarter turn", Math.abs(downTurn([1, 0, 0]).angle - 90) < 1e-9);
+}
+{
+  const m = cleanSupportMarks([{ face: { body: "b", center: [0, 0, 0], normal: [0, 0, -1], area: 1 }, mark: "enforce" }, { face: { body: "b", center: [0, 0] }, mark: "block" }, { face: { body: "c", center: [1, 1, 1], normal: [1, 0, 0] }, mark: "paint" }]);
+  check("support marks from a file: only whole faces with a known mark", m?.length === 1 && m[0].mark === "enforce", JSON.stringify(m));
+}
+{
+  // The 3MF: painted triangles under both names, "4" supports here, "8" none; the namespace declared.
+  const tri = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), indices: new Uint32Array([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]) };
+  const blob = await exportThreeMF([{ name: "P", ...tri, supports: new Uint8Array([1, 2, 0, 0]) }], "T", new Blob(["x"]));
+  const z = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  const model = strFromU8(z["3D/3dmodel.model"]);
+  const tris = model.match(/<triangle [^>]*>/g) ?? [];
+  check("3MF: the first triangle painted for supports, the second against, the rest not", /slic3rpe:custom_supports="4" paint_supports="4"/.test(tris[0]) && /slic3rpe:custom_supports="8" paint_supports="8"/.test(tris[1]) && !/supports/.test(tris[2] + tris[3]), tris.join("\n"));
+  check("3MF: the painting's namespace declared on the model", /xmlns:slic3rpe="http:\/\/schemas.slic3r.org\/3mf\/2017\/06"/.test(model));
 }
 
 done();

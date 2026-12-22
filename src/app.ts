@@ -60,6 +60,7 @@ import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
 import { CutLayoutTool, MillTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
 import { PrintBedsTool } from "./tools/printBeds";
+import { faceToBed, SupportMarksTool } from "./tools/printFaces";
 import { NO_COLOUR, placeMesh, slotsFor } from "./production/printBeds";
 import { installOwnBars, setBarSource } from "./ui/ownBars";
 import { lastCommand, remembering, repeatLast } from "./ui/repeat";
@@ -1749,12 +1750,13 @@ export class App implements AppContext {
   private solved = new WeakMap<Feature, SketchEntity[]>();
 
   /** Faces' own looks (a colour, a decal), on the faces they were given to as the bodies are now. */
-  private showFaceLooks(): void {
+  showFaceLooks(extra: { body: string; face: number; color: string }[] = []): void {
     const looks = (this.store.doc.faceLooks ?? []).flatMap((l) => {
       const face = faceIndexOf(this, l.face);
       return face === null ? [] : [{ body: l.face.body, face, color: l.color, decal: l.decal }];
     });
-    this.view.setFaceLooks(looks);
+    // (A tool's own colours over them while it is open: Support Marks' faces.)
+    this.view.setFaceLooks([...looks, ...extra]);
   }
 
   private apply(r: RegenResult, features: readonly Feature[], from = false): void {
@@ -2548,6 +2550,8 @@ export class App implements AppContext {
           { id: "texture", label: "Surface Texture", icon: "surfaceTexture", row: "Production", sub: "fuzzy skin or bumps from an image, in the print file", run: wait("Surface Texture (tap the part)", ["face", "body"], () => showTexture(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "infill", label: "Infill (gyroid, honeycomb)", icon: "grid", row: "Production", sub: "a hollow inside a shell, crossed by a lattice, in the print file", run: wait("Infill (tap the part)", ["face", "body"], () => showInfill(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "printOrient", label: "Print Orientation", icon: "rotateAxis", row: "Production", sub: "least support, fits the bed", run: wait("Print Orientation (tap the part)", ["face", "body"], () => this.setTool(new PrintOrientTool(this, bodiesOf(this.selection)[0] ?? ""))) },
+          { id: "faceToBed", label: "Face to Bed", icon: "rotateAxis", row: "Production", sub: "the body turned so the face tapped lies on the bed", run: wait("Face to Bed (tap the flat face)", ["face"], () => faceToBed(this, this.selection.find((x) => x.kind === "face"))) },
+          { id: "supportMarks", label: "Support Marks", icon: "pipe", row: "Production", sub: "faces with supports for sure, or none, for the slicer", run: () => this.setTool(new SupportMarksTool(this)) },
           { id: "printBeds", label: "Print Beds", icon: "grid", row: "Production", sub: "bodies laid out on one or more beds, each colour its filament slot", run: () => this.setTool(new PrintBedsTool(this)) },
         ],
       },
@@ -4816,9 +4820,22 @@ export class App implements AppContext {
       this.ui.setStatus("Exporting 3MF…");
       const step = await this.kernel.export(this.store.doc.features, "step", bodies.map((b) => b.id), this.shownColors(), this.shownNames());
       // A fine mesh, as for STL (the view's is coarse: round faces came out faceted in the slicer).
-      const fine = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", bodies.map((b) => b.id))).text()) as { id: string; positions: number[]; indices: number[] }[];
+      const fine = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", bodies.map((b) => b.id))).text()) as { id: string; positions: number[]; indices: number[]; faces?: [number, number][] }[];
       const names = this.store.doc.names ?? {};
       const colours = this.shownColors();
+      // Faces marked for supports (wanted, or kept off): their triangles painted, as slicers paint them.
+      const marks = this.store.doc.supportMarks ?? [];
+      const painted = (id: string, m: (typeof fine)[number] | undefined): Uint8Array | undefined => {
+        const mine = marks.filter((x) => x.face.body === id);
+        if (!mine.length || !m?.faces) return undefined;
+        const out = new Uint8Array(m.indices.length / 3);
+        for (const x of mine) {
+          const f = faceIndexOf(this, x.face);
+          const run = f === null ? undefined : m.faces[f];
+          if (run) out.fill(x.mark === "enforce" ? 1 : 2, run[0] / 3, (run[0] + run[1]) / 3);
+        }
+        return out;
+      };
       // Each colour its filament slot (as set in Print Beds, else in the order they come) - written when there is more
       // than one colour, or a slot was set by hand.
       const slots = slotsFor(bodies.map((b) => colours?.[b.id]), this.store.doc.filamentSlots);
@@ -4837,6 +4854,8 @@ export class App implements AppContext {
             indices: m ? new Uint32Array(m.indices) : b.indices,
             color: colours?.[b.id],
             ...(useSlots ? { slot: slots.get(colours?.[b.id] ?? NO_COLOUR) } : {}),
+            // (A body with a texture or infill has other triangles than its faces': its marks are not written.)
+            ...(m && m === m0 ? { supports: painted(b.id, m0) } : {}),
           };
         }),
         bed ? `${this.store.doc.name} - ${bed.name}` : this.store.doc.name,

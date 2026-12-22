@@ -246,3 +246,33 @@ export function cleanSlots(v: unknown): Record<string, number> | undefined {
   const out = Object.fromEntries(Object.entries(v as Record<string, unknown>).filter((e): e is [string, number] => (e[0] === NO_COLOUR || /^#[0-9a-f]{6}$/i.test(e[0])) && Number.isInteger(e[1]) && (e[1] as number) >= 1 && (e[1] as number) <= 64));
   return Object.keys(out).length ? out : undefined;
 }
+
+/**
+ * The turn that lays a face on the bed: its outward normal pointing straight down (-Z). Axis (one long) and angle in
+ * degrees; a face already down needs none (angle 0), one facing up is turned over about X.
+ */
+export function downTurn(n: readonly [number, number, number]): { axis: [number, number, number]; angle: number } {
+  const l = Math.hypot(n[0], n[1], n[2]) || 1;
+  const [x, y, z] = [n[0] / l, n[1] / l, n[2] / l];
+  // n × (0, 0, -1) = (-y, x, 0); the angle between n and -Z.
+  const angle = (Math.acos(Math.max(-1, Math.min(1, -z))) * 180) / Math.PI;
+  const s = Math.hypot(x, y);
+  if (s < 1e-9) return z < 0 ? { axis: [1, 0, 0], angle: 0 } : { axis: [1, 0, 0], angle: 180 };
+  return { axis: [-y / s, x / s, 0], angle };
+}
+
+/** Where supports are wanted on a face, or kept off it (the slicer's own painting, written into the 3MF). */
+export type SupportMark = "enforce" | "block";
+
+/** Faces marked from a file: a face reference and its mark; anything else dropped. */
+export function cleanSupportMarks(v: unknown): { face: import("../doc/types").FaceRef; mark: SupportMark }[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const vec = (a: unknown) => Array.isArray(a) && a.length === 3 && a.every((x) => typeof x === "number" && Number.isFinite(x));
+  const out = v.flatMap((e) => {
+    const f = (e as { face?: Record<string, unknown> } | null)?.face;
+    const mark = (e as { mark?: unknown } | null)?.mark;
+    if (!f || typeof f.body !== "string" || !vec(f.center) || !vec(f.normal) || (mark !== "enforce" && mark !== "block")) return [];
+    return [{ face: f as unknown as import("../doc/types").FaceRef, mark: mark as SupportMark }];
+  });
+  return out.length ? out : undefined;
+}

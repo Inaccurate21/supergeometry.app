@@ -1702,6 +1702,8 @@ export interface ProjectDoc {
   printBeds?: import("../production/printBeds").PrintBed[];
   /** 3D printing: the filament slot set by hand for a colour ("#rrggbb", or "none" for no colour of its own). */
   filamentSlots?: Record<string, number>;
+  /** 3D printing: faces where the slicer is to put supports, or keep them off (painted on its triangles in the 3MF). */
+  supportMarks?: { face: FaceRef; mark: import("../production/printBeds").SupportMark }[];
   /** BIM: the material of each body (a material id, by body id). */
   materials?: Record<string, string>;
   /** BIM: the project's own materials (beside the library's). */

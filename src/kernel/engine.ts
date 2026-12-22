@@ -1564,7 +1564,8 @@ export async function exportBodies(features: Feature[], format: ExportFormat, on
     const ms = printMeshesOf(shapes.map(([, s]) => s));
     const out = shapes.map(([id], k) => {
       const m = ms[k];
-      return { id, positions: Array.from(m.vertices), indices: Array.from(m.triangles) };
+      // (Each face's run of corners, in the body's own order of faces: what is marked on a face found on the mesh.)
+      return { id, positions: Array.from(m.vertices), indices: Array.from(m.triangles), faces: m.faceGroups.map((g) => [g.start, g.count]) };
     });
     return new Blob([JSON.stringify(out)], { type: "application/json" });
   }

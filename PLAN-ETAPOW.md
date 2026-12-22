@@ -4,7 +4,7 @@ Zasada: robię etapy po kolei. Po każdym etapie: testy (jednostkowe z jądrem +
 commit, krótki raport. Właściciel zatwierdza etap → następny. Wydanie tylko po osobnej zgodzie.
 Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
 
-## Etap 1 – druk 3D: slicer i stoły
+## Etap 1 – druk 3D: slicer i stoły – ZROBIONY 22.12 (czeka na zatwierdzenie)
 - P6 / L12 „Wyślij do slicera”: jedna lub kilka brył (zaznaczone albo wszystkie) jako 3MF:
   - Android: udostępnienie pliku do wybranej aplikacji slicera (systemowe „Otwórz w…”), zapamiętanie ostatniej;
   - komputer: pobranie pliku 3MF/STL od razu z nazwą projektu (przeglądarka nie może sama uruchomić programu –
