@@ -48,6 +48,10 @@ export interface Settings {
   clarifySeeThrough: boolean;
   /** Automatic sizes (src/ui/autoSizes.ts): on the bodies (overall X/Y/Z, round faces), in a sketch (each curve's size no dimension holds). */
   autoSizesModel: boolean;
+  /** Send to slicer: the file it sends. */
+  slicerFormat: "3mf" | "stl";
+  /** Send to slicer (Android app): ask which app every time, not straight to the one chosen last. */
+  slicerAsk: boolean;
   autoSizesSketch: boolean;
   /** Only the bodies picked (none picked: all). */
   autoSizesPicked: boolean;
@@ -461,6 +465,8 @@ const DEFAULTS: Settings = {
   pickOsnap: true,
   clarifySeeThrough: true,
   autoSizesModel: false,
+  slicerFormat: "3mf",
+  slicerAsk: false,
   autoSizesSketch: false,
   autoSizesPicked: false,
   autoSizesRound: true,

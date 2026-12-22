@@ -273,6 +273,14 @@ public class MainActivity extends Activity {
     }
 
     /** Into Downloads (no "Save as" window on this device). */
+    /** The file opened in another app (most slicers take a file so, not sent). */
+    static Intent viewIntent(Uri uri, String type) {
+        Intent v = new Intent(Intent.ACTION_VIEW);
+        v.setDataAndType(uri, type);
+        v.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return v;
+    }
+
     void toDownloads(String name, String mime, byte[] bytes) {
         try {
             ContentValues v = new ContentValues();
@@ -620,6 +628,87 @@ public class MainActivity extends Activity {
                     saveBytes = null;
                 }
             });
+        }
+        /**
+         * Send to slicer: the file handed to another app. `pkg`: the app chosen last time (straight to it); empty or
+         * not installed: the system's list of apps that take it (this app left out), and the one picked is
+         * remembered (shareTarget). False: nothing could take it.
+         */
+        @JavascriptInterface
+        public boolean shareFile(String name, String mime, String base64, String pkg) {
+            try {
+                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                String safe = name.replaceAll("[/\\\\:*?\"<>|]", "_");
+                java.io.File dir = ShareProvider.folder(MainActivity.this);
+                java.io.File[] old = dir.listFiles();
+                if (old != null) for (java.io.File f : old) f.delete();
+                try (OutputStream os = new java.io.FileOutputStream(new java.io.File(dir, safe))) {
+                    os.write(bytes);
+                }
+                final Uri uri = ShareProvider.uriFor(safe);
+                final String type = mime == null || mime.isEmpty() ? "application/octet-stream" : mime;
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType(type);
+                send.putExtra(Intent.EXTRA_STREAM, uri);
+                send.setClipData(android.content.ClipData.newRawUri(safe, uri));
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (pkg != null && !pkg.isEmpty()) {
+                    // The one picked last time: as it took the file then (sent, or opened).
+                    String how = getSharedPreferences("sg-share", MODE_PRIVATE).getString("action", Intent.ACTION_SEND);
+                    Intent direct = Intent.ACTION_VIEW.equals(how) ? viewIntent(uri, type) : new Intent(send);
+                    direct.setPackage(pkg);
+                    if (direct.resolveActivity(getPackageManager()) != null) {
+                        runOnUiThread(() -> {
+                            try {
+                                startActivity(direct);
+                            } catch (Exception e) {
+                                toast("Nie udało się otworzyć: " + e.getMessage());
+                            }
+                        });
+                        return true;
+                    }
+                }
+                // The list: apps that take it sent, and those that only open it (most slicers), this app left out.
+                Intent pick = new Intent(MainActivity.this, ShareChosen.class);
+                android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(MainActivity.this, 0, pick,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_MUTABLE);
+                Intent chooser = Intent.createChooser(send, "Wyślij do slicera", pi.getIntentSender());
+                chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] {viewIntent(uri, type)});
+                chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new android.content.ComponentName[] {new android.content.ComponentName(MainActivity.this, MainActivity.class)});
+                chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(chooser);
+                    } catch (ActivityNotFoundException e) {
+                        toast("Żadna aplikacja nie przyjmuje tego pliku");
+                    }
+                });
+                return true;
+            } catch (Exception e) {
+                report("error", "shareFile: " + e);
+                return false;
+            }
+        }
+        /** The app the last file was sent to: {"pkg", "label"}, or {} when none (or it is gone). */
+        @JavascriptInterface
+        public String shareTarget() {
+            String pkg = getSharedPreferences("sg-share", MODE_PRIVATE).getString("pkg", "");
+            JSONObject o = new JSONObject();
+            try {
+                if (!pkg.isEmpty()) {
+                    android.content.pm.ApplicationInfo ai = getPackageManager().getApplicationInfo(pkg, 0);
+                    o.put("pkg", pkg);
+                    o.put("label", String.valueOf(getPackageManager().getApplicationLabel(ai)));
+                }
+            } catch (Exception e) {
+                // (Uninstalled since: none.)
+            }
+            return o.toString();
+        }
+        /** Forget the app chosen last time: the next file asks again. */
+        @JavascriptInterface
+        public void forgetShareTarget() {
+            getSharedPreferences("sg-share", MODE_PRIVATE).edit().clear().apply();
         }
         /** File > Save: written over a document saved before (Save as). False: it could not be - Save as asks again. */
         @JavascriptInterface

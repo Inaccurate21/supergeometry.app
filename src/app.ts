@@ -133,6 +133,7 @@ import { Offline } from "./ui/offline";
 import { Install, isInstalled, isIOS, notice } from "./ui/install";
 import { onShortPage } from "./ui/steady";
 import { exportThreeMF, zip } from "./io/threemf";
+import { lastSlicer, sendFile, shareBridge } from "./io/slicer";
 import { glb } from "./io/formats";
 import { sketchToDXF } from "./io/dxf";
 import { sketchToSVG } from "./io/svg";
@@ -635,6 +636,10 @@ export class App implements AppContext {
       b.addEventListener("click", () => (close(), run()));
       row.append(b);
     };
+    {
+      const last = lastSlicer();
+      file("Send to slicer", last ? `Straight to ${last.label} (${settings.value.slicerFormat.toUpperCase()})` : `A ${settings.value.slicerFormat.toUpperCase()} file for the slicer, sent to the app you pick`, () => void this.sendToSlicer());
+    }
     file("3MF", "For 3D printing (keeps sizes and colours)", () => void this.export3mf());
     file("STL", "For 3D printing (every slicer opens it)", () => void this.export("stl"));
     file("STEP", "For other CAD programs", () => void this.export("step"));
@@ -2825,6 +2830,7 @@ export class App implements AppContext {
         icon: "file",
         children: [
           { id: "printShare", label: "Print / Share", icon: "share", run: () => void this.printShare() },
+          { id: "sendSlicer", label: "Send to slicer", icon: "share", sub: "the bodies as a print file, to the slicer", run: () => void this.sendToSlicer() },
           { id: "save", label: "Save", icon: "file", run: () => void this.saveProject() },
           { id: "saveAs", label: "Save as…", icon: "file", run: () => void this.saveProjectAs() },
           { id: "versions", label: "Versions", icon: "file", run: () => void this.versions() },
@@ -3611,6 +3617,7 @@ export class App implements AppContext {
     item("m-stl", () => void this.export("stl"));
     item("m-step", () => void this.export("step"));
     item("m-3mf", () => void this.export3mf());
+    item("m-slicer", () => void this.sendToSlicer());
     item("m-glb", () => void this.exportGLB());
     item("m-usdz", () => void this.exportUSDZ());
     item("m-each", () => {
@@ -4501,6 +4508,14 @@ export class App implements AppContext {
    */
   private async deliver(blob: Blob, name: string, how: Delivery): Promise<void> {
     if (how === "download") return download(blob, name);
+    if (how === "slicer") {
+      const ext = name.split(".").pop()!.toLowerCase() === "stl" ? "stl" : "3mf";
+      const sent = await sendFile(blob, name, ext, { ask: settings.value.slicerAsk, download });
+      const last = lastSlicer();
+      if (sent === "app") this.ui.toast(last ? `Sent to the slicer app ${last.label}: ${name}` : `Sent to the slicer: ${name}`);
+      else if (sent === "download") this.ui.toast(`Downloaded ${name} - open it in your slicer (a browser can't start the slicer itself)`);
+      return;
+    }
     const ext = name.split(".").pop()!.toLowerCase();
     const file = new File([blob], name, { type: MIME[ext] ?? (blob.type || "application/octet-stream") });
     if (!canShare(file)) {
@@ -4760,6 +4775,23 @@ export class App implements AppContext {
     }
   }
 
+  /**
+   * Send to slicer: the picked bodies (else isolated, else all on show) as a 3MF or STL (Settings › Print), handed to
+   * the slicer - in the Android app the app chosen last time, else the list of apps; in a browser shared or
+   * downloaded (see io/slicer.ts).
+   */
+  async sendToSlicer(): Promise<void> {
+    if (settings.value.slicerFormat === "stl") return this.export("stl", "slicer");
+    return this.export3mf("slicer");
+  }
+
+  /** The app files went to (Android app): forgotten, so the next one asks again. */
+  forgetSlicer(): void {
+    const last = lastSlicer();
+    shareBridge()?.forgetShareTarget();
+    this.ui.toast(last ? `Forgotten: ${last.label} - the next file asks which app` : "No slicer app was remembered");
+  }
+
   /** 3MF for slicers: the meshes, with the exact STEP model packed inside. */
   private async export3mf(how: Delivery = "download"): Promise<void> {
     const ids = chosenBodies(this);
@@ -4828,7 +4860,7 @@ function chosenBodies(app: App): string[] {
   return picked.length ? picked : (app.isolated ?? []).filter((id) => app.result?.bodies.some((b) => b.id === id));
 }
 
-type Delivery = "download" | "share";
+type Delivery = "download" | "share" | "slicer";
 
 /** The file types the exports are shared as (the share sheet picks apps by them). */
 const MIME: Record<string, string> = {

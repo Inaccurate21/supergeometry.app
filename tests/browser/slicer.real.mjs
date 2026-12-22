@@ -1,0 +1,135 @@
+/**
+ * Send to slicer, as a hand does it: our own small .f3d file (three bodies) brought in by File → Insert file, then
+ * - File → Send to slicer: in a browser with no share sheet for 3MF the file is downloaded - a 3MF named after the
+ *   project, its three bodies inside - and the message says to open it in the slicer;
+ * - the gear › Units & grid › Send to slicer: file › STL, then More › Print / Share › Send to slicer: an STL;
+ * - in the Android app (its bridge stood in for by a script before the page's own, recording what it is handed -
+ *   the app's own part is android/…/MainActivity.java): the file goes to the list of apps first, then, the app
+ *   picked remembered, straight to it.
+ *
+ *   npm run build && npx vite preview --port 5179 &   node tests/browser/slicer.real.mjs
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { unzipSync, strFromU8 } from "fflate";
+import { open, start, suite, click, sleep, check, idle, ROOT, SHOTS } from "./lib.mjs";
+
+const FILE = join(ROOT, "tests", "fixtures", "f3d", "shapes.f3d");
+const t = suite("slicer");
+
+const said = (page) => page.evaluate(() => [...document.querySelectorAll("#toast")].filter((e) => e.getClientRects().length).map((e) => e.innerText.trim()).join(" | "));
+const insert = async (page) => {
+  await click(page, page.locator("button.text-btn", { hasText: "Plik" }).first());
+  await sleep(300);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 15000 }), click(page, "#m-import")]);
+  await chooser.setFiles(FILE);
+  await page.waitForFunction(async () => (await window.sg.health()).length >= 3, null, { timeout: 90000, polling: 500 });
+  await idle(page);
+};
+const fileMenuSend = async (page) => {
+  await click(page, page.locator("button.text-btn", { hasText: "Plik" }).first());
+  await sleep(300);
+  await click(page, "#m-slicer");
+};
+
+// (A browser with no system "Save as" window: the file comes as a download.)
+const noPicker = () => {
+  delete window.showSaveFilePicker;
+  delete Window.prototype.showSaveFilePicker;
+};
+let { browser, page, errors } = await open({ init: noPicker });
+t.use(page);
+await start(page);
+await insert(page);
+
+await t.step(1, "File → Send to slicer (no share sheet): a 3MF downloaded, named after the project, its three bodies in it; said to open it in the slicer", async () => {
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), fileMenuSend(page)]);
+  const name = dl.suggestedFilename();
+  const path = join(SHOTS, `_slicer-${name}`);
+  await dl.saveAs(path);
+  const z = unzipSync(new Uint8Array(readFileSync(path)));
+  const model = strFromU8(z["3D/3dmodel.model"] ?? new Uint8Array());
+  const objects = (model.match(/<object /g) ?? []).length;
+  check(/\.3mf$/.test(name), `name ${name}`);
+  check(objects === 3, `objects in the 3MF: ${objects}`);
+  await sleep(500);
+  const s = await said(page);
+  check(/otwórz go w slicerze/.test(s), `said: ${s}`);
+  return `${name}: ${objects} bodies; "${s}"`;
+});
+
+await t.step(2, "Gear › Units & grid › Send to slicer: file › STL; More › Print / Share › Send to slicer: an STL", async () => {
+  await click(page, page.locator('button.right-btn[data-right="settings"]').first());
+  await sleep(400);
+  await click(page, page.locator("#popover .pop-nav:visible", { hasText: /^\s*Jednostki i siatka/ }).first());
+  await sleep(400);
+  const row = page.locator("#popover .seg-setting:visible", { hasText: /^\s*Wyślij do slicera: plik/ }).first();
+  await click(page, row.locator("button.seg-btn", { hasText: /^\s*STL\s*$/ }).first());
+  await sleep(300);
+  await click(page, page.locator('button.right-btn[data-right="settings"]').first());
+  await sleep(300);
+  await click(page, page.locator("button.sn-end-btn:visible", { hasText: /^\s*Więcej\s*$/ }).first());
+  await sleep(400);
+  await click(page, page.locator("button.sn-word:visible, button.sn-verb:visible", { hasText: /^\s*Drukuj \/ Udostępnij/ }).first());
+  await sleep(600);
+  const btn = page.locator("button.print-file:visible", { hasText: /^\s*Wyślij do slicera/ }).first();
+  const label = (await btn.innerText()).replace(/\s+/g, " ");
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), click(page, btn)]);
+  const name = dl.suggestedFilename();
+  const path = join(SHOTS, `_slicer-${name}`);
+  await dl.saveAs(path);
+  const bytes = readFileSync(path);
+  const tris = bytes.length > 84 ? bytes.readUInt32LE(80) : 0;
+  check(/\.stl$/.test(name), `name ${name}`);
+  check(tris > 100 && bytes.length === 84 + 50 * tris, `STL: ${tris} triangles, ${bytes.length} bytes`);
+  check(/STL/.test(label), `the button says: ${label}`);
+  return `${name}: ${tris} triangles; button "${label}"`;
+});
+const errors1 = errors;
+await browser.close();
+
+// The Android app: its bridge stood in for (what the app adds to the page), recording the files handed to it.
+({ browser, page, errors } = await open({
+  init: () => {
+    delete window.showSaveFilePicker;
+    delete Window.prototype.showSaveFilePicker;
+    const sent = [];
+    let chosen = "";
+    window.__sent = sent;
+    window.SGAndroid = {
+      saveFile: () => {},
+      savePrefs: () => {},
+      loadPrefs: () => "",
+      info: () => "{}",
+      shareFile: (name, mime, b64, pkg) => {
+        sent.push({ name, mime, size: atob(b64).length, pkg });
+        // (Picked from the list: remembered, as the app's receiver does.)
+        if (!pkg) chosen = "com.example.slicer";
+        return true;
+      },
+      shareTarget: () => (chosen ? JSON.stringify({ pkg: chosen, label: "Przykładowy slicer" }) : "{}"),
+      forgetShareTarget: () => (chosen = ""),
+    };
+  },
+}));
+t.use(page);
+await start(page);
+await insert(page);
+
+await t.step(3, "Android app: File → Send to slicer → the list of apps; again → straight to the app picked, said by name", async () => {
+  await fileMenuSend(page);
+  await page.waitForFunction(() => window.__sent.length >= 1, null, { timeout: 60000 });
+  await sleep(500);
+  await fileMenuSend(page);
+  await page.waitForFunction(() => window.__sent.length >= 2, null, { timeout: 60000 });
+  await sleep(500);
+  const sent = await page.evaluate(() => window.__sent);
+  const s = await said(page);
+  check(sent[0].pkg === "" && sent[0].mime === "model/3mf" && /\.3mf$/.test(sent[0].name) && sent[0].size > 1000, `first: ${JSON.stringify(sent[0])}`);
+  check(sent[1].pkg === "com.example.slicer", `second: ${JSON.stringify(sent[1])}`);
+  check(/Wysłano do aplikacji Przykładowy slicer/.test(s), `said: ${s}`);
+  return `${JSON.stringify(sent)}; "${s}"`;
+});
+const failed = t.finish([...errors1, ...errors]);
+await browser.close();
+process.exit(failed ? 1 : 0);

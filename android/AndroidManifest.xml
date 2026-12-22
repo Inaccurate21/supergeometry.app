@@ -65,5 +65,13 @@
         <data android:pathPattern=".*\\.dxf" />
       </intent-filter>
     </activity>
+    <!-- Files handed to another app (Send to slicer): read only, each only to the app it is sent to. -->
+    <provider
+        android:name=".ShareProvider"
+        android:authorities="app.supergeometry.android.share"
+        android:exported="false"
+        android:grantUriPermissions="true" />
+    <!-- Which app a file was sent to (from the system's list): remembered for the next one. -->
+    <receiver android:name=".ShareChosen" android:exported="false" />
   </application>
 </manifest>

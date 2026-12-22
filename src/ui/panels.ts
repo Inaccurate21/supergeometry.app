@@ -5,6 +5,7 @@
 // button at the top. (Their lists are still kept by id: other parts of the
 // app open them.)
 
+import { lastSlicer, shareBridge } from "../io/slicer";
 import { customCount, showKeys } from "./keysWindow";
 import { appKey } from "./keymap";
 import { projectFileName } from "../doc/exportName";
@@ -147,6 +148,29 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       });
       most.append(mf);
       host.append(keepRow, most, el("div", "pop-note", "Fewer triangles where the surface is flat or gently curved; edges, corners and small details stay. A smaller file for a slicer or for sending."));
+      // Send to slicer: which file, and (Android app) straight to the app chosen last or the list every time.
+      const slicerRow = segRow(
+        "Send to slicer: file",
+        s.slicerFormat,
+        [
+          ["3mf", "3MF"],
+          ["stl", "STL"],
+        ],
+        (v) => settings.set("slicerFormat", v === "stl" ? "stl" : "3mf"),
+      );
+      host.append(slicerRow, toggleRow("Send to slicer: ask which app every time", s.slicerAsk, (v) => settings.set("slicerAsk", v)));
+      {
+        const last = lastSlicer();
+        if (last) {
+          const row = el("div", "pop-row");
+          row.append(el("span", "", `Send to slicer goes straight to: ${last.label}`));
+          const b = el("button", "text-btn", "Forget");
+          b.addEventListener("click", () => (shareBridge()?.forgetShareTarget(), row.remove()));
+          row.append(b);
+          host.append(row);
+        }
+      }
+      host.append(el("div", "pop-note", "3MF keeps each body's colour and the exact model; STL is the plainest. In the Android app the file goes to the slicer app you pick (remembered for next time); in a browser it is shared, or downloaded to open in the slicer."));
       // Not locked, the size follows the zoom while this is open: the row, the box and the note say the squares'
       // size as it is now. They said the size it was when the window opened.
       if (!s.gridLocked) {

@@ -8741,5 +8741,21 @@
  "{0}: its path": "{0}: jego ścieżka",
  "{0}: the face it goes into": "{0}: ściana, w którą wchodzi",
  "{0}: the face it is on": "{0}: ściana, na której jest",
- "{0}: where it is": "{0}: jego położenie"
+ "{0}: where it is": "{0}: jego położenie",
+ "Send to slicer": "Wyślij do slicera",
+ "the bodies as a print file, to the slicer": "bryły jako plik do druku, do slicera",
+ "The picked bodies (or all on show) as a print file, handed to the slicer": "Zaznaczone bryły (albo wszystkie widoczne) jako plik do druku, przekazany do slicera",
+ "Downloaded {0} - open it in your slicer (a browser can't start the slicer itself)": "Pobrano {0} – otwórz go w slicerze (przeglądarka nie może sama uruchomić slicera)",
+ "Forgotten: {0} - the next file asks which app": "Zapomniano: {0} – przy następnym pliku zapytam o aplikację",
+ "No slicer app was remembered": "Nie zapamiętano żadnej aplikacji slicera",
+ "Straight to {0} ({1})": "Prosto do {0} ({1})",
+ "A {0} file for the slicer, sent to the app you pick": "Plik {0} dla slicera, wysłany do wybranej aplikacji",
+ "Send to slicer: file": "Wyślij do slicera: plik",
+ "Send to slicer: ask which app every time": "Wyślij do slicera: pytaj o aplikację za każdym razem",
+ "Send to slicer goes straight to: {0}": "Wyślij do slicera idzie prosto do: {0}",
+ "Forget": "Zapomnij",
+ "3MF keeps each body's colour and the exact model; STL is the plainest. In the Android app the file goes to the slicer app you pick (remembered for next time); in a browser it is shared, or downloaded to open in the slicer.": "3MF zachowuje kolor każdej bryły i dokładny model; STL jest najprostszy. W aplikacji na Androida plik trafia do wybranej aplikacji slicera (zapamiętanej na następny raz); w przeglądarce jest udostępniany albo pobierany do otwarcia w slicerze.",
+ "the file could not be handed to another app": "nie udało się przekazać pliku innej aplikacji",
+ "Sent to the slicer app {0}: {1}": "Wysłano do aplikacji {0}: {1}",
+ "Sent to the slicer: {0}": "Wysłano do slicera: {0}"
 }
