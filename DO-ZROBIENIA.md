@@ -277,3 +277,12 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
   - `simmechanism` („120 teeth on the driven gear") - próg 30 s: 31,8 s przy czterech testach naraz, 29,9 s na kodzie sprzed zmian puszczonym osobno.
 
 > 14.12: punkty 23, 26, 27, 28 przekazane agentowi – ZADANIE-DLA-AGENTA-2.md; potem testy wszystkich narzędzi partiami po 50 – ZADANIE-TESTY-NARZEDZI.md (postęp w TESTY-NARZEDZI.md).
+
+## Testy w przeglądarce po poprawkach 21.12 (22.12.2026)
+- Wyniki: settings-03b 18/18; 2d-10 41/41; 2d-12 21/21; sketch-08 47/47; settings-03 47/51; sketch-07 49/52; sketch-09 13/21.
+- Naprawione od razu: nagłówek listy w szkicu po angielsku („DRAW › LINE”, poz. 427–437) oraz opis lotu ze skrótem w ustawieniach myszy (poz. 110, 121). Po poprawce przechodzą.
+- Testy do dostosowania do zatwierdzonych zmian z 21.12 (to nie są błędy aplikacji):
+  - poz. 101: na tablecie przycisk „+” jest teraz odrzucany z komunikatem, bo pasek górny by się nie zmieścił, a test oczekuje 110%.
+  - poz. 371, 372: pole „Jako” jest teraz wyborem (Krzywa/Linie/Punkty), a test szuka pola tekstowego.
+- Do sprawdzenia: poz. 119 (Powiększenie na skok kółka) – test nie znajduje suwaka (przekroczony czas). Przyczyna jeszcze nieznana.
+- Środowisko testu, nie aplikacja: poz. 367 szuka czcionki pod ścieżką z Windows (C:/Windows/Fonts/arial.ttf).
