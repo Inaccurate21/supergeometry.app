@@ -251,7 +251,9 @@ function insertProject(app: AppContext, theirs: ProjectDoc, name: string): void 
   const title = name.replace(/\.(super|tessel)$/i, "");
   app.ui.toast(
     `Inserted ${made.steps.length} step${made.steps.length === 1 ? "" : "s"} from ${name}: one group in History and one folder in Items, both named ${title}` +
-      (made.clashes.length ? `. This project's own value is used for ${made.clashes.join(", ")}` : ""),
+      (made.clashes.length ? `. This project's own value is used for ${made.clashes.join(", ")}` : "") +
+      // (Its parts stood where its joints had put them, held by nothing, and nothing said so.)
+      (made.left.length ? `. Not brought in: its ${made.left.join(", its ")}` : ""),
   );
 }
 

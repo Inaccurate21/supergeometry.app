@@ -774,7 +774,8 @@ records, the guide text says what the buttons do.
   and its bodies, sketches and planes one folder in Items, both named after the
   file. Its own folders are inside that folder, and its names, colours, hidden
   sketches and variables come along (a variable this project already has keeps
-  this project's value). One Undo takes it all out again.
+  this project's value). Its joints, drawings and pinned measurements are not
+  brought in (a message says how many). One Undo takes it all out again.
   The parts land where they were drawn, and their own steps work on their own
   bodies only: a hole of an inserted part does not go through a body that was
   already here. Steps you add afterwards work on everything.

@@ -29,6 +29,8 @@ export interface Inserted {
   folder: string;
   /** Variables of the other project that this one already has under the same name with another value: this project's value is used. */
   clashes: string[];
+  /** What the other project has that did not come along, in words ("2 joints"). */
+  left: string[];
 }
 
 /**
@@ -99,7 +101,8 @@ export function insertProjectInto(doc: ProjectDoc, given: ProjectDoc, name: stri
   for (const [i, f] of (src.folders ?? []).entries()) theirs[i].parent = (f.parent && was.get(f.parent)) || folder;
   const filed = new Set(theirs.flatMap((f) => f.items));
   doc.folders = [...(doc.folders ?? []), { id: folder, name: title, items: ids.filter((id) => !filed.has(id)), fresh: ids }, ...theirs];
-  return { steps: ids, folder, clashes };
+  const n = (list: unknown[] | undefined, one: string) => (list?.length ? [`${list.length} ${one}${list.length === 1 ? "" : "s"}`] : []);
+  return { steps: ids, folder, clashes, left: [...n(src.joints, "joint"), ...n(src.drawings, "drawing"), ...n(src.pins, "pinned measurement")] };
 }
 
 /**

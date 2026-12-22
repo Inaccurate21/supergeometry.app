@@ -183,4 +183,17 @@ check("this project's own body is in no inserted folder", !mine.folders!.slice(1
   r = await after([...host.features, { id: "mv", name: "Move point", type: "moveFace", vertex: { body: "ff", at: [0, 0, 20] }, translate: [0, 0, 2] } as unknown as Feature]);
   check("...and a freeform body of this project is still one (its points move by its cage)", r.errors.some((e) => /comes from its cage/.test(e)), r.errors.join("; "));
 }
+{
+  // What does not come along is said. (Joined parts came in held by nothing, without a word.)
+  const host = empty("host");
+  const part = empty("part");
+  part.features = block("pb", 10, 10, 10, [0, 80, 0]);
+  (part as any).joints = [{ id: "j1" }, { id: "j2" }];
+  (part as any).pins = [{ text: "10 mm", at: [0, 0, 0] }];
+  const got = insertProjectInto(host, part, "part.super", newId);
+  check("a project with two joints and a pinned measurement: said that they stay behind", got.left.join() === "2 joints,1 pinned measurement", got.left);
+  part.features = block("pc", 10, 10, 10, [0, 80, 0]);
+  (part as any).joints = (part as any).pins = undefined;
+  check("...one with none: nothing said", !insertProjectInto(host, part, "part.super", newId).left.length);
+}
 done();
