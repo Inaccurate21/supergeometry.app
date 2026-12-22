@@ -72,6 +72,8 @@
           ".brep",
           ".brp",
           ".fcstd",
+          ".f3d",
+          ".f3z",
           ".ifc"
         ]
       }

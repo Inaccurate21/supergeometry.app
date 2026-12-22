@@ -55,6 +55,38 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Reading .f3d files (the MitCad reader)
+
+Insert file reads .f3d files with a WebAssembly module built from the reader crates of MitCad (`wasm/f3d/crates/`: `asm`, `f3d-file`, `zip`, `vec3`; one change, listed in `wasm/f3d/CHANGES.md`). The making of solids from what it reads (`src/kernel/f3dBuild.ts`) ports MitCad's C++ B-rep builder (`geometry/src/brep_import.cpp`) to TypeScript.
+
+- Authors: the MitCad contributors (Copyright (c) 2026 MitCad contributors) - https://github.com/mitcad/Mitcad
+- The copy it was taken from: commit given in `wasm/f3d/UPSTREAM`
+- License: MIT (full text below and in `licenses/F3D-READER-MIT.txt`)
+
+```
+MIT License
+
+Copyright (c) 2026 MitCad contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Helical thread construction (cq_warehouse)
 
 The ruled helical-face construction of recovered threads adapts the thread code of cq_warehouse, through Meshmelt's `recovery/thread_kernel.py`. (Not used: the program recovers threads with its own code and cuts them with its own Thread step, so no code from `thread_kernel.py` or cq_warehouse is in it. The notice is kept here in case it ever is.)

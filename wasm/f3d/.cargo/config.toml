@@ -1,0 +1,3 @@
+[target.wasm32-unknown-unknown]
+# The reader walks deep structures: a larger stack than the 1 MB default.
+rustflags = ["-C", "link-arg=-zstack-size=16777216"]

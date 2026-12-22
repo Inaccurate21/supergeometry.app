@@ -1,0 +1,479 @@
+// The bodies of an .f3d file made solids in the geometry kernel: io/f3dRead.ts reads them (as plain arrays: each
+// curve and surface a kind and its numbers, then vertices, edges, faces, loops, shells), this makes them shapes.
+//
+// Each edge is made once, on its curve between its two vertices, and each face on its surface from its loops; the
+// kernel's healing then adds the curves of the edges on the faces, closes seams and orients the faces, the faces are
+// sewn and a closed shell becomes a solid. A face on a surface this can't make (or a procedural blend with no
+// approximation stored) is filled across its edges, so the body stays closed: told in the notes.
+
+import { getOC } from "replicad";
+import type { FlatBody, FlatGeometry } from "../io/f3dRead";
+
+const CURVE = { line: 0, ellipse: 1, bspline: 2, interpolated: 3, onSurface: 4, unknown: 5 } as const;
+const SURFACE = { plane: 0, cone: 1, sphere: 2, torus: 3, bspline: 4, extrusion: 5, revolution: 6, ruled: 7, arcSweep: 8, rollingBall: 9, offset: 10, unknown: 11, vertexBlend: 12 } as const;
+
+/** One body made: its shape (a solid, or the sewn faces when they don't close), and what could not be made exactly. */
+export interface BuiltBody {
+  shape: unknown;
+  solid: boolean;
+  notes: string[];
+}
+
+/** Reads a curve's or surface's numbers in order, as the reader wrote them (ints and reals each a stream). */
+class Reader {
+  constructor(
+    private ints: Int32Array,
+    private reals: Float64Array,
+    private ii: number,
+    private ri: number,
+  ) {}
+  int(): number {
+    return this.ints[this.ii++];
+  }
+  real(): number {
+    return this.reals[this.ri++];
+  }
+  xyz(): [number, number, number] {
+    return [this.real(), this.real(), this.real()];
+  }
+}
+
+export function buildF3dBody(body: FlatBody): BuiltBody {
+  const oc = getOC() as any;
+  const trash: any[] = [];
+  const k = <T>(x: T): T => (trash.push(x), x);
+  const notes: string[] = [];
+  const pnt = (p: number[]) => k(new oc.gp_Pnt(p[0], p[1], p[2]));
+  const dir = (p: number[]) => k(new oc.gp_Dir(p[0], p[1], p[2]));
+  const reader = (g: FlatGeometry) => new Reader(body.ints, body.reals, g.intOffset, g.realOffset);
+  const size = (() => {
+    const v = body.vertices;
+    let lo = [Infinity, Infinity, Infinity],
+      hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i + 3 < v.length + 1; i += 4) for (let a = 0; a < 3; a++) ((lo[a] = Math.min(lo[a], v[i + a])), (hi[a] = Math.max(hi[a], v[i + a])));
+    const d = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+    return Number.isFinite(d) && d > 0 ? d : 100;
+  })();
+
+  const arr1 = (n: number, f: (i: number) => number, kind: "double" | "int") => {
+    const a = k(kind === "double" ? new oc.NCollection_Array1_double(1, n) : new oc.NCollection_Array1_int(1, n));
+    for (let i = 0; i < n; i++) a.SetValue(i + 1, f(i));
+    return a;
+  };
+
+  // ---- curves
+  const curve = (r: Reader, kind: number): any => {
+    switch (kind) {
+      case CURVE.line:
+        return k(new oc.Geom_Line(pnt(r.xyz()), dir(r.xyz())));
+      case CURVE.ellipse: {
+        const c = r.xyz(),
+          n = r.xyz(),
+          x = r.xyz();
+        const major = r.real(),
+          minor = r.real();
+        const ax = k(new oc.gp_Ax2(pnt(c), dir(n), dir(x)));
+        return Math.abs(major - minor) <= 1e-12 * Math.abs(major) ? k(new oc.Geom_Circle(ax, major)) : k(new oc.Geom_Ellipse(ax, major, minor));
+      }
+      case CURVE.bspline: {
+        const degree = r.int(),
+          nk = r.int(),
+          np = r.int(),
+          rational = r.int() !== 0,
+          periodic = r.int() !== 0;
+        const mults = Array.from({ length: nk }, () => r.int());
+        const knots = Array.from({ length: nk }, () => r.real());
+        const poles = k(new oc.NCollection_Array1_gp_Pnt(1, np));
+        for (let i = 1; i <= np; i++) poles.SetValue(i, pnt(r.xyz()));
+        const K = arr1(nk, (i) => knots[i], "double");
+        const M = arr1(nk, (i) => mults[i], "int");
+        const c = rational ? k(new oc.Geom_BSplineCurve(poles, arr1(np, () => r.real(), "double"), K, M, degree, false)) : k(new oc.Geom_BSplineCurve(poles, K, M, degree, false));
+        if (periodic && c.IsClosed()) c.SetPeriodic();
+        return c;
+      }
+      case CURVE.interpolated: {
+        const n = r.int();
+        if (n < 2) throw new Error("an interpolated curve needs two points");
+        const params = k(new oc.NCollection_HArray1_double(1, n));
+        for (let i = 1; i <= n; i++) params.SetValue(i, r.real());
+        const pts = k(new oc.NCollection_HArray1_gp_Pnt(1, n));
+        for (let i = 1; i <= n; i++) pts.SetValue(i, pnt(r.xyz()));
+        const it = k(new oc.GeomAPI_Interpolate(pts, params, false, 1e-9));
+        it.Perform();
+        if (!it.IsDone()) throw new Error("curve interpolation failed");
+        return it.Curve();
+      }
+      case CURVE.onSurface: {
+        // A curve given in a surface's parameters: made an edge on the surface, its 3D curve worked out from that.
+        const s = surface(r, r.int());
+        const degree = r.int(),
+          nk = r.int(),
+          np = r.int(),
+          rational = r.int() !== 0;
+        const mults = Array.from({ length: nk }, () => r.int());
+        const knots = Array.from({ length: nk }, () => r.real());
+        const poles = k(new oc.NCollection_Array1_gp_Pnt2d(1, np));
+        for (let i = 1; i <= np; i++) poles.SetValue(i, k(new oc.gp_Pnt2d(r.real(), r.real())));
+        const K = arr1(nk, (i) => knots[i], "double");
+        const M = arr1(nk, (i) => mults[i], "int");
+        const pc = rational ? k(new oc.Geom2d_BSplineCurve(poles, arr1(np, () => r.real(), "double"), K, M, degree, false)) : k(new oc.Geom2d_BSplineCurve(poles, K, M, degree, false));
+        const e = k(new oc.BRepBuilderAPI_MakeEdge(pc, s)).Edge();
+        oc.BRepLib.BuildCurve3d(e, 1e-7, oc.GeomAbs_Shape.GeomAbs_C1, 14, 64);
+        const got = oc.BRep_Tool.Curve(e, 0, 0).returnValue;
+        if (!got) throw new Error("a curve on a surface couldn't be made");
+        return got;
+      }
+      default:
+        throw new Error(`curve of kind ${kind}`);
+    }
+  };
+
+  // ---- surfaces
+  /** A face of the surface over a big enough patch (for surfaces made from another shape). */
+  const patch = (s: any) => k(new oc.BRepBuilderAPI_MakeFace(s, -size * 4, size * 4, -size * 4, size * 4, 1e-7)).Face();
+  const surfaceOf = (shape: any) => {
+    const ex = k(new oc.TopExp_Explorer(shape, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
+    if (!ex.More()) throw new Error("no face made");
+    const h = oc.BRep_Tool.Surface(oc.TopoDS.Face(ex.Current()));
+    return h;
+  };
+  const bsplineSurface = (r: Reader) => {
+    const ud = r.int(),
+      vd = r.int(),
+      nuk = r.int(),
+      nvk = r.int(),
+      nu = r.int(),
+      nv = r.int(),
+      rational = r.int() !== 0,
+      up = r.int() !== 0,
+      vp = r.int() !== 0;
+    const um = Array.from({ length: nuk }, () => r.int());
+    const vm = Array.from({ length: nvk }, () => r.int());
+    const uk = Array.from({ length: nuk }, () => r.real());
+    const vk = Array.from({ length: nvk }, () => r.real());
+    const poles = k(new oc.NCollection_Array2_gp_Pnt(1, nu, 1, nv));
+    for (let i = 1; i <= nu; i++) for (let j = 1; j <= nv; j++) poles.SetValue(i, j, pnt(r.xyz()));
+    const U = arr1(nuk, (i) => uk[i], "double"),
+      V = arr1(nvk, (i) => vk[i], "double");
+    const UM = arr1(nuk, (i) => um[i], "int"),
+      VM = arr1(nvk, (i) => vm[i], "int");
+    let s: any;
+    if (rational) {
+      const w = k(new oc.NCollection_Array2_double(1, nu, 1, nv));
+      for (let i = 1; i <= nu; i++) for (let j = 1; j <= nv; j++) w.SetValue(i, j, r.real());
+      s = k(new oc.Geom_BSplineSurface(poles, w, U, V, UM, VM, ud, vd, false, false));
+    } else s = k(new oc.Geom_BSplineSurface(poles, U, V, UM, VM, ud, vd, false, false));
+    if (up && s.IsUClosed()) s.SetUPeriodic();
+    if (vp && s.IsVClosed()) s.SetVPeriodic();
+    return s;
+  };
+  /** Two or more compatible polynomial B-spline curves as the rows of a surface (ruled: two, linear between). */
+  const rowsSurface = (cs: any[], weights: number[] | null) => {
+    const bs = cs.map((c) => {
+      return oc.GeomConvert.CurveToBSplineCurve(c, oc.Convert_ParameterisationType.Convert_TgtThetaOver2);
+    });
+    const a = bs[0];
+    const np = a.NbPoles(),
+      nk = a.NbKnots();
+    for (const b of bs) if (b.NbPoles() !== np || b.NbKnots() !== nk || b.Degree() !== a.Degree() || b.IsRational()) throw new Error("the sections are not compatible B-splines");
+    const n = bs.length;
+    const poles = k(new oc.NCollection_Array2_gp_Pnt(1, n, 1, np));
+    const w = k(new oc.NCollection_Array2_double(1, n, 1, np));
+    for (let i = 1; i <= n; i++) for (let j = 1; j <= np; j++) (poles.SetValue(i, j, bs[i - 1].Pole(j)), w.SetValue(i, j, weights ? weights[i - 1] : 1));
+    const V = arr1(nk, (i) => a.Knot(i + 1), "double");
+    const VM = arr1(nk, (i) => a.Multiplicity(i + 1), "int");
+    if (!weights) return k(new oc.Geom_BSplineSurface(poles, arr1(2, (i) => i, "double"), V, arr1(2, () => 2, "int"), VM, 1, a.Degree(), false, false));
+    const arcs = (n - 1) / 2;
+    const U = arr1(arcs + 1, (i) => i / arcs, "double");
+    const UM = arr1(arcs + 1, (i) => (i === 0 || i === arcs ? 3 : 2), "int");
+    return k(new oc.Geom_BSplineSurface(poles, w, U, V, UM, VM, 2, a.Degree(), false, false));
+  };
+
+  const surface = (r: Reader, kind: number): any => {
+    switch (kind) {
+      case SURFACE.plane: {
+        const o = r.xyz(),
+          n = r.xyz(),
+          u = r.xyz();
+        return k(new oc.Geom_Plane(k(new oc.gp_Ax3(pnt(o), dir(n), dir(u)))));
+      }
+      case SURFACE.cone: {
+        const o = r.xyz(),
+          a = r.xyz(),
+          x = r.xyz();
+        const radius = r.real(),
+          half = r.real();
+        const ax = k(new oc.gp_Ax3(pnt(o), dir(a), dir(x)));
+        return Math.abs(half) <= 1e-12 ? k(new oc.Geom_CylindricalSurface(ax, radius)) : k(new oc.Geom_ConicalSurface(ax, half, radius));
+      }
+      case SURFACE.sphere: {
+        const c = r.xyz(),
+          a = r.xyz(),
+          x = r.xyz();
+        return k(new oc.Geom_SphericalSurface(k(new oc.gp_Ax3(pnt(c), dir(a), dir(x))), r.real()));
+      }
+      case SURFACE.torus: {
+        const c = r.xyz(),
+          a = r.xyz(),
+          x = r.xyz();
+        const major = r.real(),
+          minor = r.real();
+        return k(new oc.Geom_ToroidalSurface(k(new oc.gp_Ax3(pnt(c), dir(a), dir(x))), major, minor));
+      }
+      case SURFACE.bspline:
+        return bsplineSurface(r);
+      case SURFACE.extrusion: {
+        // (No extrusion surface of its own in this kernel's build: the curve's edge swept, and its face's surface.)
+        const d = r.xyz();
+        const c = curve(r, r.int());
+        const e = k(new oc.BRepBuilderAPI_MakeEdge(c, -size * 4, size * 4)).Edge();
+        const moved = k(new oc.BRepBuilderAPI_Transform(e, (() => {
+          const t = k(new oc.gp_Trsf());
+          t.SetTranslation(k(new oc.gp_Vec(-d[0] * size * 4, -d[1] * size * 4, -d[2] * size * 4)));
+          return t;
+        })(), true)).Shape();
+        const pr = k(new oc.BRepPrimAPI_MakePrism(moved, k(new oc.gp_Vec(d[0] * size * 8, d[1] * size * 8, d[2] * size * 8)), true, true));
+        return surfaceOf(pr.Shape());
+      }
+      case SURFACE.revolution: {
+        const o = r.xyz(),
+          a = r.xyz();
+        const c = curve(r, r.int());
+        const z = dir(a);
+        const any = Math.abs(a[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+        const x = [any[1] * a[2] - any[2] * a[1], any[2] * a[0] - any[0] * a[2], any[0] * a[1] - any[1] * a[0]];
+        const rev = k(new oc.BRepPrimAPI_MakeRevolution(k(new oc.gp_Ax2(pnt(o), z, dir(x))), c));
+        return surfaceOf(rev.Shape());
+      }
+      case SURFACE.ruled: {
+        const a = curve(r, r.int());
+        const b = curve(r, r.int());
+        return rowsSurface([a, b], null);
+      }
+      case SURFACE.arcSweep: {
+        const n = r.int();
+        const weights = Array.from({ length: n }, () => r.real());
+        const sections = Array.from({ length: n }, () => curve(r, r.int()));
+        if (n < 3 || n % 2 === 0) throw new Error("an arc sweep needs an odd number of sections");
+        return rowsSurface(sections, weights);
+      }
+      case SURFACE.rollingBall: {
+        // The blend's stored approximation, when it has one (walking the ball itself is not done here).
+        r.real();
+        r.real();
+        r.real();
+        r.real();
+        r.real();
+        for (let s = 0; s < 2; s++) {
+          const isCurve = r.int() !== 0;
+          const sk = r.int();
+          if (isCurve) curve(r, sk);
+          else surface(r, sk);
+        }
+        curve(r, r.int());
+        if (r.int() !== 0) return surface(r, r.int());
+        throw new Error("a rolling-ball blend with no approximation stored");
+      }
+      case SURFACE.offset: {
+        const d = r.real();
+        const basis = surface(r, r.int());
+        const off = k(new oc.BRepOffsetAPI_MakeOffsetShape());
+        off.PerformBySimple(patch(basis), d);
+        return surfaceOf(off.Shape());
+      }
+      default:
+        throw new Error(`surface of kind ${kind}`);
+    }
+  };
+
+  // ---- topology
+  const builder = k(new oc.BRep_Builder());
+  const vertices: any[] = [];
+  for (let i = 0; i * 4 < body.vertices.length; i++) vertices.push(k(new oc.BRepBuilderAPI_MakeVertex(pnt([body.vertices[4 * i], body.vertices[4 * i + 1], body.vertices[4 * i + 2]]))).Vertex());
+  const curves: (any | null)[] = body.curves.map((g, i) => {
+    try {
+      return g.kind === CURVE.unknown ? null : curve(reader(g), g.kind);
+    } catch (e) {
+      notes.push(`curve ${i}: ${(e as Error).message}`);
+      return null;
+    }
+  });
+  const edges: (any | null)[] = body.edges.map((e, i) => {
+    const c = curves[e.curve];
+    if (!c) return null;
+    try {
+      const m = k(new oc.BRepBuilderAPI_MakeEdge(c, vertices[e.v0], vertices[e.v1], e.t0, e.t1));
+      if (!m.IsDone()) {
+        // (Its ends a little off the curve: made between the parameters, the vertices put on it.)
+        const m2 = k(new oc.BRepBuilderAPI_MakeEdge(c, e.t0, e.t1));
+        return m2.IsDone() ? m2.Edge() : null;
+      }
+      return m.Edge();
+    } catch (err) {
+      notes.push(`edge ${i}: ${(err as Error).message}`);
+      return null;
+    }
+  });
+  const wireOf = (l: { firstCoedge: number; coedgeCount: number }, flip: boolean) => {
+    const w = k(new oc.TopoDS_Wire());
+    builder.MakeWire(w);
+    let ok = true;
+    const ces = body.coedges.slice(l.firstCoedge, l.firstCoedge + l.coedgeCount);
+    for (const ce of flip ? [...ces].reverse() : ces) {
+      const e = edges[ce.edge];
+      if (!e) {
+        ok = false;
+        continue;
+      }
+      builder.Add(w, ce.forward !== flip ? e : e.Reversed());
+    }
+    return ok ? w : null;
+  };
+  const faces: any[] = [];
+  let filled = 0;
+  body.faces.forEach((f, fi) => {
+    const g = body.surfaces[f.surface];
+    let s: any = null;
+    try {
+      if (g.kind !== SURFACE.unknown && g.kind !== SURFACE.vertexBlend) s = surface(reader(g), g.kind);
+    } catch (e) {
+      notes.push(`face ${fi}: ${(e as Error).message}`);
+    }
+    const loops = body.loops.slice(f.firstLoop, f.firstLoop + f.loopCount);
+    if (s) {
+      try {
+        const face = k(new oc.TopoDS_Face());
+        builder.MakeFace(face, s, 1e-7);
+        // (Loops as the file has them run round the face's own side; on a face turned against its surface, the
+        // other way round: they go in reversed, and the face is turned.)
+        let all = true;
+        for (const l of loops) {
+          const w = wireOf(l, f.reversed);
+          if (w) builder.Add(face, w);
+          else all = false;
+        }
+        if (!all) notes.push(`face ${fi}: an edge of it couldn't be made`);
+        const fix = k(new oc.ShapeFix_Face(f.reversed ? oc.TopoDS.Face(face.Reversed()) : face));
+        fix.SetPrecision(1e-6);
+        fix.Perform();
+        faces.push(fix.Face());
+        return;
+      } catch (e) {
+        notes.push(`face ${fi}: ${(e as Error).message}`);
+      }
+    }
+    // Filled across its edges: the body keeps its shape and stays closed, the face is not exact.
+    try {
+      const fill = k(new oc.BRepOffsetAPI_MakeFilling(3, 15, 2, false, 1e-5, 1e-4, 0.01, 0.1, 8, 9));
+      let n = 0;
+      for (const l of loops.slice(0, 1))
+        for (const ce of body.coedges.slice(l.firstCoedge, l.firstCoedge + l.coedgeCount)) {
+          const e = edges[ce.edge];
+          if (e) (fill.Add(e, oc.GeomAbs_Shape.GeomAbs_C0, true), n++);
+        }
+      if (!n) throw new Error("no edges");
+      fill.Build(k(new oc.Message_ProgressRange()));
+      faces.push(fill.Shape());
+      filled++;
+    } catch {
+      notes.push(`face ${fi}: left out`);
+    }
+  });
+  if (filled) notes.push(`${filled} face${filled > 1 ? "s" : ""} filled across ${filled > 1 ? "their" : "its"} edges (not exact)`);
+
+  // ---- sewn, closed, a solid
+  const sew = k(new oc.BRepBuilderAPI_Sewing(Math.max(size * 1e-6, 1e-5), true, true, true, false));
+  for (const f of faces) sew.Add(f);
+  sew.Perform(k(new oc.Message_ProgressRange()));
+  let shape = sew.SewedShape();
+  let solid = false;
+  const shells: any[] = [];
+  for (const ex = k(new oc.TopExp_Explorer(shape, oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE)); ex.More(); ex.Next()) shells.push(oc.TopoDS.Shell(ex.Current()));
+  if (shells.length && body.shells.every((s) => s.closed)) {
+    try {
+      const fs = k(new oc.ShapeFix_Solid());
+      const made = shells.map((sh) => {
+        const fsh = k(new oc.ShapeFix_Shell(sh));
+        fsh.Perform(k(new oc.Message_ProgressRange()));
+        const one = oc.TopoDS.Shell(firstOf(oc, fsh.Shape(), "SHELL") ?? sh);
+        return fs.SolidFromShell(one);
+      });
+      if (made.length === 1) shape = made[0];
+      else {
+        const comp = k(new oc.TopoDS_Compound());
+        builder.MakeCompound(comp);
+        for (const m of made) builder.Add(comp, m);
+        shape = comp;
+      }
+      const fix = k(new oc.ShapeFix_Shape(shape));
+      fix.Perform(k(new oc.Message_ProgressRange()));
+      shape = fix.Shape();
+      solid = true;
+    } catch (e) {
+      notes.push(`not made a solid: ${(e as Error).message}`);
+    }
+  }
+  // (The shapes made are kept; the helpers that made them go.)
+  for (const t of trash.reverse()) {
+    try {
+      t?.delete?.();
+    } catch {
+      /* already gone with its owner */
+    }
+  }
+  return { shape, solid, notes };
+}
+
+function firstOf(oc: any, shape: any, what: "SHELL"): any | null {
+  const ex = new oc.TopExp_Explorer(shape, oc.TopAbs_ShapeEnum[`TopAbs_${what}`], oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  const got = ex.More() ? ex.Current() : null;
+  ex.delete();
+  return got;
+}
+
+/** The file refused, in words for the person: not the engine's fault, so not logged as one. */
+export class F3dRefused extends Error {}
+
+/** One body of the file, ready for an import step: its shape as BRep text. */
+export interface F3dBody {
+  brep: string;
+  solid: boolean;
+  /** The design it is from, in an .f3z package (its name without ".f3d"). */
+  design?: string;
+}
+
+/**
+ * An .f3d file's bodies on show, each as BRep text. The file's history blobs hold every current body, those
+ * hidden too (the tool bodies of a cut kept, say); the display meshes saved with it are the ones on show, told
+ * apart by their boxes. With no meshes (or ones that don't match: a body moved by its component), all of them.
+ */
+export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ bodies: F3dBody[]; notes: string[]; hidden: number }> {
+  const { readF3dBodies } = await import("../io/f3dRead");
+  const { cast } = await import("replicad");
+  const got = await readF3dBodies(bytes, wasm);
+  if (got.notes.some((n) => n.startsWith("not an .f3d file"))) throw new F3dRefused("it isn't an .f3d file, or it is damaged");
+  if (!got.bodies.length) throw new F3dRefused("it has no bodies in it that can be read");
+  const notes = [...got.notes];
+  const made = got.bodies.map((b) => {
+    const r = buildF3dBody(b);
+    notes.push(...r.notes);
+    const shape = cast(r.shape as never) as unknown as { boundingBox: { bounds: [number[], number[]] }; serialize(): string };
+    const [lo, hi] = shape.boundingBox.bounds;
+    const design = /^(.+)\.f3d\//i.exec(b.name)?.[1];
+    return { shape, solid: r.solid, box: [...lo, ...hi], design };
+  });
+  let keep = made;
+  if (got.shown.length && got.shown.length < made.length) {
+    const near = (a: number[], b: number[]) => {
+      const d = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+      return a.every((v, i) => Math.abs(v - b[i]) <= Math.max(0.05, d * 0.01));
+    };
+    const picked = new Set<number>();
+    for (const s of got.shown) {
+      const i = made.findIndex((m, j) => !picked.has(j) && near(m.box, s.box));
+      if (i >= 0) picked.add(i);
+    }
+    if (picked.size === got.shown.length) keep = made.filter((_, i) => picked.has(i));
+  }
+  return { bodies: keep.map((m) => ({ brep: m.shape.serialize(), solid: m.solid, ...(m.design ? { design: m.design } : {}) })), notes, hidden: made.length - keep.length };
+}

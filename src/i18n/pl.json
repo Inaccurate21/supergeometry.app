@@ -8683,5 +8683,10 @@
  "Tap a flat face to raise a dome on.": "Stuknij płaską ścianę, na której ma stanąć kopuła.",
  "A dome goes on a flat face": "Kopuła staje na płaskiej ścianie",
  "The dome's height must be more or less than 0": "Wysokość kopuły musi być większa albo mniejsza od 0",
- "The dish took the whole body": "Wgłębienie zabrało całą bryłę"
+ "The dish took the whole body": "Wgłębienie zabrało całą bryłę",
+ "it isn't an .f3d file, or it is damaged": "to nie jest plik .f3d albo jest uszkodzony",
+ "it has no bodies in it that can be read": "nie ma w nim brył, które da się odczytać",
+ "its contents couldn't be read - it may be damaged, or of a newer kind than this reader knows": "nie udało się odczytać jego zawartości - może być uszkodzony albo nowszego rodzaju, niż zna czytnik",
+ "{0}: bodies not closed: {1} - they come in as surfaces": "{0}: niezamknięte bryły: {1} - wchodzą jako powierzchnie",
+ "{0}: some faces could not be read exactly - they are filled across their edges": "{0}: niektórych ścian nie udało się odczytać dokładnie - wypełniono je wzdłuż krawędzi"
 }

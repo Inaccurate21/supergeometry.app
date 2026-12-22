@@ -870,6 +870,17 @@ export async function bodyInterference(features: Feature[], only?: string[]): Pr
  * - "unroll" {face}: the face laid flat (unroll.ts), null where it cannot be without stretching.
  */
 export async function query(features: Feature[], kind: string, args: unknown): Promise<unknown> {
+  // An .f3d file read into bodies (the file's bytes in, each body's BRep text out): no project needed.
+  if (kind === "f3d") {
+    // (A file refused comes back as words, not as an error: the engine did nothing wrong.)
+    const { readF3d, F3dRefused } = await import("./f3dBuild");
+    try {
+      return await readF3d((args as { bytes: Uint8Array }).bytes);
+    } catch (e) {
+      if (e instanceof F3dRefused || (e as { refused?: boolean }).refused) return { refused: (e as Error).message };
+      throw e;
+    }
+  }
   const { ctx } = await run(features);
   const a = (args ?? {}) as Record<string, unknown>;
   switch (kind) {

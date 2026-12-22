@@ -1,0 +1,19 @@
+# The .f3d reader as WebAssembly (src/io/f3d/sg_f3d.wasm). Build: wasm/f3d/build.sh.
+# crates/: four crates of an MIT-licensed reader, copied unchanged but for the notes in CHANGES.md
+# (see LICENSE-reader and THIRD-PARTY-NOTICES.md).
+[workspace]
+resolver = "3"
+members = ["sg-f3d", "crates/asm", "crates/f3d-file", "crates/zip", "crates/vec3"]
+
+[workspace.package]
+version = "0.94.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.89"
+publish = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

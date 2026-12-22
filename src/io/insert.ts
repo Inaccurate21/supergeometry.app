@@ -45,7 +45,7 @@ export function pickFile(accept: string): Promise<File | null> {
  */
 export const MESH_MAX = 250000;
 /** (A mesh as text is some 250 bytes a triangle; a STEP or 3MF file that large is far more than the engine reads.) */
-const FILE_MAX: Record<string, number> = { stl: 100, obj: 100, step: 40, stp: 40, "3mf": 40, brep: 40, brp: 40, fcstd: 60, glb: 100, gltf: 100, ifc: 60, dwg: 60 };
+const FILE_MAX: Record<string, number> = { f3d: 60, f3z: 100, stl: 100, obj: 100, step: 40, stp: 40, "3mf": 40, brep: 40, brp: 40, fcstd: 60, glb: 100, gltf: 100, ifc: 60, dwg: 60 };
 
 /** How many triangles an STL has: said in a binary one, counted in a text one. */
 export function stlTriangleCount(bytes: Uint8Array): number {
@@ -123,7 +123,7 @@ export function sayRounds(app: AppContext, id: string, name: string, before = -1
 }
 
 export async function insertFile(app: AppContext, chosen?: File): Promise<void> {
-  const file = chosen ?? await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg,.dwg,.super,.tessel");
+  const file = chosen ?? await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.svg,.dwg,.super,.tessel");
   if (!file) return;
   const ext = file.name.split(".").pop()!.toLowerCase();
   try {
@@ -181,12 +181,11 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
       app.store.add({ ...app.store.newIdentity("import"), type: "import" as const, format: "brep" as const, fileName: file.name, data: toBase64(bytes), apart: true });
       return;
     }
-    if (ext === "fcstd") {
+    if (ext === "fcstd" || ext === "f3d" || ext === "f3z") {
       app.ui.setStatus(`Reading ${file.name}…`);
-      const { readFcstd } = await import("./moreFormats");
-      const shapes = await readFcstd(new Uint8Array(await file.arrayBuffer()));
+      const shapes = ext === "f3d" || ext === "f3z" ? await f3dShapes(app, file) : await (await import("./moreFormats")).readFcstd(new Uint8Array(await file.arrayBuffer()));
       app.ui.setStatus(null);
-      const title = file.name.replace(/\.fcstd$/i, "");
+      const title = file.name.replace(/\.(fcstd|f3d|f3z)$/i, "");
       const steps = shapes.map((s) => ({ ...app.store.newIdentity("import"), name: s.name, type: "import" as const, format: "brep" as const, fileName: `${s.name} (${file.name})`, data: toBase64(s.brep), apart: true }));
       // One object: a step. Several: together, as one group in History and one folder in Items, named after the file.
       const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -779,6 +778,30 @@ export function objToStl(text: string): Uint8Array {
   return new Uint8Array(buf);
 }
 
+/**
+ * An .f3d file's bodies (the exact solids, made by the engine from the file's B-rep), each as BRep text - named
+ * after the file, numbered. What could not be made exactly, and bodies left out as hidden, are told.
+ */
+async function f3dShapes(app: AppContext, file: File): Promise<{ name: string; brep: Uint8Array }[]> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const got = await app.kernel.query<{ bodies: { brep: string; solid: boolean; design?: string }[]; notes: string[]; hidden: number; refused?: string }>([], "f3d", { bytes });
+  if (got.refused) throw new Error(got.refused);
+  const title = file.name.replace(/\.f3[dz]$/i, "");
+  const open = got.bodies.filter((b) => !b.solid).length;
+  if (open) app.ui.toast(`${file.name}: bodies not closed: ${open} - they come in as surfaces`);
+  if (got.notes.some((n) => /filled across|no approximation/.test(n))) app.ui.toast(`${file.name}: some faces could not be read exactly - they are filled across their edges`);
+  // (Named after the file - in a package after its design - numbered when there are more.)
+  const count = new Map<string, number>();
+  for (const b of got.bodies) count.set(b.design ?? title, (count.get(b.design ?? title) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return got.bodies.map((b) => {
+    const base = b.design ?? title;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return { name: (count.get(base) ?? 1) > 1 ? `${base} ${n}` : base, brep: new TextEncoder().encode(b.brep) };
+  });
+}
+
 function toBase64(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -792,7 +815,7 @@ function toBase64(bytes: Uint8Array): string {
  * After the Inpw Pro fork's (1npw/supergeometry.app) import into the project library.
  */
 export async function importAsProject(app: AppContext, chosen?: File): Promise<ProjectDoc | null> {
-  const file = chosen ?? (await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.ifc,.dxf,.svg,.dwg,.super,.tessel"));
+  const file = chosen ?? (await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.svg,.dwg,.super,.tessel"));
   if (!file) return null;
   const name = file.name.replace(/\.[^.]+$/, "");
   const ext = file.name.split(".").pop()?.toLowerCase();
@@ -813,7 +836,8 @@ export async function importAsProject(app: AppContext, chosen?: File): Promise<P
   // (The app's own UI, its toasts of what was inserted into the open project left out - errors still said.)
   const ui = Object.create(app.ui) as AppContext["ui"];
   ui.toast = ((t: string, kind?: "error") => ((failed ||= kind === "error"), kind === "error" ? app.ui.toast(t, kind) : undefined)) as AppContext["ui"]["toast"];
-  await insertFile({ store, ui } as unknown as AppContext, file);
+  // (The engine too: an .f3d file's bodies are made by it.)
+  await insertFile({ store, ui, kernel: app.kernel } as unknown as AppContext, file);
   // (A drawing file leaves no steps: its drawing is what came in.)
   return !failed && (doc.features.length || doc.draft2d?.ents.length) ? doc : null;
 }
