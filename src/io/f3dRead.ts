@@ -39,6 +39,13 @@ export interface F3dContents {
   bodies: FlatBody[];
   /** The display meshes saved with the file - the bodies on show: each one's box (min x y z, max x y z) and volume, mm. */
   shown: { box: number[]; volume: number }[];
+  /** Whether the design (components, occurrences, light bulbs) was read: `placed` then says what is on show. */
+  designRead: boolean;
+  /**
+   * Where the bodies stand: one row per occurrence a body is seen in - the body (index into `bodies`), its path
+   * (component names, then its own name) and a row-major 4 x 4 in mm. A body with no row is not on show.
+   */
+  placed: { body: number; path: string; matrix: number[] }[];
 }
 
 /** Reads the module's output buffer. */
@@ -82,7 +89,9 @@ export function decodeF3d(buf: Uint8Array): F3dContents {
     }),
   );
   const shown = list(() => ({ box: Array.from({ length: 6 }, f64), volume: f64() }));
-  return { notes, bodies, shown };
+  const designRead = u32() !== 0;
+  const placed = list(() => ({ body: u32(), path: str(), matrix: Array.from({ length: 16 }, f64) }));
+  return { notes, bodies, shown, designRead, placed };
 }
 
 let compiled: Promise<WebAssembly.Module> | null = null;

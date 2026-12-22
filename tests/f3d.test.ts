@@ -2,8 +2,8 @@
 // .f3d files: our own small file (tests/fixtures/f3d/shapes.f3d, written by wasm/f3d's fixture example from the
 // reader's own test writer) read by the WebAssembly reader and made solids. Its current bodies come in exact - a
 // cylinder r 10 h 20, a cone r 10 h 20, a 10 mm cube with a 2 mm bevel - and the earlier state it keeps (a plain
-// cube in an .smb blob) does not; an .f3z package's designs all come in; a file that is not an .f3d is refused in
-// words.
+// cube in an .smb blob) does not; an .f3z package's designs all come in; components stand where their occurrences
+// put them; a file that is not an .f3d is refused in words.
 import { readFileSync } from "node:fs";
 import opencascade from "replicad-opencascadejs";
 import { setOC } from "replicad";
@@ -45,6 +45,27 @@ check("the cylinder: π r² h = 6283.185 mm³", Math.abs(v[2] - want[2]) < 1e-6,
 const pkg = await readF3d(readFileSync("tests/fixtures/f3d/shapes.f3z"), wasm);
 check("the package: four bodies, the root design's three first", pkg.bodies.map((b) => b.design).join(",") === "shapes,shapes,shapes,cube", pkg.bodies.map((b) => b.design).join(","));
 check("…the cube design's body: 1000 mm³", Math.abs(vol(pkg.bodies[3].brep) - 1000) < 1e-6, vol(pkg.bodies[3].brep));
+
+// Components: tests/fixtures/f3d/assembly.f3d - the root component's 10 mm cube where it is, and the component
+// "Pin" (a cylinder r 10 h 20) where each of its two occurrences puts it: moved 30 mm along x, and turned 90° about z
+// then moved 40 mm along y. Each copy keeps its volume; its box tells where it stands.
+const asm = await readF3d(readFileSync("tests/fixtures/f3d/assembly.f3d"), wasm);
+const boxOf = (brep: string) => {
+  const name = `/f3d-${Math.random().toString(36).slice(2)}.brep`;
+  oc.FS.writeFile(name, brep);
+  const shape = new oc.TopoDS_Shape();
+  oc.BRepTools.Read(shape, name, new oc.BRep_Builder(), new oc.Message_ProgressRange());
+  oc.FS.unlink(name);
+  const [lo, hi] = (cast(shape) as any).boundingBox.bounds as number[][];
+  return [...lo, ...hi].map((x) => Math.round(x * 1000) / 1000);
+};
+check("the assembly: three bodies - the cube, and Pin twice, named after it", asm.bodies.length === 3 && asm.bodies.filter((b) => b.path === "Pin").length === 2 && !asm.bodies[0].path, JSON.stringify(asm.bodies.map((b) => b.path ?? "")));
+check("…the cube where the design's own bodies are: 0..10", JSON.stringify(boxOf(asm.bodies[0].brep)) === JSON.stringify([0, 0, 0, 10, 10, 10]), boxOf(asm.bodies[0].brep));
+const pins = asm.bodies.filter((b) => b.path === "Pin").map((b) => boxOf(b.brep));
+const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < 0.01);
+check("…Pin moved 30 mm along x: x 20..40", pins.some((p) => near(p, [20, -10, 0, 40, 10, 20])), JSON.stringify(pins));
+check("…Pin turned and moved 40 mm along y: y 30..50", pins.some((p) => near(p, [-10, 30, 0, 10, 50, 20])), JSON.stringify(pins));
+check("…each copy keeps its volume (π r² h)", asm.bodies.filter((b) => b.path === "Pin").every((b) => Math.abs(vol(b.brep) - Math.PI * 2000) < 1e-6));
 
 let said = "";
 try {

@@ -11,6 +11,8 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 mitcad-asm = { path = "../crates/asm" }
 mitcad-f3d-file = { path = "../crates/f3d-file" }
+mitcad-f3d-design = { path = "../crates/f3d-design" }
+serde_json.workspace = true
 
 [dev-dependencies]
 mitcad-zip = { path = "../crates/zip" }

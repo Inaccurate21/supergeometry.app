@@ -59,7 +59,7 @@ SOFTWARE.
 
 ## Odczyt plików .f3d (czytnik MitCad)
 
-Wstaw plik czyta pliki .f3d modułem WebAssembly zbudowanym z bibliotek czytnika MitCad (`wasm/f3d/crates/`: `asm`, `f3d-file`, `zip`, `vec3`; jedna zmiana, opisana w `wasm/f3d/CHANGES.md`). Budowa brył z tego, co odczyta (`src/kernel/f3dBuild.ts`), to przeniesiony do TypeScript budowniczy B-rep MitCad w C++ (`geometry/src/brep_import.cpp`).
+Wstaw plik czyta pliki .f3d modułem WebAssembly zbudowanym z bibliotek czytnika MitCad (`wasm/f3d/crates/`: `asm`, `f3d-file`, `zip`, `vec3` dla brył, `dump`, `f3d-decode`, `f3d-names`, `f3d-design` dla komponentów i wystąpień; zmiany są opisane w `wasm/f3d/CHANGES.md`). Budowa brył z tego, co odczyta (`src/kernel/f3dBuild.ts`), to przeniesiony do TypeScript budowniczy B-rep MitCad w C++ (`geometry/src/brep_import.cpp`).
 
 - Autorzy: współtwórcy MitCad (Copyright (c) 2026 MitCad contributors) – https://github.com/mitcad/Mitcad
 - Kopia, z której go wzięto: commit podany w `wasm/f3d/UPSTREAM`

@@ -8688,5 +8688,7 @@
  "it has no bodies in it that can be read": "nie ma w nim brył, które da się odczytać",
  "its contents couldn't be read - it may be damaged, or of a newer kind than this reader knows": "nie udało się odczytać jego zawartości - może być uszkodzony albo nowszego rodzaju, niż zna czytnik",
  "{0}: bodies not closed: {1} - they come in as surfaces": "{0}: niezamknięte bryły: {1} - wchodzą jako powierzchnie",
- "{0}: some faces could not be read exactly - they are filled across their edges": "{0}: niektórych ścian nie udało się odczytać dokładnie - wypełniono je wzdłuż krawędzi"
+ "{0}: some faces could not be read exactly - they are filled across their edges": "{0}: niektórych ścian nie udało się odczytać dokładnie - wypełniono je wzdłuż krawędzi",
+ "its components are other designs, not in the file - save it as an .f3z package with them": "jego komponenty to inne projekty, których nie ma w pliku - zapisz go jako paczkę .f3z razem z nimi",
+ "{0}: components from other designs, not in the file, left out: {1}": "{0}: pominięte komponenty z innych projektów, których nie ma w pliku: {1}"
 }

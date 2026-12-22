@@ -784,18 +784,21 @@ export function objToStl(text: string): Uint8Array {
  */
 async function f3dShapes(app: AppContext, file: File): Promise<{ name: string; brep: Uint8Array }[]> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const got = await app.kernel.query<{ bodies: { brep: string; solid: boolean; design?: string }[]; notes: string[]; hidden: number; refused?: string }>([], "f3d", { bytes });
+  const got = await app.kernel.query<{ bodies: { brep: string; solid: boolean; design?: string; path?: string }[]; notes: string[]; hidden: number; missing: number; refused?: string }>([], "f3d", { bytes });
   if (got.refused) throw new Error(got.refused);
+  if (got.missing) app.ui.toast(`${file.name}: components from other designs, not in the file, left out: ${got.missing}`);
   const title = file.name.replace(/\.f3[dz]$/i, "");
   const open = got.bodies.filter((b) => !b.solid).length;
   if (open) app.ui.toast(`${file.name}: bodies not closed: ${open} - they come in as surfaces`);
   if (got.notes.some((n) => /filled across|no approximation/.test(n))) app.ui.toast(`${file.name}: some faces could not be read exactly - they are filled across their edges`);
   // (Named after the file - in a package after its design - numbered when there are more.)
   const count = new Map<string, number>();
-  for (const b of got.bodies) count.set(b.design ?? title, (count.get(b.design ?? title) ?? 0) + 1);
+  // (A body of a component: by its components' names and its own.)
+  const baseOf = (b: { design?: string; path?: string }) => b.path || b.design || title;
+  for (const b of got.bodies) count.set(baseOf(b), (count.get(baseOf(b)) ?? 0) + 1);
   const seen = new Map<string, number>();
   return got.bodies.map((b) => {
-    const base = b.design ?? title;
+    const base = baseOf(b);
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     return { name: (count.get(base) ?? 1) > 1 ? `${base} ${n}` : base, brep: new TextEncoder().encode(b.brep) };

@@ -2,6 +2,8 @@
 use mitcad_asm::{convert, flat::FlatBody, read_blob};
 use mitcad_f3d_file::F3dFile;
 use mitcad_f3d_file::ogs;
+use serde_json::Value;
+use std::collections::HashMap;
 
 /// Little-endian writer of the output buffer.
 struct Out(Vec<u8>);
@@ -13,31 +15,46 @@ impl Out {
     fn str(&mut self, s: &str) { self.u32(s.len() as u32); self.0.extend_from_slice(s.as_bytes()); }
 }
 
-/// The whole file read: "F3DB", a list of messages, then the bodies. Each body: its blob's name, then the flat arrays.
+/// The whole file read: "F3DB", a list of messages, then the bodies (each: its blob's name, then the flat arrays),
+/// the display meshes' boxes, and where each body stands - one row per occurrence it is seen in (body index, a name,
+/// a row-major 4 x 4 in mm), read from the design (components, occurrences, light bulbs) where it can be.
 pub fn read_f3d(bytes: Vec<u8>) -> Vec<u8> {
     let mut o = Out(b"F3DB".to_vec());
     let mut notes: Vec<String> = Vec::new();
     let mut bodies: Vec<(String, FlatBody)> = Vec::new();
     // The display meshes saved with the file (the bodies on show): each one's box and volume, in millimetres.
     let mut shown: Vec<([f64; 6], f64)> = Vec::new();
+    let mut placed: Vec<(u32, String, [f64; 16])> = Vec::new();
+    let mut design_read = false;
     match F3dFile::from_bytes(bytes) {
         Err(e) => notes.push(format!("not an .f3d file: {e}")),
         Ok(doc) => {
             // An .f3z package: the designs in it, the root one first, each read as an .f3d (named after it).
-            let docs = doc.documents();
-            if docs.is_empty() {
-                read_doc(&doc, "", &mut bodies, &mut notes, &mut shown);
+            let names = doc.documents();
+            let mut docs: Vec<(String, F3dFile)> = Vec::new();
+            if names.is_empty() {
+                docs.push((String::new(), doc));
             } else {
                 let root = doc.root_document();
-                let mut docs = docs;
-                docs.sort_by_key(|d| Some(d) != root.as_ref());
-                notes.push(format!("package: {} designs", docs.len()));
-                for d in &docs {
-                    match doc.read_large(d).map_err(|e| e.to_string()).and_then(|b| F3dFile::from_bytes(b).map_err(|e| e.to_string())) {
-                        Ok(inner) => read_doc(&inner, &format!("{d}/"), &mut bodies, &mut notes, &mut shown),
+                let mut names = names;
+                names.sort_by_key(|d| Some(d) != root.as_ref());
+                notes.push(format!("package: {} designs", names.len()));
+                for d in &names {
+                    match doc.open_document(d) {
+                        Ok(inner) => docs.push((format!("{d}/"), inner)),
                         Err(e) => notes.push(format!("{d}: {e}")),
                     }
                 }
+            }
+            let read: Vec<Doc> = docs.iter().map(|(prefix, d)| read_doc(d, prefix, &mut bodies, &mut notes, &mut shown)).collect();
+            design_read = read.iter().any(|d| d.design.is_some());
+            // Each design placed: the root one (or each one, of a package with no root) and those it brings in
+            // through its occurrences; a design of the package that none brings in, on its own.
+            let mut used = vec![false; read.len()];
+            for i in 0..read.len() {
+                if used[i] { continue; }
+                used[i] = true;
+                place(&read, i, &IDENTITY, "", 0, &mut used, &mut placed);
             }
         }
     }
@@ -72,6 +89,13 @@ pub fn read_f3d(bytes: Vec<u8>) -> Vec<u8> {
         for x in bb { o.0.extend_from_slice(&x.to_le_bytes()); }
         o.0.extend_from_slice(&v.to_le_bytes());
     }
+    o.u32(design_read as u32);
+    o.u32(placed.len() as u32);
+    for (i, name, m) in &placed {
+        o.u32(*i);
+        o.str(name);
+        for x in m { o.0.extend_from_slice(&x.to_le_bytes()); }
+    }
     o.0
 }
 
@@ -104,9 +128,191 @@ pub extern "C" fn sg_out_ptr() -> *const u8 {
     unsafe { LAST.as_ptr() }
 }
 
+const IDENTITY: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+
+fn mul(a: &[f64; 16], b: &[f64; 16]) -> [f64; 16] {
+    let mut m = [0.0; 16];
+    for r in 0..4 { for c in 0..4 { m[r * 4 + c] = (0..4).map(|k| a[r * 4 + k] * b[k * 4 + c]).sum(); } }
+    m
+}
+
+/// A design's matrix (rows, centimetres) as ours (row-major 16, millimetres).
+fn mat_mm(v: &Value) -> Option<[f64; 16]> {
+    let rows = v.as_array()?;
+    let mut m = [0.0; 16];
+    for r in 0..4 {
+        let row = rows.get(r)?.as_array()?;
+        for c in 0..4 { m[r * 4 + c] = row.get(c)?.as_f64()?; }
+    }
+    for r in 0..3 { m[r * 4 + 3] *= 10.0; }
+    Some(m)
+}
+
+/// One occurrence of the design: its component (object id), its placement in its parent, whether it is on show,
+/// the other design it brings in (by its documents' GUIDs), and its own occurrences.
+struct Occ {
+    component: Option<u64>,
+    name: String,
+    at: [f64; 16],
+    /// Where the file shows it, in its design's root component (after the joints and captured positions that
+    /// moved it): the last of the timeline's placements of it, if it has them.
+    shown_at: Option<[f64; 16]>,
+    on: bool,
+    external: Option<Vec<String>>,
+    children: Vec<Occ>,
+}
+
+struct Design {
+    root: Option<u64>,
+    occurrences: Vec<Occ>,
+}
+
+/// A design read: its bodies (index into the file's list, component, name) and, where its design segment could be
+/// read, its components and occurrences.
+struct Doc {
+    bodies: Vec<(u32, Option<u64>, String)>,
+    guids: Vec<String>,
+    design: Option<Design>,
+}
+
+/// Where each body stands: the design's own (root component's) bodies at `at`, each occurrence's component's
+/// bodies where the occurrence puts them, an occurrence of another design of the package by that design's.
+fn place(docs: &[Doc], i: usize, at: &[f64; 16], path: &str, depth: usize, used: &mut [bool], out: &mut Vec<(u32, String, [f64; 16])>) {
+    let d = &docs[i];
+    let Some(design) = &d.design else {
+        for (b, _, name) in &d.bodies { out.push((*b, format!("{path}{name}"), *at)); }
+        return;
+    };
+    // The design's own bodies where it is: those of its root component, and those whose component is not known or
+    // is placed by no occurrence.
+    fn placed_components(list: &[Occ], into: &mut Vec<u64>) {
+        for o in list {
+            if o.external.is_none() && let Some(c) = o.component { into.push(c); }
+            placed_components(&o.children, into);
+        }
+    }
+    let mut by_occurrence = Vec::new();
+    placed_components(&design.occurrences, &mut by_occurrence);
+    for (b, comp, name) in &d.bodies {
+        let own = match comp { None => true, Some(c) => Some(*c) == design.root || !by_occurrence.contains(c) };
+        if own { out.push((*b, format!("{path}{name}"), *at)); }
+    }
+    fn walk(docs: &[Doc], i: usize, list: &[Occ], root: &[f64; 16], at: &[f64; 16], path: &str, depth: usize, used: &mut [bool], out: &mut Vec<(u32, String, [f64; 16])>) {
+        if depth > 32 { return; }
+        for o in list.iter().filter(|o| o.on) {
+            let w = match &o.shown_at { Some(m) => mul(root, m), None => mul(at, &o.at) };
+            if let Some(guids) = &o.external {
+                // Another design of the package: the one (not this) whose documents' GUIDs it names.
+                if let Some(j) = (0..docs.len()).find(|&j| j != i && docs[j].guids.iter().any(|g| guids.contains(g))) {
+                    used[j] = true;
+                    place(docs, j, &w, path, depth + 1, used, out);
+                } else {
+                    // (Its design is not in the file: told by a row with no body.)
+                    out.push((u32::MAX, format!("{path}{}", o.name), w));
+                }
+                continue;
+            }
+            let here = format!("{path}{}/", o.name);
+            for (b, comp, name) in &docs[i].bodies {
+                if comp.is_some() && *comp == o.component { out.push((*b, format!("{here}{name}"), w)); }
+            }
+            walk(docs, i, &o.children, root, &w, &here, depth + 1, used, out);
+        }
+    }
+    walk(docs, i, &design.occurrences, at, at, path, depth, used, out);
+}
+
+fn occurrences(list: &Value, names: &HashMap<u64, String>, ext: &HashMap<String, Vec<String>>, top: bool) -> Vec<Occ> {
+    list.as_array().map(|v| v.iter().filter(|o| o.get("_truncated").is_none()).map(|o| {
+        let f = &o["_f3d"];
+        let component = f["component_object"].as_u64();
+        let at = if top { mat_mm(&o["transform"]) } else { mat_mm(&f["local_transform"]) }.unwrap_or(IDENTITY);
+        let external = (o["isReferencedComponent"].as_bool() == Some(true)).then(|| {
+            let mut g: Vec<String> = f["guids"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            if let Some(more) = f["external_key"].as_str().and_then(|k| ext.get(k)) { g.extend(more.iter().cloned()); }
+            g
+        });
+        Occ {
+            component,
+            name: o["component"].as_str().map(String::from).or_else(|| component.and_then(|c| names.get(&c).cloned())).unwrap_or_default(),
+            at,
+            shown_at: f["placements"].as_array().and_then(|p| p.last()).and_then(|p| mat_mm(&p["transform"])),
+            on: o["isLightBulbOn"].as_bool() != Some(false) && o["isVisible"].as_bool() != Some(false),
+            external,
+            children: occurrences(&o["children"], names, ext, false),
+        }
+    }).collect()).unwrap_or_default()
+}
+
+/// The design segment read: components, occurrences, and per body (blob, record): its component, name and light
+/// bulb. `None` where the file has none, or it could not be read.
+fn read_design(doc: &F3dFile) -> Option<(Design, HashMap<(String, usize), (Option<u64>, String, Option<bool>)>, bool)> {
+    let streams = mitcad_f3d_design::find_design_streams(doc).ok()??;
+    let dir = streams.segment_dir.clone();
+    let d = mitcad_f3d_design::Design::from_streams(streams).ok()?;
+    let seg = &d.segment;
+    // Each history blob's component: its body map record names its component's body holder, which names it.
+    let mut blob_comp: HashMap<String, u64> = HashMap::new();
+    for o in seg.objects_of(BODY_MAP) {
+        let data = seg.data(o);
+        // (Its name, at its end, is UTF-16.)
+        let tail: Vec<u8> = data[data.len().saturating_sub(240)..].iter().copied().filter(|&b| b != 0).collect();
+        let text = String::from_utf8_lossy(&tail).to_string();
+        let Some(at) = text.find("BREP.") else { continue };
+        let blob: String = text[at..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-').collect();
+        let holder = seg.refs_in(data, 0, data.len()).into_iter().map(|(_, r)| r.id).find(|&id| seg.guid_of(id) == Some(BLOB_HOLDER));
+        let comp = holder.and_then(|h| { let hd = seg.data_of(h); seg.refs_in(hd, 0, hd.len()).into_iter().map(|(_, r)| r.id).find(|&id| seg.guid_of(id) == Some(COMPONENT)) });
+        if let Some(c) = comp { blob_comp.entry(blob).or_insert(c); }
+    }
+    let dump = d.dump("", &dir);
+    let mut look = mitcad_f3d_design::appearance::decode(seg, doc);
+    mitcad_f3d_design::appearance::resolve(&mut look, doc, 1);
+    let v = serde_json::to_value(&dump).ok()?;
+    let lv = serde_json::to_value(&look).ok()?;
+    let mut names = HashMap::new();
+    let mut root = None;
+    let mut folder_off = Vec::new();
+    for c in v["components"].as_array().into_iter().flatten() {
+        let Some(id) = c["_f3d"]["object_id"].as_u64() else { continue };
+        if c["is_root"].as_bool() == Some(true) { root = Some(id); }
+        if c["isBodiesFolderLightBulbOn"].as_bool() == Some(false) { folder_off.push(id); }
+        names.insert(id, c["name"].as_str().unwrap_or("").to_string());
+    }
+    let mut ext = HashMap::new();
+    for e in v["_f3d"]["external_documents"].as_array().into_iter().flatten() {
+        let mut g: Vec<String> = e["guids"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+        if let Some(dg) = e["document_guid"].as_str() { g.push(dg.to_string()); }
+        if let Some(k) = e["key"].as_str() { ext.insert(k.to_string(), g); }
+    }
+    let occ = occurrences(&v["occurrences"], &names, &ext, true);
+    // Per body: (blob, record) -> component, name, on show (its light bulb, and its component's Bodies folder's).
+    let mut looks = HashMap::new();
+    let mut every_shown_found = true;
+    for b in lv["bodies"].as_array().into_iter().flatten() {
+        let bulb = b["light_bulb"].as_bool();
+        match (b["blob"].as_str(), b["record"].as_u64()) {
+            (Some(blob), Some(rec)) if blob.ends_with(".smbh") => {
+                let comp = blob_comp.get(blob).copied();
+                let bulb = if comp.is_some_and(|c| folder_off.contains(&c)) { Some(false) } else { bulb };
+                looks.insert((blob.to_string(), rec as usize), (comp, b["name"].as_str().unwrap_or("").to_string(), bulb));
+            }
+            (Some(blob), _) if blob.ends_with(".smb") => {}
+            _ => { if bulb != Some(false) { every_shown_found = false; } }
+        }
+    }
+    // (With no body found by its record, the records say nothing about what is hidden.)
+    if looks.is_empty() { every_shown_found = false; }
+    // (The history blobs' components the bodies' records did not give: from the blob's map alone.)
+    for (blob, c) in &blob_comp {
+        if blob.ends_with(".smbh") { looks.entry((blob.clone(), 0)).or_insert((Some(*c), String::new(), None)); }
+    }
+    Some((Design { root, occurrences: occ }, looks, every_shown_found))
+}
+
 /// One design's current bodies (and its display meshes' boxes), its blob names after `prefix`.
-fn read_doc(doc: &F3dFile, prefix: &str, bodies: &mut Vec<(String, FlatBody)>, notes: &mut Vec<String>, shown: &mut Vec<([f64; 6], f64)>) {
+fn read_doc(doc: &F3dFile, prefix: &str, bodies: &mut Vec<(String, FlatBody)>, notes: &mut Vec<String>, shown: &mut Vec<([f64; 6], f64)>) -> Doc {
     let options = convert::Options::default();
+    let design = read_design(doc);
     // The design's current bodies are the top-level bodies of its history blobs (.smbh); the other blobs
     // (.smb) keep sketch profiles and earlier states. A file with no history blob: its blobs' bodies.
     // Only the open design's own asset (not a flat pattern's, nor another asset kept beside it), when it has one.
@@ -120,17 +326,38 @@ fn read_doc(doc: &F3dFile, prefix: &str, bodies: &mut Vec<(String, FlatBody)>, n
             shown.push((st.bbox_mm, st.volume_mm3));
         }
     }
+    let mut mine = Vec::new();
     for b in all.into_iter().filter(|b| b.history || !any_history) {
         let data = match doc.read_large(&b.entry) { Ok(d) => d, Err(e) => { notes.push(format!("{}: {e}", b.entry)); continue; } };
+        let file = b.entry.rsplit('/').next().unwrap_or(&b.entry).to_string();
         match read_blob(&b.entry, &data, &options) {
             Err(e) => notes.push(format!("{}: {e}", b.entry)),
             Ok(bb) => {
                 if let Some(t) = &bb.truncated { notes.push(format!("{}: {t}", b.entry)); }
                 for cb in bb.bodies.iter().filter(|c| c.top_level) {
+                    let (mut comp, mut name, mut bulb) = (None, String::new(), None);
+                    if let Some((_, looks, every_shown_found)) = &design {
+                        match looks.get(&(file.clone(), cb.record)) {
+                            Some((c, n, l)) => { comp = *c; name = n.clone(); bulb = *l; }
+                            None => {
+                                comp = looks.get(&(file.clone(), 0)).and_then(|x| x.0);
+                                // (Every body on show is found by its record: one that is not is hidden.)
+                                if *every_shown_found { bulb = Some(false); }
+                            }
+                        }
+                    }
+                    if bulb == Some(false) { continue; }
                     for i in &cb.issues { notes.push(format!("{}: {i}", b.entry)); }
+                    mine.push((bodies.len() as u32, comp, name));
                     bodies.push((format!("{prefix}{}", b.entry), FlatBody::from_body(&cb.body)));
                 }
             }
         }
     }
+    Doc { bodies: mine, guids: mitcad_f3d_design::manifest_guids(doc), design: design.map(|d| d.0) }
 }
+
+/// A component's body map record (it names its history blob) and body holder, and the component itself.
+const BODY_MAP: &str = "74CA4562-59F8-4C97-8AD1-F8297C21F9AA";
+const BLOB_HOLDER: &str = "CD57BC48-50EC-47DC-975A-FB6DEA72F4DA";
+const COMPONENT: &str = "E03784ED-5E19-4E14-B9F2-3B07017018CD";

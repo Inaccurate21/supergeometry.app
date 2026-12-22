@@ -3,7 +3,7 @@
  * given to the picker the page itself opened; what comes of it read off the page - three exact solids (a cylinder
  * r 10 h 20, a cone r 10 h 20, a 10 mm cube with a 2 mm bevel) under the file's name, the earlier state the file
  * keeps not brought in; Ctrl+Z takes it all back; a damaged file is refused in words; an .f3z package's two
- * designs come in, named after them.
+ * designs come in, named after them; a design's components stand where their occurrences put them.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/f3d.real.mjs
  */
@@ -73,6 +73,23 @@ await t.step(4, "File → Insert file, an .f3z package: its two designs' bodies 
   check(cube && Math.abs(cube.volume - 1000) < 0.01, `the cube design's body: ${JSON.stringify(cube)}`);
   check(b.filter((x) => /^shapes/.test(x.name)).length === 3, `names: ${b.map((x) => x.name).join(", ")}`);
   return b.map((x) => x.name).join(", ");
+});
+
+await t.step(5, "File → Insert file, an .f3d with components: Pin stands where each of its two occurrences puts it", async () => {
+  await click(page, "canvas");
+  await page.keyboard.press("Control+z");
+  await sleep(1500);
+  await idle(page);
+  const before = (await bodies()).length;
+  await insert(join(ROOT, "tests", "fixtures", "f3d", "assembly.f3d"));
+  await page.waitForFunction(async (n) => (await window.sg.health()).length >= n + 3, before, { timeout: 90000, polling: 500 });
+  await idle(page);
+  const all = await page.evaluate(async () => (await window.sg.health()).map((b) => ({ name: b.name, box: b.box.flat().map((v) => Math.round(v)) })));
+  const pins = all.filter((b) => /^Pin/.test(b.name));
+  check(pins.length === 2, `bodies: ${JSON.stringify(all)}`);
+  const has = (box) => pins.some((p) => p.box.join() === box.join());
+  check(has([20, -10, 0, 40, 10, 20]) && has([-10, 30, 0, 10, 50, 20]), `Pin's boxes: ${JSON.stringify(pins)}`);
+  return pins.map((p) => `${p.name}: ${p.box.join(" ")}`).join("; ");
 });
 
 const failed = t.finish(errors);

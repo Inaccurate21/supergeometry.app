@@ -440,40 +440,78 @@ export interface F3dBody {
   solid: boolean;
   /** The design it is from, in an .f3z package (its name without ".f3d"). */
   design?: string;
+  /** A component's body: its components' names, then its own ("Arm / Body1"). */
+  path?: string;
+}
+
+/** A row-major 4 x 4 (mm) applied to a shape: a moved copy (the identity: the shape itself). */
+function placedCopy(shape: unknown, m: number[]): unknown {
+  if (m.every((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) < 1e-12)) return shape;
+  const oc = getOC() as any;
+  const t = new oc.gp_Trsf();
+  t.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
+  const mk = new oc.BRepBuilderAPI_Transform(shape, t, true);
+  const out = mk.Shape();
+  mk.delete();
+  t.delete();
+  return out;
 }
 
 /**
- * An .f3d file's bodies on show, each as BRep text. The file's history blobs hold every current body, those
- * hidden too (the tool bodies of a cut kept, say); the display meshes saved with it are the ones on show, told
- * apart by their boxes. With no meshes (or ones that don't match: a body moved by its component), all of them.
+ * An .f3d file's bodies on show, each as BRep text, where the design puts them. The design (read by the module)
+ * says which bodies are on show (light bulbs of bodies, components' Bodies folders and occurrences) and where each
+ * component's occurrences stand - a component seen twice gives its bodies twice; an .f3z package's design brought
+ * in by another, where that one puts it. A file whose design can't be read: its history blobs' bodies, those the
+ * display meshes saved with it show told apart by their boxes. `check`: how many of the bodies' boxes agree with
+ * the display meshes' (where the file has them; they are in each component's own space, so this checks the bodies,
+ * not where they stand). `missing`: occurrences of designs that are not in the file (left out).
  */
-export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ bodies: F3dBody[]; notes: string[]; hidden: number }> {
+export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ bodies: F3dBody[]; notes: string[]; hidden: number; missing: number; check: { shown: number; matched: number } }> {
   const { readF3dBodies } = await import("../io/f3dRead");
   const { cast } = await import("replicad");
   const got = await readF3dBodies(bytes, wasm);
   if (got.notes.some((n) => n.startsWith("not an .f3d file"))) throw new F3dRefused("it isn't an .f3d file, or it is damaged");
-  if (!got.bodies.length) throw new F3dRefused("it has no bodies in it that can be read");
-  const notes = [...got.notes];
-  const made = got.bodies.map((b) => {
+  const notes = got.notes.filter((n) => !n.startsWith("package:"));
+  const built = got.bodies.map((b) => {
     const r = buildF3dBody(b);
     notes.push(...r.notes);
-    const shape = cast(r.shape as never) as unknown as { boundingBox: { bounds: [number[], number[]] }; serialize(): string };
-    const [lo, hi] = shape.boundingBox.bounds;
-    const design = /^(.+)\.f3d\//i.exec(b.name)?.[1];
-    return { shape, solid: r.solid, box: [...lo, ...hi], design };
+    return { shape: r.shape, solid: r.solid, design: /^(.+)\.f3d\//i.exec(b.name)?.[1] };
   });
-  let keep = made;
-  if (got.shown.length && got.shown.length < made.length) {
-    const near = (a: number[], b: number[]) => {
-      const d = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
-      return a.every((v, i) => Math.abs(v - b[i]) <= Math.max(0.05, d * 0.01));
-    };
+  // (A row with no body: an occurrence of a design that is not in the file.)
+  const missing = got.placed.filter((p) => p.body >= got.bodies.length).length;
+  let made = got.placed.filter((p) => p.body < got.bodies.length).map((p) => {
+    const b = built[p.body];
+    const shape = cast(placedCopy(b.shape, p.matrix) as never) as unknown as { boundingBox: { bounds: [number[], number[]] }; serialize(): string };
+    const [lo, hi] = shape.boundingBox.bounds;
+    // (Only a component's body: the design's own are named after the file.)
+    const path = p.path.includes("/") ? p.path.split("/").filter(Boolean).join(" / ") : "";
+    return { shape, solid: b.solid, box: [...lo, ...hi], design: b.design, path };
+  });
+  if (!made.length && missing) throw new F3dRefused("its components are other designs, not in the file - save it as an .f3z package with them");
+  if (!made.length) throw new F3dRefused("it has no bodies in it that can be read");
+  const near = (a: number[], b: number[]) => {
+    const d = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+    return a.every((v, i) => Math.abs(v - b[i]) <= Math.max(0.05, d * 0.01));
+  };
+  const matching = (list: typeof made) => {
     const picked = new Set<number>();
     for (const s of got.shown) {
-      const i = made.findIndex((m, j) => !picked.has(j) && near(m.box, s.box));
+      const i = list.findIndex((m, j) => !picked.has(j) && near(m.box, s.box));
       if (i >= 0) picked.add(i);
     }
-    if (picked.size === got.shown.length) keep = made.filter((_, i) => picked.has(i));
+    return picked;
+  };
+  const all = made.length;
+  if (!got.designRead && got.shown.length && got.shown.length < made.length) {
+    const picked = matching(made);
+    if (picked.size === got.shown.length) made = made.filter((_, i) => picked.has(i));
   }
-  return { bodies: keep.map((m) => ({ brep: m.shape.serialize(), solid: m.solid, ...(m.design ? { design: m.design } : {}) })), notes, hidden: made.length - keep.length };
+  const check = { shown: got.shown.length, matched: got.shown.length ? matching(made).size : 0 };
+  return {
+    bodies: made.map((m) => ({ brep: m.shape.serialize(), solid: m.solid, ...(m.design ? { design: m.design } : {}), ...(m.path ? { path: m.path } : {}) })),
+    notes,
+    hidden: all - made.length,
+    missing,
+    check,
+  };
 }
