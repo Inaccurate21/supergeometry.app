@@ -20,6 +20,27 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-22",
+    version: "1.10.44.0",
+    added: [
+      "Send to slicer (File menu): the picked bodies, or all shown, as STEP (exact, the default) or 3MF - to a slicer app on the phone, or downloaded on a computer.",
+      "Send to a computer in the same Wi-Fi: a small receiver, installed from the app opened on the laptop (gear › Units & grid › Computer in this network › Set up…), opens the file in the laptop's slicer. Pair once by scanning its QR code in the Android app.",
+      "Print Beds saved in the project: several beds, bodies laid out turned 0, 45 or 90°, body colours as filament slots in 3MF.",
+      "Face to Bed lays a tapped flat face on the bed; Support Marks paint faces \"supports here\" or \"no supports\", carried into 3MF.",
+      "Corner rounds or cuts the corner where three edges meet, with an arrow along each edge; Bounding Body makes a box or a cylinder around bodies.",
+      "Insert Pocket for a magnet, a hex or square nut or your own size, with clearance; Fill Recess fills a pocket or a hole up to its face.",
+      "Boundary Fill makes the space closed in by bodies into a body; Rib Grid on a flat face, both ways or one.",
+      "Grid bins and baseplates on a 42 mm grid, and a Fit Test to print to find the clearance your printer needs.",
+      "A ball bearing printed already assembled, a splined shaft with its hub, a cycloidal drive, a lantern gear and a crown gear.",
+      "More › Inspect: Smallest Radius against a cutter, Edge Continuity in colours, Hole Stacks, Symmetry Check, Check Geometry, Iso Curves and Parameter Sweep - each drawn on the model.",
+      "Display modes › Analysis: Reflection lines, and Tool access - from which side a cutter reaches each face.",
+      ".f3d and .f3z files: Insert File reads the bodies, components in place, sketches with constraints and dimensions, parameters as variables, and many timeline steps as steps of our own.",
+      "Sketch: QR code, airfoil from a four-digit code, rectangle from the middle of a side, dog-bone corner for a cutter.",
+      "Tab and slot joint for plates, a plane tangent to a cylinder, hole or sphere, Dome on a flat face, Identical Bodies in Inspect, and fillet or chamfer switched on the card keeping its edges.",
+      "Copy Look and Paste Look between bodies, and a scale bar in the view's corner (Settings › Appearance).",
+    ],
+  },
+  {
+    date: "2026-12-22",
     version: "1.10.43.1",
     fixed: [
       "The app no longer hangs at start in Polish: one translated line made the long help texts take minutes to check.",
