@@ -438,6 +438,9 @@ export class F3dRefused extends Error {}
 export interface F3dBody {
   brep: string;
   solid: boolean;
+  /** Its box (min x y z, max x y z) and volume (0 when it is not closed), mm. */
+  box: number[];
+  volume: number;
   /** The design it is from, in an .f3z package (its name without ".f3d"). */
   design?: string;
   /** A component's body: its components' names, then its own ("Arm / Body1"). */
@@ -466,9 +469,9 @@ function placedCopy(shape: unknown, m: number[]): unknown {
  * the display meshes' (where the file has them; they are in each component's own space, so this checks the bodies,
  * not where they stand). `missing`: occurrences of designs that are not in the file (left out).
  */
-export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ bodies: F3dBody[]; notes: string[]; hidden: number; missing: number; check: { shown: number; matched: number }; sketches: unknown[]; parameters: unknown }> {
+export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ bodies: F3dBody[]; notes: string[]; hidden: number; missing: number; check: { shown: number; matched: number }; sketches: unknown[]; parameters: unknown; steps: unknown[] }> {
   const { readF3dBodies } = await import("../io/f3dRead");
-  const { cast } = await import("replicad");
+  const { cast, measureVolume } = await import("replicad");
   const got = await readF3dBodies(bytes, wasm);
   if (got.notes.some((n) => n.startsWith("not an .f3d file"))) throw new F3dRefused("it isn't an .f3d file, or it is damaged");
   const notes = got.notes.filter((n) => !n.startsWith("package:"));
@@ -509,12 +512,13 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
   }
   const check = { shown: got.shown.length, matched: got.shown.length ? matching(made).size : 0 };
   return {
-    bodies: made.map((m) => ({ brep: m.shape.serialize(), solid: m.solid, ...(m.design ? { design: m.design } : {}), ...(m.path ? { path: m.path } : {}) })),
+    bodies: made.map((m) => ({ brep: m.shape.serialize(), solid: m.solid, box: m.box, volume: m.solid ? measureVolume(m.shape as never) : 0, ...(m.design ? { design: m.design } : {}), ...(m.path ? { path: m.path } : {}) })),
     notes,
     hidden: all - made.length,
     missing,
     check,
     sketches: got.sketches,
     parameters: got.parameters,
+    steps: got.steps,
   };
 }

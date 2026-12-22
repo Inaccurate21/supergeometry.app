@@ -8693,5 +8693,9 @@
  "{0}: components from other designs, not in the file, left out: {1}": "{0}: pominięte komponenty z innych projektów, których nie ma w pliku: {1}",
  "{0}: sketches brought in: {1}, parameters as variables: {2}": "{0}: wstawione szkice: {1}, parametry jako zmienne: {2}",
  "{0}: left out of its sketches (nothing here is the same): curves {1}, constraints {2}, dimensions {3}": "{0}: pominięte w szkicach (nie mamy takich samych): krzywe {1}, wiązania {2}, wymiary {3}",
- "{0}: this project already has variables named {1} with other values - its own are used": "{0}: ten projekt ma już zmienne o nazwach {1} z innymi wartościami - zostają jego własne"
+ "{0}: this project already has variables named {1} with other values - its own are used": "{0}: ten projekt ma już zmienne o nazwach {1} z innymi wartościami - zostają jego własne",
+ "{0}: brought in as its steps, each body built as the file has it: {1} steps, parameters as variables: {2}": "{0}: wstawiony jako kroki, każda bryła zbudowana tak jak w pliku: kroków {1}, parametry jako zmienne: {2}",
+ "{0}: its bodies come in exact, without their steps - {1}": "{0}: bryły wchodzą dokładne, bez kroków - {1}",
+ "a step we have nothing the same of: {0}": "krok, którego nie mamy takiego samego: {0}",
+ "built by our steps, its bodies did not come out as the file has them": "zbudowane naszymi krokami bryły nie wyszły takie jak w pliku"
 }

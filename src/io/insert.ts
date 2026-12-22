@@ -16,6 +16,7 @@ import { parseSVG } from "./svg";
 import { stepColours } from "./stepColours";
 import { stlBadPoint } from "../kernel/meshRound";
 import { makeF3dSketches, type F3dSketchJson, type MadeSketches } from "./f3dSketch";
+import { makeF3dSteps, sameBodies, type F3dStepJson, type MadeSteps } from "./f3dSteps";
 
 /**
  * What a file picker is told to offer. On an iPad or iPhone, nothing: told a list of endings (".stl,.step,.super"),
@@ -189,9 +190,11 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
       app.ui.setStatus(null);
       const title = file.name.replace(/\.(fcstd|f3d|f3z)$/i, "");
       // An .f3d file's sketches: ours, on their planes, before its bodies (as its timeline has them).
-      const sketches: Feature[] = (f3d?.made.sketches ?? []).map((k) => ({ ...app.store.newIdentity("sketch"), name: k.name, type: "sketch" as const, plane: k.plane, entities: k.entities, ...(k.constraints.length ? { constraints: k.constraints } : {}) }) as Feature);
-      const hiddenSketches = sketches.filter((_, i) => !f3d!.made.sketches[i].on).map((k) => k.id);
-      const steps = [...sketches, ...shapes.map((s) => ({ ...app.store.newIdentity("import"), name: s.name, type: "import" as const, format: "brep" as const, fileName: `${s.name} (${file.name})`, data: toBase64(s.brep), apart: true }))];
+      const rebuilt = f3d?.rebuilt;
+      const sketches: Feature[] = rebuilt ? [] : (f3d?.made.sketches ?? []).map((k) => ({ ...app.store.newIdentity("sketch"), name: k.name, type: "sketch" as const, plane: k.plane, entities: k.entities, ...(k.constraints.length ? { constraints: k.constraints } : {}) }) as Feature);
+      const hiddenSketches = rebuilt ? rebuilt.hidden : sketches.filter((_, i) => !f3d!.made.sketches[i].on).map((k) => k.id);
+      // (Its steps, where they build its bodies as it has them: those, and not the exact bodies.)
+      const steps = rebuilt ? rebuilt.steps : [...sketches, ...shapes.map((s) => ({ ...app.store.newIdentity("import"), name: s.name, type: "import" as const, format: "brep" as const, fileName: `${s.name} (${file.name})`, data: toBase64(s.brep), apart: true }))];
       // Its parameters: variables, where this project has none of that name (one it has with another formula: its own kept).
       const clashes: string[] = [];
       // One object: a step. Several: together, as one group in History and one folder in Items, named after the file.
@@ -199,7 +202,10 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
       app.store.commit((d) => {
         d.features.push(...steps);
         for (const s of steps) d.names = { ...d.names, [s.id]: s.name };
-        for (const v of f3d?.made.variables ?? []) {
+        // (Its bodies built by its steps: named after the file, as its exact bodies are.)
+        const made = rebuilt ? steps.filter((s) => s.type === "extrude" && s.mode === "new") : [];
+        made.forEach((s, i) => (d.names = { ...d.names, [s.id]: made.length > 1 ? `${title} ${i + 1}` : title }));
+        for (const v of (rebuilt ?? f3d?.made)?.variables ?? []) {
           const mine = d.variables.find((x) => x.name === v.name);
           if (!mine) d.variables = [...d.variables, v];
           else if (mine.expr.trim() !== v.expr.trim()) clashes.push(v.name);
@@ -214,6 +220,8 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
         app.ui.toast(`Inserted ${steps.length} ${steps.length === 1 ? "shape" : "shapes"} from ${file.name}: the exact solids, as FreeCAD last built them (without their history)`);
         return;
       }
+      if (rebuilt) app.ui.toast(`${file.name}: brought in as its steps, each body built as the file has it: ${steps.length} steps, parameters as variables: ${rebuilt.variables.length}`);
+      else if (f3d.why) app.ui.toast(`${file.name}: its bodies come in exact, without their steps - ${f3d.why}`);
       if (sketches.length) app.ui.toast(`${file.name}: sketches brought in: ${sketches.length}, parameters as variables: ${f3d.made.variables.length}`);
       const { curves, constraints, dimensions } = f3d.made.left;
       if (curves + constraints + dimensions) app.ui.toast(`${file.name}: left out of its sketches (nothing here is the same): curves ${curves}, constraints ${constraints}, dimensions ${dimensions}`);
@@ -802,9 +810,9 @@ export function objToStl(text: string): Uint8Array {
  * An .f3d file's bodies (the exact solids, made by the engine from the file's B-rep), each as BRep text - named
  * after the file, numbered. What could not be made exactly, and bodies left out as hidden, are told.
  */
-async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: { name: string; brep: Uint8Array }[]; made: MadeSketches }> {
+async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: { name: string; brep: Uint8Array }[]; made: MadeSketches; rebuilt?: MadeSteps; why?: string }> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const got = await app.kernel.query<{ bodies: { brep: string; solid: boolean; design?: string; path?: string }[]; notes: string[]; hidden: number; missing: number; refused?: string; sketches?: F3dSketchJson[]; parameters?: Parameters<typeof makeF3dSketches>[1] }>([], "f3d", { bytes });
+  const got = await app.kernel.query<{ bodies: { brep: string; solid: boolean; design?: string; path?: string; volume: number; box: number[] }[]; notes: string[]; hidden: number; missing: number; refused?: string; sketches?: F3dSketchJson[]; parameters?: Parameters<typeof makeF3dSketches>[1]; steps?: F3dStepJson[] }>([], "f3d", { bytes });
   if (got.refused) throw new Error(got.refused);
   if (got.missing) app.ui.toast(`${file.name}: components from other designs, not in the file, left out: ${got.missing}`);
   const title = file.name.replace(/\.f3[dz]$/i, "");
@@ -823,7 +831,23 @@ async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: { name:
     seen.set(base, n);
     return { name: (count.get(base) ?? 1) > 1 ? `${base} ${n}` : base, brep: new TextEncoder().encode(b.brep) };
   });
-  return { shapes, made: makeF3dSketches(got.sketches ?? [], got.parameters) };
+  const made = makeF3dSketches(got.sketches ?? [], got.parameters);
+  // Its timeline as our steps - a single design, all of its own (no components): if we have each step the same, and
+  // they build its bodies as it has them.
+  let rebuilt: MadeSteps | undefined;
+  let why: string | undefined;
+  const single = !got.missing && got.bodies.every((b) => !b.path && !b.design) && (got.sketches ?? []).every((k) => !k.path);
+  if (single && got.steps?.length && got.bodies.every((b) => b.solid)) {
+    const r = makeF3dSteps(made.sketches, got.steps, got.parameters, (t) => app.store.newIdentity(t as Feature["type"]).id);
+    if ("refused" in r) why = `a step we have nothing the same of: ${r.refused}`;
+    else {
+      app.ui.setStatus(`Building the steps of ${file.name}…`);
+      const built = await app.kernel.health(r.steps).catch(() => []);
+      if (sameBodies(built.map((b) => ({ volume: b.volume, box: b.box.flat() })), got.bodies)) rebuilt = r;
+      else why = "built by our steps, its bodies did not come out as the file has them";
+    }
+  }
+  return { shapes, made, rebuilt, why };
 }
 
 function toBase64(bytes: Uint8Array): string {

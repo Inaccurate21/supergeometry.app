@@ -15,6 +15,7 @@ import { offsetEntity } from "../sketch/edit";
 export interface F3dSketchJson {
   name?: string;
   on?: boolean;
+  index?: number;
   path?: string;
   at?: number[];
   model_frame?: { sketch_to_model?: number[][] };
@@ -56,6 +57,8 @@ export interface F3dParam {
 
 export interface MadeSketch {
   name: string;
+  /** Its place in the file's timeline (the steps made from it name it so). */
+  index?: number;
   /** Shown in the file (its light bulb on). */
   on: boolean;
   plane: PlaneDef;
@@ -296,13 +299,7 @@ export function makeSketch(s: F3dSketchJson, known: (name: string) => boolean, l
   }
 
   // The sizes: each the parameter's value, its formula kept where what it names is a variable.
-  const formula = (p: F3dParam | undefined): string | undefined => {
-    const e = p?.expression?.trim();
-    if (!e) return undefined;
-    const names = e.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
-    const named = names.filter((w) => !UNITS.has(w.toLowerCase()) && !FUNCS.has(w.toLowerCase()));
-    return named.length && named.every(known) ? e : undefined;
-  };
+  const formula = (p: F3dParam | undefined) => formulaOf(p, known);
   for (const d of s.dimensions ?? []) {
     const ids = d.refs?.entities ?? [];
     const p = d.parameter;
@@ -368,7 +365,7 @@ export function makeSketch(s: F3dSketchJson, known: (name: string) => boolean, l
       }
     if (constraints.length === before && !(d.type === "SketchOffsetCurvesDimension" && ids.some((id) => offsetSized.has(id)))) left.dimensions++;
   }
-  return { name: s.name ?? "Sketch", on: s.on !== false, plane: sketchPlane(s), entities, constraints };
+  return { name: s.name ?? "Sketch", ...(typeof s.index === "number" ? { index: s.index } : {}), on: s.on !== false, plane: sketchPlane(s), entities, constraints };
 }
 
 /** Where a point of the sketch's curves is (before anything is solved). */
@@ -381,11 +378,8 @@ function pointAt(entities: SketchEntity[], r: PointRef): Vec2 | null {
  * The sketches and parameters of an .f3d file, made ours. `parameters`: the root design's ({user, model}); the user
  * ones become variables, and so do the model ones (a dimension's d1) that their formulas or the sizes name.
  */
-export function makeF3dSketches(sketches: F3dSketchJson[], parameters: { user?: F3dParam[]; model?: F3dParam[] } | null | undefined): MadeSketches {
-  const valid = (n: string | undefined): n is string => !!n && /^[A-Za-z_][A-Za-z0-9_]*$/.test(n) && !UNITS.has(n.toLowerCase()) && !FUNCS.has(n.toLowerCase());
-  const user = (parameters?.user ?? []).filter((p) => valid(p.name) && p.expression);
-  const model = new Map((parameters?.model ?? []).filter((p) => valid(p.name) && p.expression).map((p) => [p.name!, p]));
-  const names = new Set([...user.map((p) => p.name!), ...model.keys()]);
+export function makeF3dSketches(sketches: F3dSketchJson[], parameters: F3dParameters | null | undefined): MadeSketches {
+  const { names } = parameterTable(parameters);
   const left = { curves: 0, constraints: 0, dimensions: 0 };
   // (A sketch with nothing in it - the timeline's empty ones - is left out.)
   const made = sketches.filter((s) => s && typeof s === "object").map((s) => {
@@ -393,7 +387,35 @@ export function makeF3dSketches(sketches: F3dSketchJson[], parameters: { user?: 
     const path = (s.path ?? "").split("/").filter(Boolean);
     return { ...m, name: [...path, m.name].join(" / ") };
   }).filter((s) => s.entities.length);
-  // The variables: the user parameters, and each model parameter a formula (theirs, or a size's) names.
+  const variables = variablesFor(parameters, made.flatMap((s) => s.constraints.flatMap((c) => (c.expr ? [c.expr] : []))));
+  return { sketches: made, variables, left };
+}
+
+export interface F3dParameters {
+  user?: F3dParam[];
+  model?: F3dParam[];
+}
+
+/** The parameters that can be variables: the user ones, the model ones by name, and every name. */
+export function parameterTable(parameters: F3dParameters | null | undefined) {
+  const valid = (n: string | undefined): n is string => !!n && /^[A-Za-z_][A-Za-z0-9_]*$/.test(n) && !UNITS.has(n.toLowerCase()) && !FUNCS.has(n.toLowerCase());
+  const user = (parameters?.user ?? []).filter((p) => valid(p.name) && p.expression);
+  const model = new Map((parameters?.model ?? []).filter((p) => valid(p.name) && p.expression).map((p) => [p.name!, p]));
+  return { user, model, names: new Set([...user.map((p) => p.name!), ...model.keys()]) };
+}
+
+/** A parameter's formula, where what it names are all parameters that can be variables (a plain size: none). */
+export function formulaOf(p: F3dParam | undefined, known: (name: string) => boolean): string | undefined {
+  const e = p?.expression?.trim();
+  if (!e) return undefined;
+  const names = e.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
+  const named = names.filter((w) => !UNITS.has(w.toLowerCase()) && !FUNCS.has(w.toLowerCase()));
+  return named.length && named.every(known) ? e : undefined;
+}
+
+/** The variables: the user parameters, and each model parameter a formula (theirs, or one of `exprs`) names. */
+export function variablesFor(parameters: F3dParameters | null | undefined, exprs: string[]): Variable[] {
+  const { user, model } = parameterTable(parameters);
   const want = new Set<string>();
   const visit = (expr: string) => {
     for (const w of expr.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []) {
@@ -403,7 +425,6 @@ export function makeF3dSketches(sketches: F3dSketchJson[], parameters: { user?: 
     }
   };
   for (const u of user) visit(u.expression!);
-  for (const s of made) for (const c of s.constraints) if (c.expr) visit(c.expr);
-  const variables: Variable[] = [...user.map((p) => ({ name: p.name!, expr: p.expression!.trim() })), ...[...want].map((w) => ({ name: w, expr: model.get(w)!.expression!.trim() }))];
-  return { sketches: made, variables, left };
+  for (const e of exprs) visit(e);
+  return [...user.map((p) => ({ name: p.name!, expr: p.expression!.trim() })), ...[...want].map((w) => ({ name: w, expr: model.get(w)!.expression!.trim() }))];
 }

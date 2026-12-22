@@ -105,7 +105,9 @@ pub fn read_f3d(bytes: Vec<u8>) -> Vec<u8> {
         v
     }).collect();
     let parameters = read.first().and_then(|d| d.design.as_ref()).map(|d| d.parameters.clone()).unwrap_or(Value::Null);
-    o.str(&serde_json::json!({ "sketches": sketches, "parameters": parameters }).to_string());
+    // The root design's other timeline steps (a single design only: in a package, which design a step is of is not said).
+    let steps: Vec<Value> = if read.len() == 1 { read[0].design.as_ref().map(|d| d.steps.clone()).unwrap_or_default() } else { Vec::new() };
+    o.str(&serde_json::json!({ "sketches": sketches, "parameters": parameters, "steps": steps }).to_string());
     o.0
 }
 
@@ -179,6 +181,8 @@ struct Design {
     sketches: Vec<Value>,
     /// Its parameters: {"user": [...], "model": [...]}.
     parameters: Value,
+    /// Its timeline's other steps, as the dump gives them (each with its "index" in the timeline).
+    steps: Vec<Value>,
 }
 
 /// What was placed: each body (index, path, where), and each sketch of a placed component once, where its first
@@ -308,7 +312,9 @@ fn read_design(doc: &F3dFile) -> Option<(Design, HashMap<(String, usize), (Optio
         let comp = holder.and_then(|h| { let hd = seg.data_of(h); seg.refs_in(hd, 0, hd.len()).into_iter().map(|(_, r)| r.id).find(|&id| seg.guid_of(id) == Some(COMPONENT)) });
         if let Some(c) = comp { blob_comp.entry(blob).or_insert(c); }
     }
-    let dump = d.dump("", &dir);
+    let mut dump = d.dump("", &dir);
+    // (What the steps work on - the edges a fillet rounds, the faces it starts from - found in the bodies' history.)
+    mitcad_f3d_design::inputs::resolve_on(&mut dump, doc, 1);
     let mut look = mitcad_f3d_design::appearance::decode(seg, doc);
     mitcad_f3d_design::appearance::resolve(&mut look, doc, 1);
     let v = serde_json::to_value(&dump).ok()?;
@@ -353,17 +359,19 @@ fn read_design(doc: &F3dFile) -> Option<(Design, HashMap<(String, usize), (Optio
     // Its sketches, in timeline order: what the design's dump says of each (the sketch's curves, points, constraints
     // and dimensions, in the sketch's own frame), its name, light bulb and component.
     let mut sketches = Vec::new();
+    let mut steps = Vec::new();
     for it in v["timeline"]["items"].as_array().into_iter().flatten() {
-        if it["objectType"].as_str() != Some("Sketch") { continue; }
+        if it["objectType"].as_str() != Some("Sketch") { steps.push(it.clone()); continue; }
         let mut s = it["detail"].clone();
         if !s.is_object() { continue; }
         s["name"] = it["name"].clone();
         s["on"] = Value::from(it["props"]["isLightBulbOn"].as_bool() != Some(false));
         s["component"] = it["_f3d"]["component"].clone();
+        s["index"] = it["index"].clone();
         if let Some(m) = s.as_object_mut() { m.remove("referencePlane"); }
         sketches.push(s);
     }
-    Some((Design { root, occurrences: occ, sketches, parameters: v["parameters"].clone() }, looks, every_shown_found))
+    Some((Design { root, occurrences: occ, sketches, parameters: v["parameters"].clone(), steps }, looks, every_shown_found))
 }
 
 /// One design's current bodies (and its display meshes' boxes), its blob names after `prefix`.
