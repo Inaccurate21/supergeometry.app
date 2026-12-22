@@ -3,7 +3,7 @@
 // app tracks it (and as it is made its own freeform, to edit it) still had the thickness and the symmetry - an edit's
 // "turned off" was not read there, only by the engine - so it changed shape when it was edited.
 import { check, done } from "./kit";
-import { applyFreeformEdits } from "../src/doc/freeformEdits";
+import { applyFreeformEdits, cageKey } from "../src/doc/freeformEdits";
 import { detachFreeformCopy, freeformBodies } from "../src/doc/freeformCopies";
 import { emptyDoc, type Feature, type ProjectDoc } from "../src/doc/types";
 
@@ -35,4 +35,35 @@ check(
   moved.joints?.[0].b === "ff2" && moved.joints?.[0].refB?.body === "ff2" && moved.joints?.[0].a === "ff" && moved.ground === "ff2" && JSON.stringify(moved.drawings?.[0].bodies) === '["ff","ff2"]' && moved.pins[0].of?.[0].body === "ff2",
   { joints: moved.joints, ground: moved.ground, drawings: moved.drawings, pins: moved.pins },
 );
+// What it follows and what it is mirrored across goes the copy's way: a sheet of four patches, its middle point raised by
+// a variable, copied turned, mirrored, twice as big. Made its own freeform, the variable moves it as it moved the copy.
+{
+  const verts = [0, 1, 2].flatMap((j) => [0, 1, 2].map((i) => [i * 20, j * 20, 0] as [number, number, number]));
+  const faces = [0, 1].flatMap((j) => [0, 1].map((i) => [j * 3 + i, j * 3 + i + 1, j * 3 + i + 4, j * 3 + i + 3] as [number, number, number, number]));
+  const sheet = { verts, faces };
+  const at = (op: object, w: number, own: boolean) => {
+    const f = { id: "ff", name: "F", type: "freeform", cage: sheet, surface: true, thickness: 2, symmetry: { origin: [20, 0, 0], normal: [1, 0, 0] }, follow: [{ moves: [[4, 0, 0, 1]], distance: 0, at: 0, key: cageKey(sheet), id: "m" }], exprs: { "follow.0.distance": "w" } };
+    const all = [f, { id: "c", name: "C", type: "transform", bodies: ["ff"], copy: true, op }] as unknown as Feature[];
+    if (!own) {
+      (all[0] as any).follow[0].distance = w;
+      const c = freeformBodies(all).get("c:ff:0")!;
+      return { mid: [0, 1, 2].map((r) => [...(applyFreeformEdits([c.feature])[0] as any).cage.verts[4], 1].reduce((s, x, i) => s + c.m[r * 4 + i] * x, 0)), ff: null as any };
+    }
+    const ff = detachFreeformCopy({ ...emptyDoc(), features: all }, "c:ff:0", "n")!.doc.features.find((x) => x.id === "n") as any;
+    ff.follow[0].distance = w;
+    return { mid: (applyFreeformEdits([ff])[0] as any).cage.verts[4], ff };
+  };
+  const ops: [string, object, number[], number][] = [
+    ["turned a quarter round", { kind: "move", translate: [0, 0, 0], rotate: { origin: [0, 0, 0], axis: [0, 1, 0], angle: 90 } }, [0, 0, 1], 2],
+    ["mirrored", { kind: "mirror", plane: { origin: [100, 0, 0], normal: [1, 0, 0], xDir: [0, 1, 0] } }, [1, 0, 0], 2],
+    ["twice as big", { kind: "scale", center: [0, 0, 0], factor: 2 }, [1, 0, 0], 4],
+  ];
+  for (const [name, op, normal, thick] of ops) {
+    const [want, got] = [at(op, 10, false), at(op, 10, true)];
+    const n = got.ff.symmetry?.normal ?? [0, 0, 0];
+    const side = got.ff.cage.verts.map((v: number[]) => v.reduce((s, x, i) => s + (x - got.ff.symmetry.origin[i]) * n[i], 0));
+    check(`a copy ${name}, its own freeform: its variable moves it as before, mirrored across its own middle`, Math.hypot(...want.mid.map((x: number, i: number) => x - got.mid[i])) < 1e-9 && Math.abs(Math.abs(n.reduce((s: number, x: number, i: number) => s + x * normal[i], 0)) - 1) < 1e-9 && Math.abs(Math.max(...side) + Math.min(...side)) < 1e-9 && Math.abs(got.ff.thickness - thick) < 1e-9, { want: want.mid, got: got.mid, sym: got.ff.symmetry, thick: got.ff.thickness });
+  }
+}
+
 done();
