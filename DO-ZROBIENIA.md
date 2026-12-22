@@ -231,7 +231,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - [x] **P5** Wiele stołów drukarki zapisanych w projekcie, pakowanie 0/45/90°, kolory → sloty filamentu w 3MF (etap 1, 22.12 – opis w „Wdrożone” niżej).
 - [x] **P6** „Wyślij do slicera” (Android: udostępnij plik 3MF do aplikacji slicera; komputer: pobranie z otwarciem) (etap 1, 22.12 – opis w „Wdrożone” niżej).
 - [ ] **P7** Symulacja fizyczna „na próbę” (ciała sztywne, silnik, guma, zderzenia).
-- [ ] **P8** Zaokrąglenie/fazka wierzchołka (narożnika) z uchwytami odsunięcia.
+- [x] **P8** Zaokrąglenie/fazka wierzchołka (narożnika) z uchwytami odsunięcia. Zrobione 22.12 (etap 2, Narożnik).
 - [ ] **P9** Okno porównania drugiego pliku obok modelu, z pomiarem.
 - [ ] **P10** Obliczenia ciężkie na komputerze w sieci LAN (telefon/tablet rysuje, komputer liczy).
 - [ ] **P11** Eksport URDF; eksport FBX/VRML.
@@ -295,6 +295,12 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - Środowisko testu, nie aplikacja: poz. 367 szuka czcionki pod ścieżką z Windows (C:/Windows/Fonts/arial.ttf).
 
 ## Wdrożone z listy porównania (do listy zmian następnego wydania)
+- L40 / P8 Narożnik (Modyfikuj › Narożnik, też z menu wierzchołka): róg, w którym spotykają się trzy proste krawędzie, zaokrąglony kulą albo ścięty; strzałka wzdłuż każdej krawędzi do przeciągnięcia, przy fazce osobna odległość na każdej krawędzi. Testy: tests/corner.test.ts (13/13), tests/browser/corner.real.mjs (3/3).
+- L43 Bryła otaczająca (Utwórz › Bryła otaczająca): prostopadłościan albo walec (oś X/Y/Z) wokół wskazanych brył, z zapasem, jako osobna bryła. Testy: corner.test.ts, corner.real.mjs nr 3.
+- L53 Kieszeń na wkładkę (Utwórz › Kieszeń na wkładkę, w rzędzie Obudowa): magnes (5×2 do 20×3), nakrętka sześciokątna (M2–M10) albo kwadratowa (M3–M8) albo własny rozmiar; luz, głębokość, obrót, wsuw z boku i otwór na śrubę; stawiana i przesuwana jak otwór. Testy: tests/pocket.test.ts (8/8), tests/browser/pocket.real.mjs (3/3).
+- L55 Wypełnij wnękę (Modyfikuj › Wypełnij wnękę): kliknięta ściana kieszeni albo otworu – wnęka wypełniona do ściany, w której się otwiera. Testy: pocket.test.ts, pocket.real.mjs nr 3.
+- L42 Wypełnienie przestrzeni (Utwórz › Wypełnienie przestrzeni): przestrzeń zamknięta ze wszystkich stron przez wskazane bryły (ścianki, dno, pokrywa) jako osobna bryła; gdy przestrzeń jest otwarta – komunikat. Testy: tests/boundaryRibs.test.ts (6/6), tests/browser/boundary.real.mjs (2/2).
+- L45 Żebra siatką (Utwórz › Żebra siatką, w rzędzie Obudowa): żebra w obie strony albo w jedną na płaskiej ścianie (dno pudełka), odstęp, grubość, wysokość, obrót; docięte do ściany. Testy: boundaryRibs.test.ts, boundary.real.mjs nr 1.
 - L35 Kod QR w szkicu (Rysuj › Kod QR): tekst lub link (także z polskimi literami) jako zamknięte obrysy do wyciągnięcia lub wycięcia; rozmiar, środek, korekcja błędów. Testy: tests/qrsketch.test.ts (10/10), tests/browser/compare-01.real.mjs L35, L36.
 - L26 Profil skrzydła (Rysuj › Profil skrzydła): przekrój według czterocyfrowego kodu (0012, 2412…), cięciwa, kąt, krawędź natarcia; jedna zamknięta krzywa do wyciągnięcia. Testy: tests/airfoil.test.ts (8/8), compare-01 L26.
 - L120 Kopiuj wygląd / Wklej wygląd (menu bryły › Więcej): kolor, przezroczystość, materiał i wygląd w renderze z jednej bryły na zaznaczone. Testy: tests/lookcopy.test.ts (5/5), compare-01 L120.

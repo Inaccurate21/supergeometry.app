@@ -154,12 +154,12 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 ### C. Bryły
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
-| L40 | Zaokrąglenie / fazka wierzchołka | KE | ✗ | = P6 |
+| L40 | Zaokrąglenie / fazka wierzchołka | KE | **✓** | zrobione 22.12 (Narożnik, strzałki wzdłuż krawędzi) |
 | L41 | Zamiana Zaokrąglenie ↔ Fazka w trakcie, bez utraty wyboru | KE | **✓** | zrobione 22.12 |
-| L42 | Wypełnienie przestrzeni ograniczonej ścianami (boundary fill) | SC, MC | ✗ | |
-| L43 | Bryła otaczająca (prostopadłościan/walec wokół części) | SC, MC | ~ | liczymy ramkę, nie tworzymy bryły |
+| L42 | Wypełnienie przestrzeni ograniczonej ścianami (boundary fill) | SC, MC | **✓** | zrobione 22.12 |
+| L43 | Bryła otaczająca (prostopadłościan/walec wokół części) | SC, MC | **✓** | zrobione 22.12, z zapasem |
 | L44 | Kopuła na ścianie | SC | **✓** | zrobione 22.12 |
-| L45 | Żebro siatkowe (web) | SC, MC | ✗ | mamy żebro |
+| L45 | Żebro siatkowe (web) | SC, MC | **✓** | zrobione 22.12 (Żebra siatką) |
 | L46 | Narożniki „psia kość” do frezowania | SC, MC | **✓** | zrobione 22.12 (szkic); ważne przy CNC i laserze |
 | L47 | Wpust–występ (tab and slot) do składania płyt | SC | **✓** | zrobione 22.12; mamy wczepy prostokątne |
 | L48 | Czop i gniazdo (mortise & tenon) | MC | ✗ | |
@@ -167,9 +167,9 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L50 | Frez krawędzi (ogee, wklęsły – profil routera) | MC | ✗ | |
 | L51 | Gięcie bryły wzdłuż osi (flex) | MC | ✗ | |
 | L52 | Panelizacja (podział na płyty) | MC | ✗ | |
-| L53 | Kieszeń na wkładkę (np. magnes, nakrętka) | MC | ~ | mamy wkładki gwintowane i otwory |
+| L53 | Kieszeń na wkładkę (np. magnes, nakrętka) | MC | **✓** | zrobione 22.12: magnesy, nakrętki 6-kątne i kwadratowe, wsuw z boku |
 | L54 | Siatka komórek (cell grid) jako cecha | SC, MC | ~ | mamy wypełnienie (gyroid, plaster) |
-| L55 | Wypełnij wnękę | MC | ~ | mamy „Wypełnienie” otworu |
+| L55 | Wypełnij wnękę | MC | **✓** | zrobione 22.12 |
 | L56 | Klon bryły (powiązana kopia) | MC | ~ | mamy komponent połączony |
 | L57 | Wyrównaj (Align) bryłę do bryły | SC, MC | ~ | w szkicu jest; dla brył do sprawdzenia |
 | L58 | Przekształć ścianę (przesuń/obróć/skaluj samą ścianę) | SC | ✓ | Przesuń/obróć ścianę, Skaluj ścianę |
@@ -294,15 +294,16 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 
 ## 7. Stan na 22.12.2026 (wieczór)
 
-Z 129 pozycji listy: **19 mamy** (w tym L33, L58, L70, które okazały się już u nas), **46 częściowo** (w tym L1 – prawie całe), **64 brak**.
+Z 129 pozycji listy: **25 mamy** (w tym L33, L58, L70, które okazały się już u nas), **43 częściowo** (w tym L1 – prawie całe), **61 brak**.
 Od rana zrobione: L21, L26, L35, L41, L44, L46, L47, L67, L89, L120, L122, a L1 (pliki .f3d/.f3z) prawie w całości.
 Etap 1 planu (PLAN-ETAPOW.md, druk 3D): L12, L13, L102, L104, L105.
+Etap 2 planu (bryły): L40, L42, L43, L45, L53, L55.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
 | A. Otwieranie i zapis plików | 2 | 4 | 12 |
 | B. Szkic | 4 | 12 | 5 |
-| C. Bryły | 5 | 6 | 8 |
+| C. Bryły | 11 | 3 | 5 |
 | D. Powierzchnie | 0 | 3 | 5 |
 | E. Geometria konstrukcyjna | 2 | 2 | 0 |
 | F. Blacha i tworzywa | 0 | 4 | 5 |
@@ -312,7 +313,7 @@ Etap 1 planu (PLAN-ETAPOW.md, druk 3D): L12, L13, L102, L104, L105.
 | J. Elementy gotowe i generatory | 0 | 3 | 5 |
 | K. Wygląd, widok, render | 2 | 1 | 3 |
 | L. Praca, historia, ustawienia | 0 | 3 | 1 |
-| **Razem** | **19** | **46** | **64** |
+| **Razem** | **25** | **43** | **61** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -328,7 +329,7 @@ Etap 1 planu (PLAN-ETAPOW.md, druk 3D): L12, L13, L102, L104, L105.
 ### Brak (✗) – według grup
 - **A. Otwieranie i zapis plików**: L2 Parasolid XT (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L6 `.3dm` z bryłami i blokami, L7 `.rvt` z kondygnacjami, L8 `.kicad_pcb` / Gerber jako płytka 3D, L9 Chmura punktów (`.ply`, `.xyz`, `.e57`): wstaw, wyrównaj, odchyłka od bryły, L10 Eksport URDF (robotyka), MJCF, SDF, L11 Eksport FBX, VRML, L15 Zapis z podpisem cyfrowym / weryfikacja podpisu, L17 Strona przeglądarki do udostępnienia (podgląd modelu w linku)
 - **B. Szkic**: L25 Krzywa izoparametryczna ściany do szkicu, L27 Przekrój siatki (STL) jako krzywe szkicu, L32 Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu), L37 Szkic główny dla kilku komponentów, L39 Wiązanie wielokąta (pilnuje foremności po edycji)
-- **C. Bryły**: L40 Zaokrąglenie / fazka wierzchołka, L42 Wypełnienie przestrzeni ograniczonej ścianami (boundary fill), L45 Żebro siatkowe (web), L48 Czop i gniazdo (mortise & tenon), L49 Cięcia nacinane do gięcia sklejki (kerf), L50 Frez krawędzi (ogee, wklęsły – profil routera), L51 Gięcie bryły wzdłuż osi (flex), L52 Panelizacja (podział na płyty)
+- **C. Bryły**: L48 Czop i gniazdo (mortise & tenon), L49 Cięcia nacinane do gięcia sklejki (kerf), L50 Frez krawędzi (ogee, wklęsły – profil routera), L51 Gięcie bryły wzdłuż osi (flex), L52 Panelizacja (podział na płyty)
 - **D. Powierzchnie**: L59 Powierzchnia brzegowa (boundary) z 3–4 krawędzi, L61 Dopasuj powierzchnię do krawędzi (match), L62 Powierzchnia środkowa (midsurface), L63 Morfowanie / wygładzanie (fair) powierzchni, L64 Przywróć przyciętą powierzchnię (untrim)
 - **F. Blacha i tworzywa**: L71 Przetłoczenie (bead), L73 Wciskane elementy złączne (nakrętki/kołki w blachę), L74 Kołnierz po ścieżce, L75 Perforacja (otwory w siatce na blasze), L76 Rozpoznaj blachę w zwykłej bryle
 - **G. Złożenia i ruch**: L80 Grupa sztywna, L81 Przegub „jak zbudowane” (bez przesuwania części), L83 Znajdź granice przegubu (do kolizji), L84 Wykres ruchu (położenie/prędkość w czasie) i ślad punktu, L85 Zestawy kontaktów (które części mogą się stykać), L86 Symulacja fizyczna, L87 Elastyczne podzespoły, pozy złożenia, L90 Nadpisanie masy komponentu
@@ -341,7 +342,7 @@ Etap 1 planu (PLAN-ETAPOW.md, druk 3D): L12, L13, L102, L104, L105.
 ### Częściowo (~) – według grup
 - **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L14 Konwersja STL → STEP jednym poleceniem, L16 Pakiet rysunków (wszystkie arkusze naraz, PDF + DXF), L18 Odzyskiwanie po awarii z listą wersji do wyboru
 - **B. Szkic**: L19 Okrąg styczny do 2 i do 3 elementów (w szkicu 3D), L20 Linie konstrukcyjne: dwusieczna, styczna z punktu, wspólna styczna dwóch okręgów, pod kątem, równoległa/prostopadła przez punkt, L22 Szczelina łukowa przez 3 punkty, L23 Splajn: stopień 5, z węzłami, „w tolerancji” z punktów, L24 Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności, L28 Profil obrotowy (sylwetka bryły obrotowej), L29 „Luźne końce” – pokaż i zwiąż otwarte końce, L30 Okno „Sprawdź szkic”: stopnie swobody, co nie jest związane, L31 Wiązanie krzywizny (G2) między splajnami w szkicu, L34 Rzutowanie szkicu na powierzchnię zakrzywioną, L36 Bloki w szkicu (grupa krzywych wstawiana wiele razy), L38 Wydruk szablonu 1:1 ze szkicu
-- **C. Bryły**: L43 Bryła otaczająca (prostopadłościan/walec wokół części), L53 Kieszeń na wkładkę (np. magnes, nakrętka), L54 Siatka komórek (cell grid) jako cecha, L55 Wypełnij wnękę, L56 Klon bryły (powiązana kopia), L57 Wyrównaj (Align) bryłę do bryły
+- **C. Bryły**: L54 Siatka komórek (cell grid) jako cecha, L56 Klon bryły (powiązana kopia), L57 Wyrównaj (Align) bryłę do bryły
 - **D. Powierzchnie**: L60 Przejście powierzchni (blend) z ciągłością G1/G2, L65 Odwróć normalną powierzchni, L66 Fazka/zaokrąglenie między powierzchniami
 - **E. Geometria konstrukcyjna**: L68 Płaszczyzna przez 2 krawędzie / przez oś i punkt / przez punkt prostopadle do linii, L69 Punkty: na ścieżce, średnia punktów, krawędź∩płaszczyzna, 3 płaszczyzny, 2 krawędzie, środek okręgu/kuli
 - **F. Blacha i tworzywa**: L72 Połączenie narożników blachy (corner join / relief), L77 Tabela gięcia (eksport) i biblioteka reguł blachy, L78 Ponowne zagięcie (refold) i odgięcie części, L79 Tworzywa: „Rest” (wybranie pod drugą część), reguły ścianek
@@ -353,7 +354,7 @@ Etap 1 planu (PLAN-ETAPOW.md, druk 3D): L12, L13, L102, L104, L105.
 - **L. Praca, historia, ustawienia**: L126 Foldery na osi czasu, zależności cechy, L127 Profile ustawień (zapisz/wczytaj zestaw), L129 Kursy w aplikacji (kilka minut każdy)
 
 ### Propozycja na następne kroki
-1. Średnie, bardzo przydatne: L40/P8 zaokrąglenie wierzchołka, L102/P5 kilka stołów druku, L115 pojemniki w siatce
-   42 mm, L113 łożyska do druku, L114 wielowypusty, L112 koła cykloidalne itd., L104 blokada podpór, L94 najmniejszy
+1. Średnie, bardzo przydatne: L115 pojemniki w siatce
+   42 mm, L113 łożyska do druku, L114 wielowypusty, L112 koła cykloidalne itd., L94 najmniejszy
    promień, L92 linie odbicia, L96 sprawdzenie symetrii, L27 przekrój siatki jako szkic.
 2. Duże: L2–L4 (Parasolid XT i pliki, które go zawierają), P7 symulacja, P12 render, P10, P13, P14.

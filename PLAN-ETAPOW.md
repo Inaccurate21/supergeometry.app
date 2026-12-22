@@ -4,16 +4,16 @@ Zasada: robię etapy po kolei. Po każdym etapie: testy (jednostkowe z jądrem +
 commit, krótki raport. Właściciel zatwierdza etap → następny. Wydanie tylko po osobnej zgodzie.
 Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
 
-## Etap 1 – druk 3D: slicer i stoły – ZROBIONY 22.12 (czeka na zatwierdzenie)
+## Etap 1 – druk 3D: slicer i stoły – ZROBIONY i ZATWIERDZONY 22.12
 - P6 / L12 „Wyślij do slicera”: jedna lub kilka brył (zaznaczone albo wszystkie) jako 3MF:
   - Android: udostępnienie pliku do wybranej aplikacji slicera (systemowe „Otwórz w…”), zapamiętanie ostatniej;
   - komputer: pobranie pliku 3MF/STL od razu z nazwą projektu (przeglądarka nie może sama uruchomić programu –
     powiem to w oknie), w PWA „Otwórz za pomocą”, gdzie system na to pozwala.
-  - Ustawienie: domyślny format (3MF/STL), jednostka, układ na stole (jak w projekcie / rozłożone).
+  - Ustawienie: domyślny format – po decyzji właściciela STEP (domyślnie) albo 3MF, bez STL; jednostka, układ na stole.
 - P5 / L102 / L13: kilka stołów drukarki zapisanych w projekcie, pakowanie 0/45/90°, kolory → sloty filamentu w 3MF.
 - L105 ściana na stół, L104 wymuszenie/blokada podpór na ścianach (zapis w 3MF jako modyfikatory).
 
-## Etap 2 – bryły, część 1
+## Etap 2 – bryły, część 1 – ZROBIONY 22.12 (czeka na zatwierdzenie)
 - L40 / P8 zaokrąglenie i fazka wierzchołka z uchwytami.
 - L42 wypełnienie przestrzeni między ścianami, L43 bryła otaczająca (prostopadłościan/walec).
 - L45 żebro siatkowe, L53 kieszeń na wkładkę (magnes, nakrętka), L55 wypełnij wnękę.
