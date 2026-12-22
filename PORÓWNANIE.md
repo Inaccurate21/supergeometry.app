@@ -1,4 +1,4 @@
-# Porównanie z innymi programami (21.12.2026)
+# Porównanie z innymi programami (21.12.2026, stan uaktualniony 22.12.2026 – sekcja 7)
 
 Zadanie: ZADANIE-PORÓWNANIE.md. Źródła: repozytoria na GitHubie (README, dokumentacja, kod), sklonowane 21.12.
 Wszystkie pięć programów odnalezione – to na pewno te:
@@ -107,7 +107,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 ### A. Otwieranie i zapis plików
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
-| L1 | `.f3d`/`.f3z` z historią, bez programu źródłowego | MC | ✗ | = P1 (czytnik MIT) |
+| L1 | `.f3d`/`.f3z` z historią, bez programu źródłowego | MC | **~ → prawie ✓** | bryły, szkice, parametry i oś czasu jako nasze kroki (22.12); zostało: część 5 w DO-ZROBIENIA |
 | L2 | **Parasolid XT** (`.x_t`, `.x_b`) – odczyt i zapis | SH | ✗ | czytnik MIT/Apache wg opublikowanej specyfikacji, ~7 tys. wierszy Rust |
 | L3 | `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku | SH | ✗ | te pliki trzymają bryły w formacie XT – wystarczy L2 + wyjęcie strumienia |
 | L4 | `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią | SH | ✗ | ZIP + SQLite + bryły XT; wymaga L2 |
@@ -131,12 +131,12 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 |---|---|---|---|---|
 | L19 | Okrąg styczny do 2 i do 3 elementów (w szkicu 3D) | SC | ~ | w 2D jest „Okrąg styczny” |
 | L20 | Linie konstrukcyjne: dwusieczna, styczna z punktu, wspólna styczna dwóch okręgów, pod kątem, równoległa/prostopadła przez punkt | SC | ~ | mamy linię konstrukcyjną i styczną w 2D |
-| L21 | Prostokąt od środka boku | SC | ✗ | mała rzecz |
+| L21 | Prostokąt od środka boku | SC | **✓** | zrobione 22.12; mała rzecz |
 | L22 | Szczelina łukowa przez 3 punkty | SC | ~ | mamy szczelinę łukową ze środka |
 | L23 | Splajn: stopień 5, z węzłami, „w tolerancji” z punktów | SC | ~ | |
 | L24 | Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności | SC | ~ | |
 | L25 | Krzywa izoparametryczna ściany do szkicu | SC, MC | ✗ | |
-| L26 | Profil skrzydła (NACA) | SC | ✗ | prosty generator |
+| L26 | Profil skrzydła (NACA) | SC | **✓** | zrobione 22.12; prosty generator |
 | L27 | Przekrój siatki (STL) jako krzywe szkicu | SC, MC | ✗ | przydatne przy odtwarzaniu części z druku/skanu |
 | L28 | Profil obrotowy (sylwetka bryły obrotowej) | SC | ~ | mamy sylwetkę |
 | L29 | „Luźne końce” – pokaż i zwiąż otwarte końce | SC | ~ | mamy „Zamknij szczeliny” |
@@ -145,7 +145,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L32 | Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu) | SC | ✗ | dobre na tablet z rysikiem |
 | L33 | Przycinanie przeciągnięciem po ścieżce | SC | ✓/~ | „przeciągnij przez kilka” jest – do sprawdzenia |
 | L34 | Rzutowanie szkicu na powierzchnię zakrzywioną | SC, MC | ~ | mamy owinięcie i wytłoczenie |
-| L35 | Kod QR w tekście szkicu | MC | ✗ | prosty i lubiany przy druku |
+| L35 | Kod QR w tekście szkicu | MC | **✓** | zrobione 22.12; prosty i lubiany przy druku |
 | L36 | Bloki w szkicu (grupa krzywych wstawiana wiele razy) | MC | ~ | bloki są w 2D |
 | L37 | Szkic główny dla kilku komponentów | MC | ✗ | |
 | L38 | Wydruk szablonu 1:1 ze szkicu | MC | ~ | mamy wydruk |
@@ -155,13 +155,13 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
 | L40 | Zaokrąglenie / fazka wierzchołka | KE | ✗ | = P6 |
-| L41 | Zamiana Zaokrąglenie ↔ Fazka w trakcie, bez utraty wyboru | KE | ✗ | |
+| L41 | Zamiana Zaokrąglenie ↔ Fazka w trakcie, bez utraty wyboru | KE | **✓** | zrobione 22.12 |
 | L42 | Wypełnienie przestrzeni ograniczonej ścianami (boundary fill) | SC, MC | ✗ | |
 | L43 | Bryła otaczająca (prostopadłościan/walec wokół części) | SC, MC | ~ | liczymy ramkę, nie tworzymy bryły |
-| L44 | Kopuła na ścianie | SC | ✗ | |
+| L44 | Kopuła na ścianie | SC | **✓** | zrobione 22.12 |
 | L45 | Żebro siatkowe (web) | SC, MC | ✗ | mamy żebro |
-| L46 | Narożniki „psia kość” do frezowania | SC, MC | ✗ | ważne przy CNC i laserze |
-| L47 | Wpust–występ (tab and slot) do składania płyt | SC | ✗ | mamy wczepy prostokątne |
+| L46 | Narożniki „psia kość” do frezowania | SC, MC | **✓** | zrobione 22.12 (szkic); ważne przy CNC i laserze |
+| L47 | Wpust–występ (tab and slot) do składania płyt | SC | **✓** | zrobione 22.12; mamy wczepy prostokątne |
 | L48 | Czop i gniazdo (mortise & tenon) | MC | ✗ | |
 | L49 | Cięcia nacinane do gięcia sklejki (kerf) | MC | ✗ | laser |
 | L50 | Frez krawędzi (ogee, wklęsły – profil routera) | MC | ✗ | |
@@ -189,7 +189,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 ### E. Geometria konstrukcyjna
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
-| L67 | Płaszczyzna styczna do walca/kuli | SC | ✗ | |
+| L67 | Płaszczyzna styczna do walca/kuli | SC | **✓** | zrobione 22.12 |
 | L68 | Płaszczyzna przez 2 krawędzie / przez oś i punkt / przez punkt prostopadle do linii | SC | ~ | mamy 7 rodzajów |
 | L69 | Punkty: na ścieżce, średnia punktów, krawędź∩płaszczyzna, 3 płaszczyzny, 2 krawędzie, środek okręgu/kuli | SC | ~ | mamy „Punkt” – do sprawdzenia rodzajów |
 | L70 | Oś przez 2 płaszczyzny i przez 2 punkty | SC | ✓ | |
@@ -219,7 +219,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L86 | Symulacja fizyczna | KE, SC | ✗ | = P5 |
 | L87 | Elastyczne podzespoły, pozy złożenia | MC | ✗ | |
 | L88 | Edycja komponentu w miejscu, wyodrębnij do pliku | SC | ~ | |
-| L89 | Znajdź identyczne kopie | SC | ✗ | |
+| L89 | Znajdź identyczne kopie | SC | **✓** | zrobione 22.12 |
 | L90 | Nadpisanie masy komponentu | SC | ✗ | |
 | L91 | Zapamiętaj / przywróć położenie | SC, MC | ~ | |
 
@@ -266,9 +266,9 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 ### K. Wygląd, widok, render
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
-| L120 | Kopiuj / wklej wygląd, „pędzel” wyglądu | SC | ✗ | |
+| L120 | Kopiuj / wklej wygląd, „pędzel” wyglądu | SC | **✓** | zrobione 22.12 |
 | L121 | Okluzja otoczenia (AO) w widoku | SC | ✗ | |
-| L122 | Podziałka (scale bar) w widoku | SC | ✗ | |
+| L122 | Podziałka (scale bar) w widoku | SC | **✓** | zrobione 22.12 |
 | L123 | Kilka widoków naraz, połączone kamery | SC | ✗ | |
 | L124 | Render ze śledzeniem promieni | MC | ✗ | = P10 |
 | L125 | Monitor wydajności (czas każdej cechy) | KE | ~ | |
@@ -291,3 +291,68 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 - Pełna lista poleceń SolidCraft (`docs/features.md`, 1282 wiersze) i MitCad (`app/COMMANDS*.md`) – do przejścia
   pozycja po pozycji z naszym spisem (TESTY-NARZEDZI.md); to druga część porównania.
 - Propozycje dopisane do DO-ZROBIENIA.md, sekcja „Propozycje z porównania”.
+
+## 7. Stan na 22.12.2026 (wieczór)
+
+Z 129 pozycji listy: **14 mamy** (w tym L33, L58, L70, które okazały się już u nas), **48 częściowo** (w tym L1 – prawie całe), **67 brak**.
+Od rana zrobione: L21, L26, L35, L41, L44, L46, L47, L67, L89, L120, L122, a L1 (pliki .f3d/.f3z) prawie w całości.
+
+| Grupa | ✓ mamy | ~ częściowo | ✗ brak |
+|---|---|---|---|
+| A. Otwieranie i zapis plików | 0 | 5 | 13 |
+| B. Szkic | 4 | 12 | 5 |
+| C. Bryły | 5 | 6 | 8 |
+| D. Powierzchnie | 0 | 3 | 5 |
+| E. Geometria konstrukcyjna | 2 | 2 | 0 |
+| F. Blacha i tworzywa | 0 | 4 | 5 |
+| G. Złożenia i ruch | 1 | 3 | 8 |
+| H. Analiza | 0 | 3 | 7 |
+| I. Druk 3D i produkcja | 0 | 3 | 7 |
+| J. Elementy gotowe i generatory | 0 | 3 | 5 |
+| K. Wygląd, widok, render | 2 | 1 | 3 |
+| L. Praca, historia, ustawienia | 0 | 3 | 1 |
+| **Razem** | **14** | **48** | **67** |
+
+### Pliki .f3d / .f3z (L1) – co już wchodzi
+- Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
+- Szkice z wiązaniami i wymiarami, teksty w szkicu (naszą czcionką), parametry jako zmienne.
+- Oś czasu jako nasze kroki (gdy zbudowane bryły zgadzają się z plikiem; inaczej dokładne bryły pliku i komunikat
+  z powodem): wyciągnięcie (dwie strony, odsunięty start, zbieżność, cienkie, ściana bryły), zaokrąglenie, fazka,
+  obrót (też w obie strony), loft (linia środkowa, szyny, warunki styczności, zamknięty), przeciągnięcie, skorupa,
+  przesunięcie/obrót, podział, usuwanie, łączenie, szyki kołowe i prostokątne (dwa kierunki, symetryczne,
+  z pominiętymi), lustro (też z łączeniem), otwory, gwinty, płaszczyzny konstrukcyjne.
+- Prawdziwe pliki z sieci: 5 z 7 jednoczęściowych odtworzonych krok po kroku (bryła = plik); lampa buduje się, ale
+  inaczej niż w pliku; battery.f3d – brak punktu ściany w pliku.
+
+### Brak (✗) – według grup
+- **A. Otwieranie i zapis plików**: L2 Parasolid XT (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L6 `.3dm` z bryłami i blokami, L7 `.rvt` z kondygnacjami, L8 `.kicad_pcb` / Gerber jako płytka 3D, L9 Chmura punktów (`.ply`, `.xyz`, `.e57`): wstaw, wyrównaj, odchyłka od bryły, L10 Eksport URDF (robotyka), MJCF, SDF, L11 Eksport FBX, VRML, L12 „Wyślij do slicera”, L15 Zapis z podpisem cyfrowym / weryfikacja podpisu, L17 Strona przeglądarki do udostępnienia (podgląd modelu w linku)
+- **B. Szkic**: L25 Krzywa izoparametryczna ściany do szkicu, L27 Przekrój siatki (STL) jako krzywe szkicu, L32 Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu), L37 Szkic główny dla kilku komponentów, L39 Wiązanie wielokąta (pilnuje foremności po edycji)
+- **C. Bryły**: L40 Zaokrąglenie / fazka wierzchołka, L42 Wypełnienie przestrzeni ograniczonej ścianami (boundary fill), L45 Żebro siatkowe (web), L48 Czop i gniazdo (mortise & tenon), L49 Cięcia nacinane do gięcia sklejki (kerf), L50 Frez krawędzi (ogee, wklęsły – profil routera), L51 Gięcie bryły wzdłuż osi (flex), L52 Panelizacja (podział na płyty)
+- **D. Powierzchnie**: L59 Powierzchnia brzegowa (boundary) z 3–4 krawędzi, L61 Dopasuj powierzchnię do krawędzi (match), L62 Powierzchnia środkowa (midsurface), L63 Morfowanie / wygładzanie (fair) powierzchni, L64 Przywróć przyciętą powierzchnię (untrim)
+- **F. Blacha i tworzywa**: L71 Przetłoczenie (bead), L73 Wciskane elementy złączne (nakrętki/kołki w blachę), L74 Kołnierz po ścieżce, L75 Perforacja (otwory w siatce na blasze), L76 Rozpoznaj blachę w zwykłej bryle
+- **G. Złożenia i ruch**: L80 Grupa sztywna, L81 Przegub „jak zbudowane” (bez przesuwania części), L83 Znajdź granice przegubu (do kolizji), L84 Wykres ruchu (położenie/prędkość w czasie) i ślad punktu, L85 Zestawy kontaktów (które części mogą się stykać), L86 Symulacja fizyczna, L87 Elastyczne podzespoły, pozy złożenia, L90 Nadpisanie masy komponentu
+- **H. Analiza**: L92 Linie odbicia (mapa otoczenia), L93 Krzywe izoparametryczne na ścianach, L94 Najmniejszy promień, L95 Dostępność narzędzia (z których stron frez dojdzie), L96 Sprawdzenie symetrii, L98 Przegląd parametru (seria wariantów i porównanie), L99 Stosy otworów (otwory w osi przez kilka części)
+- **I. Druk 3D i produkcja**: L102 Kilka stołów drukarki w projekcie, L104 Wymuszenie i blokada podpór na wybranych ścianach, L107 Dostrajanie pasowań drukowanych (wzorzec do wydruku), L108 Filament: warianty na drukarkę i dyszę, L109 Toczenie na tokarce (CAM), L110 Laser na ścianach zakrzywionych (walce, stożki), L111 Plasterkowanie na warstwy do lasera (section stack)
+- **J. Elementy gotowe i generatory**: L112 Koła cykloidalne, koronowe, latarniowe, tarcze hipocykloidalne, L113 Łożyska do wydruku, L114 Wielowypusty na wałku, L115 Pojemniki i podstawy w systemie siatki 42 mm, L117 Konstrukcje drewniane (meble, szafki, ramy z bali)
+- **K. Wygląd, widok, render**: L121 Okluzja otoczenia (AO) w widoku, L123 Kilka widoków naraz, połączone kamery, L124 Render ze śledzeniem promieni
+- **L. Praca, historia, ustawienia**: L128 Zgłoś problem z aplikacji
+
+### Częściowo (~) – według grup
+- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L13 Eksport 3MF jako projekt druku (stoły, ustawienia, kolory na sloty), L14 Konwersja STL → STEP jednym poleceniem, L16 Pakiet rysunków (wszystkie arkusze naraz, PDF + DXF), L18 Odzyskiwanie po awarii z listą wersji do wyboru
+- **B. Szkic**: L19 Okrąg styczny do 2 i do 3 elementów (w szkicu 3D), L20 Linie konstrukcyjne: dwusieczna, styczna z punktu, wspólna styczna dwóch okręgów, pod kątem, równoległa/prostopadła przez punkt, L22 Szczelina łukowa przez 3 punkty, L23 Splajn: stopień 5, z węzłami, „w tolerancji” z punktów, L24 Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności, L28 Profil obrotowy (sylwetka bryły obrotowej), L29 „Luźne końce” – pokaż i zwiąż otwarte końce, L30 Okno „Sprawdź szkic”: stopnie swobody, co nie jest związane, L31 Wiązanie krzywizny (G2) między splajnami w szkicu, L34 Rzutowanie szkicu na powierzchnię zakrzywioną, L36 Bloki w szkicu (grupa krzywych wstawiana wiele razy), L38 Wydruk szablonu 1:1 ze szkicu
+- **C. Bryły**: L43 Bryła otaczająca (prostopadłościan/walec wokół części), L53 Kieszeń na wkładkę (np. magnes, nakrętka), L54 Siatka komórek (cell grid) jako cecha, L55 Wypełnij wnękę, L56 Klon bryły (powiązana kopia), L57 Wyrównaj (Align) bryłę do bryły
+- **D. Powierzchnie**: L60 Przejście powierzchni (blend) z ciągłością G1/G2, L65 Odwróć normalną powierzchni, L66 Fazka/zaokrąglenie między powierzchniami
+- **E. Geometria konstrukcyjna**: L68 Płaszczyzna przez 2 krawędzie / przez oś i punkt / przez punkt prostopadle do linii, L69 Punkty: na ścieżce, średnia punktów, krawędź∩płaszczyzna, 3 płaszczyzny, 2 krawędzie, środek okręgu/kuli
+- **F. Blacha i tworzywa**: L72 Połączenie narożników blachy (corner join / relief), L77 Tabela gięcia (eksport) i biblioteka reguł blachy, L78 Ponowne zagięcie (refold) i odgięcie części, L79 Tworzywa: „Rest” (wybranie pod drugą część), reguły ścianek
+- **G. Złożenia i ruch**: L82 Zębatka–zębnik, krzywka jako przeguby z przełożeniem, L88 Edycja komponentu w miejscu, wyodrębnij do pliku, L91 Zapamiętaj / przywróć położenie
+- **H. Analiza**: L97 Analiza ciągłości krawędzi (G0/G1/G2 kolorami), L100 Sprawdź geometrię (błędy B-rep), L101 Okno porównania z drugim plikiem
+- **I. Druk 3D i produkcja**: L103 Malowanie ścian na kolory filamentów / regiony druku, L105 Ściana na stół (wybór ściany leżącej na stole), L106 Analiza druku (nawisy, cienkie ścianki razem)
+- **J. Elementy gotowe i generatory**: L116 Siłowniki pneumatyczne, profile aluminiowe, elementy z katalogów, L118 Ramy: zaślepka, blacha montażowa, cięcie rury pod rurę z szablonem DXF, L119 Paczki części do instalacji / biblioteka społeczności
+- **K. Wygląd, widok, render**: L125 Monitor wydajności (czas każdej cechy)
+- **L. Praca, historia, ustawienia**: L126 Foldery na osi czasu, zależności cechy, L127 Profile ustawień (zapisz/wczytaj zestaw), L129 Kursy w aplikacji (kilka minut każdy)
+
+### Propozycja na następne kroki
+1. Średnie, bardzo przydatne: L40/P8 zaokrąglenie wierzchołka, L102/P5 kilka stołów druku, L115 pojemniki w siatce
+   42 mm, L113 łożyska do druku, L114 wielowypusty, L112 koła cykloidalne itd., L104 blokada podpór, L94 najmniejszy
+   promień, L92 linie odbicia, L96 sprawdzenie symetrii, L27 przekrój siatki jako szkic.
+2. Duże: L2–L4 (Parasolid XT i pliki, które go zawierają), P7 symulacja, P12 render, P10, P13, P14.
