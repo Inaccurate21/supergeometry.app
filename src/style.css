@@ -10857,6 +10857,36 @@ body:has(.bim-sheet) .ctx-menu {
   gap: 8px;
   text-align: center;
 }
+/* Settings › Print › Computer in this network (ui/receiverWindow.ts). */
+.receiver-state,
+.receiver-files {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.receiver-files[hidden] {
+  display: none;
+}
+.receiver-download {
+  text-decoration: none;
+}
+.receiver-ok {
+  color: var(--ok, #4caf50);
+  font-weight: 600;
+}
+.receiver-steps {
+  text-align: left;
+  margin: 4px 0;
+  padding-left: 22px;
+}
+.receiver-others summary {
+  cursor: pointer;
+}
+.receiver-others a {
+  margin: 4px;
+  text-decoration: none;
+}
 .qr-code {
   background: #fff;
   padding: 8px;

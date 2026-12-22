@@ -137,6 +137,7 @@ import { Offline } from "./ui/offline";
 import { Install, isInstalled, isIOS, notice } from "./ui/install";
 import { onShortPage } from "./ui/steady";
 import { exportThreeMF, zip } from "./io/threemf";
+import { savedReceiver, sendToComputer } from "./io/lanSend";
 import { lastSlicer, sendFile, shareBridge } from "./io/slicer";
 import { glb } from "./io/formats";
 import { sketchToDXF } from "./io/dxf";
@@ -642,7 +643,9 @@ export class App implements AppContext {
     };
     {
       const last = lastSlicer();
-      file("Send to slicer", last ? `Straight to ${last.label} (${settings.value.slicerFormat.toUpperCase()})` : `A ${settings.value.slicerFormat.toUpperCase()} file for the slicer, sent to the app you pick`, () => void this.sendToSlicer());
+      const pc = settings.value.slicerComputer ? savedReceiver() : null;
+      if (pc) file("Send to slicer", `To the slicer on ${pc.name}, in this network (${settings.value.slicerFormat.toUpperCase()})`, () => void this.sendToSlicer());
+      else file("Send to slicer", last ? `Straight to ${last.label} (${settings.value.slicerFormat.toUpperCase()})` : `A ${settings.value.slicerFormat.toUpperCase()} file for the slicer, sent to the app you pick`, () => void this.sendToSlicer());
     }
     file("3MF", "For 3D printing (keeps sizes and colours)", () => void this.export3mf());
     file("STL", "For 3D printing (every slicer opens it)", () => void this.export("stl"));
@@ -4565,8 +4568,24 @@ export class App implements AppContext {
     if (how === "download") return download(blob, name);
     if (how === "slicer") {
       const ext = name.split(".").pop()!.toLowerCase() === "3mf" ? "3mf" : "step";
+      // Paired with a computer in this network: there, opened in its slicer; not reached: as below, and said why.
+      let missed = "";
+      if (settings.value.slicerComputer && savedReceiver()) {
+        try {
+          const sent = await sendToComputer(blob, name);
+          this.ui.toast(tr(sent.opened ? "Opened in the slicer on {0}: {1}" : "Saved on {0}: {1}").replace("{0}", sent.computer).replace("{1}", sent.saved));
+          return;
+        } catch (err) {
+          missed = (err as Error).message;
+        }
+      }
       const sent = await sendFile(blob, name, ext, { ask: settings.value.slicerAsk, download });
       const last = lastSlicer();
+      if (missed) {
+        if (sent === "download") this.ui.toast(tr("{0} - downloaded {1} instead").replace("{0}", tr(missed)).replace("{1}", name), "error");
+        else if (sent !== "cancelled") this.ui.toast(tr("{0} - sent to an app here instead").replace("{0}", tr(missed)), "error");
+        return;
+      }
       if (sent === "app") this.ui.toast(last ? `Sent to the slicer app ${last.label}: ${name}` : `Sent to the slicer: ${name}`);
       else if (sent === "download") this.ui.toast(`Downloaded ${name} - open it in your slicer (a browser can't start the slicer itself)`);
       return;

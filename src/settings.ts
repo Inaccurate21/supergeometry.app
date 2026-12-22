@@ -53,6 +53,8 @@ export interface Settings {
   slicerFormat: "step" | "3mf";
   /** Send to slicer (Android app): ask which app every time, not straight to the one chosen last. */
   slicerAsk: boolean;
+  /** Send to slicer goes to the computer paired in this network (io/lanSend.ts), when one is. */
+  slicerComputer: boolean;
   autoSizesSketch: boolean;
   /** Only the bodies picked (none picked: all). */
   autoSizesPicked: boolean;
@@ -468,6 +470,7 @@ const DEFAULTS: Settings = {
   autoSizesModel: false,
   slicerFormat: "step",
   slicerAsk: false,
+  slicerComputer: true,
   autoSizesSketch: false,
   autoSizesPicked: false,
   autoSizesRound: true,

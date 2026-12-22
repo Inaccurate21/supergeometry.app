@@ -6,6 +6,8 @@
 // app open them.)
 
 import { lastSlicer, shareBridge } from "../io/slicer";
+import { savedReceiver } from "../io/lanSend";
+import { showReceiver } from "./receiverWindow";
 import { customCount, showKeys } from "./keysWindow";
 import { appKey } from "./keymap";
 import { projectFileName } from "../doc/exportName";
@@ -169,6 +171,18 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
           row.append(b);
           host.append(row);
         }
+      }
+      {
+        // The slicer on a laptop in this Wi-Fi: the receiver there, this device paired with it (ui/receiverWindow.ts).
+        const r = savedReceiver();
+        const row = el("div", "pop-row");
+        row.append(el("span", "", r ? `Computer in this network: ${r.name}` : "Computer in this network: none paired"));
+        const b = el("button", "text-btn", r ? "Change…" : "Set up…");
+        b.id = "receiver-setup";
+        b.addEventListener("click", () => (ui.closePopover(), showReceiver(ui)));
+        row.append(b);
+        host.append(row);
+        if (r) host.append(toggleRow("Send to slicer: to that computer (opens in its slicer)", s.slicerComputer, (v) => settings.set("slicerComputer", v)));
       }
       host.append(el("div", "pop-note", "STEP is the exact model (round faces stay round - the slicer makes them as fine as it prints); 3MF is a print file with each body's colour and filament slot, and the supports marked. In the Android app the file goes to the slicer app you pick (remembered for next time); in a browser it is shared, or downloaded to open in the slicer."));
       // Not locked, the size follows the zoom while this is open: the row, the box and the note say the squares'

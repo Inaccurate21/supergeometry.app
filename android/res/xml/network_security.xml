@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http only for the receiver on a computer in the home network (Send to slicer › computer); the
+     app's code checks the address is a home-network one before it connects (MainActivity.lanRequest). The
+     page itself stays https. -->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

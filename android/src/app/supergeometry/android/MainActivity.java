@@ -50,6 +50,11 @@ import com.samsung.android.sdk.penremote.SpenUnitManager;
 import org.json.JSONObject;
 
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.URL;
 
 /**
  * superGeometry.app in a window of its own. The page is the site's (so it
@@ -569,8 +574,97 @@ public class MainActivity extends Activity {
         return last == null ? "file" : last.substring(last.lastIndexOf('/') + 1);
     }
 
+    void answerLan(String id, String json) {
+        final String js = "window.__sgLan && window.__sgLan(" + JSONObject.quote(id) + "," + JSONObject.quote(json) + ")";
+        web.post(() -> web.evaluateJavascript(js, null));
+    }
+
     /** What the page can ask of the app (window.SGAndroid). */
     class Bridge {
+        /**
+         * A request to the receiver on a computer in this network (Send to slicer › computer): GET, or POST with
+         * `base64` as the body. Answers later, on window.__sgLan(id, json): {status, body} or {status: 0, error}.
+         * (The page can't: it is https, the receiver plain http in the home network.)
+         */
+        @JavascriptInterface
+        public void lanRequest(final String id, final String url, final String base64, final int timeoutMs) {
+            new Thread(() -> {
+                JSONObject res = new JSONObject();
+                HttpURLConnection c = null;
+                try {
+                    URL u = new URL(url);
+                    String host = u.getHost();
+                    InetAddress a = InetAddress.getByName(host);
+                    // (Only the home network: never a host on the internet.)
+                    if (!"http".equals(u.getProtocol()) || !(a.isSiteLocalAddress() || a.isLoopbackAddress() || a.isLinkLocalAddress())) throw new SecurityException("not a home network address: " + host);
+                    c = (HttpURLConnection) u.openConnection();
+                    c.setConnectTimeout(timeoutMs);
+                    c.setReadTimeout(Math.max(timeoutMs, 60000));
+                    if (base64 != null && !base64.isEmpty()) {
+                        byte[] body = Base64.decode(base64, Base64.DEFAULT);
+                        c.setRequestMethod("POST");
+                        c.setDoOutput(true);
+                        c.setRequestProperty("Content-Type", "application/octet-stream");
+                        c.setFixedLengthStreamingMode(body.length);
+                        try (OutputStream o = c.getOutputStream()) {
+                            o.write(body);
+                        }
+                    }
+                    int code = c.getResponseCode();
+                    InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                    if (in != null) {
+                        byte[] b = new byte[8192];
+                        int n;
+                        while ((n = in.read(b)) > 0 && buf.size() < 1 << 20) buf.write(b, 0, n);
+                        in.close();
+                    }
+                    res.put("status", code);
+                    res.put("body", buf.toString("UTF-8"));
+                } catch (Exception e) {
+                    try {
+                        res.put("status", 0);
+                        res.put("error", e.toString());
+                    } catch (Exception ignored) {
+                    }
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+                answerLan(id, res.toString());
+            }).start();
+        }
+
+        /** Finds the paired computer when its address changed: a broadcast "SGR?id" in this network, its answer's address. */
+        @JavascriptInterface
+        public void lanFind(final String id, final String receiver, final int port, final int timeoutMs) {
+            new Thread(() -> {
+                JSONObject res = new JSONObject();
+                try (DatagramSocket sock = new DatagramSocket()) {
+                    sock.setBroadcast(true);
+                    sock.setSoTimeout(timeoutMs);
+                    byte[] ask = ("SGR?" + receiver).getBytes("UTF-8");
+                    sock.send(new DatagramPacket(ask, ask.length, InetAddress.getByName("255.255.255.255"), port));
+                    byte[] buf = new byte[256];
+                    DatagramPacket got = new DatagramPacket(buf, buf.length);
+                    while (true) {
+                        sock.receive(got);
+                        String text = new String(got.getData(), 0, got.getLength(), "UTF-8");
+                        if (text.startsWith("SGR!" + receiver + "|")) {
+                            res.put("address", got.getAddress().getHostAddress());
+                            res.put("port", Integer.parseInt(text.substring(text.indexOf('|') + 1)));
+                            break;
+                        }
+                    }
+                } catch (Exception e) {
+                    try {
+                        res.put("error", e.toString());
+                    } catch (Exception ignored) {
+                    }
+                }
+                answerLan(id, res.toString());
+            }).start();
+        }
+
         /** The next file opened with the app ({name, data}), or "" when none waits. */
         @JavascriptInterface
         public String takeFile() {
