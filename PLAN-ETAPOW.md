@@ -13,12 +13,12 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
 - P5 / L102 / L13: kilka stołów drukarki zapisanych w projekcie, pakowanie 0/45/90°, kolory → sloty filamentu w 3MF.
 - L105 ściana na stół, L104 wymuszenie/blokada podpór na ścianach (zapis w 3MF jako modyfikatory).
 
-## Etap 2 – bryły, część 1 – ZROBIONY 22.12 (czeka na zatwierdzenie)
+## Etap 2 – bryły, część 1 – ZROBIONY i ZATWIERDZONY 22.12
 - L40 / P8 zaokrąglenie i fazka wierzchołka z uchwytami.
 - L42 wypełnienie przestrzeni między ścianami, L43 bryła otaczająca (prostopadłościan/walec).
 - L45 żebro siatkowe, L53 kieszeń na wkładkę (magnes, nakrętka), L55 wypełnij wnękę.
 
-## Etap 3 – generatory do druku
+## Etap 3 – generatory do druku – W TOKU (zatwierdzony 22.12)
 - L115 pojemniki i podstawy w siatce 42 mm, L113 łożyska do druku, L114 wielowypusty,
   L112 koła cykloidalne, koronowe, latarniowe, tarcze hipocykloidalne, L107 wzorzec pasowań do wydruku.
 
