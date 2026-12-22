@@ -1,0 +1,27 @@
+// Spline editing (select a spline › Add point / Remove point / Reverse): src/sketch/sketchExtras.ts.
+import type { SketchConstraint, SketchEntity } from "../src/doc/types";
+import { splineAddPoint, splineRemovePoint, splineReverse } from "../src/sketch/sketchExtras";
+import { check, done } from "./kit";
+
+type Sp = Extract<SketchEntity, { kind: "spline" }>;
+const s: Sp = { id: "s", kind: "spline", mode: "fit", closed: false, points: [[0, 0], [10, 5], [20, 0], [30, 5]], ends: [null, [35, 10]] };
+const cs: SketchConstraint[] = [
+  { id: "f0", type: "fix", pts: [{ e: "s", p: "k0" }], at: [0, 0] },
+  { id: "f2", type: "fix", pts: [{ e: "s", p: "k2" }], at: [20, 0] },
+  { id: "c3", type: "coincident", pts: [{ e: "s", p: "k3" }, { e: "l", p: "a" }] },
+];
+const a = splineAddPoint(s, [15, 2.6], cs);
+check("add between points 1 and 2: 5 points, the new one third", a.spline.points.length === 5 && a.spline.points[2][0] === 15, a.spline.points);
+check("…points after it renumbered in constraints (k2→k3, k3→k4), k0 kept", a.constraints[0].pts![0].p === "k0" && a.constraints[1].pts![0].p === "k3" && a.constraints[2].pts![0].p === "k4");
+check("…the original untouched", s.points.length === 4 && cs[1].pts![0].p === "k2");
+const r = splineRemovePoint(s, [19, 1], cs)!;
+check("remove the point nearest (19, 1): point 2 gone", !!r && r.removed === 2 && r.spline.points.length === 3 && r.spline.points[2][0] === 30, r?.spline.points);
+check("…its Fix gone, k3 → k2, k0 kept", r.constraints.length === 2 && r.constraints[0].pts![0].p === "k0" && r.constraints[1].pts![0].p === "k2");
+const r2 = splineRemovePoint(s, [31, 5], cs)!;
+check("the last point removed: its lead past the end goes too", r2.spline.ends![1] === null && r2.spline.points.length === 3);
+check("two points left: nothing to remove", splineRemovePoint({ ...s, points: [[0, 0], [1, 1]] }, [0, 0], []) === null);
+check("closed with three: nothing to remove", splineRemovePoint({ ...s, closed: true, points: [[0, 0], [1, 1], [2, 0]] }, [0, 0], []) === null);
+const v = splineReverse(s, cs);
+check("reverse: points the other way, leads swapped", v.spline.points[0][0] === 30 && v.spline.points[3][0] === 0 && v.spline.ends![0]![0] === 35 && v.spline.ends![1] === null, v.spline);
+check("…references follow (k0→k3, k2→k1, k3→k0)", v.constraints[0].pts![0].p === "k3" && v.constraints[1].pts![0].p === "k1" && v.constraints[2].pts![0].p === "k0");
+done();

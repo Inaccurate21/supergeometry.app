@@ -181,6 +181,14 @@ async function wordOf(re) {
   await sleep(400);
 }
 
+/** A visible button (card word, panel button) whose text starts with `text`, clicked. */
+async function clickText(text) {
+  const w = P().locator("button:visible", { hasText: new RegExp("^\\s*" + text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).first();
+  check(await w.count(), `no "${text}" button (${await cardText()})`);
+  await click(P(), w);
+  await sleep(400);
+}
+
 // ------------------------------------------------------------------------------------------------ geometry
 const sub = (p, q) => [p[0] - q[0], p[1] - q[1]];
 const len = (p) => Math.hypot(p[0], p[1]);
@@ -499,6 +507,41 @@ await item(7, "Szkic › Linia › Dwusieczna, Prostopadła przez punkt, Styczna
   const cs = await P().evaluate(() => (window.sg.app.tool?.constraints ?? []).map((c) => c.type));
   check(cs.filter((t) => t === "tangent").length >= 2 && cs.includes("perpendicular"), `constraints ${cs.join(",")}`);
   return `bisector at ${r2(got)}° from the corner; perpendicular through (10, 10), 40 long; tangent to two circles along y = -25 (Tangent ×2, Perpendicular kept)`;
+});
+
+// Spline: add / remove a point, reverse -----------------------------------------------------------
+await item(8, "Szkic › splajn › Dodaj punkt, Usuń punkt, Odwróć kierunek", async () => {
+  await draw(["Rysuj", "Splajn"], [[0, 0], [10, 8], [20, 0], [30, 8]], { enter: true });
+  await noTool();
+  let sp = (await ents()).find((e) => e.kind === "spline");
+  const n0 = sp?.points.length;
+  // Select it: a tap on it between its 2nd and 3rd point.
+  await at(sp.points[1][0] + 0.2, sp.points[1][1] - 0.15, 600);
+  await clickText("Dodaj punkt");
+  await sleep(300);
+  // Tap on the curve between points 2 and 3 (its middle there is on it: sample the curve).
+  const onCurve = await P().evaluate(() => {
+    const t = window.sg.app.tool;
+    const e = t.entities.find((x) => x.kind === "spline");
+    return [(e.points[1][0] + e.points[2][0]) / 2, (e.points[1][1] + e.points[2][1]) / 2];
+  });
+  await at(onCurve[0], onCurve[1], 700);
+  sp = (await ents()).find((e) => e.kind === "spline");
+  const en1 = await english();
+  check(sp.points.length === n0 + 1, `points ${n0} -> ${sp.points.length}; tapped ${JSON.stringify(onCurve)}; toast "${await toastText()}"; kind ${await P().evaluate(() => window.sg.app.tool?.kind)}; edit ${await P().evaluate(() => JSON.stringify(window.sg.app.tool?.splineEdit))}`);
+  check(!en1, `English: ${en1}`);
+  // Remove the point just added.
+  await clickText("Usuń punkt");
+  await sleep(300);
+  await at(sp.points[2][0], sp.points[2][1], 700);
+  const sp2 = (await ents()).find((e) => e.kind === "spline");
+  check(sp2.points.length === n0, `after remove ${sp2.points.length}`);
+  // Reverse.
+  await clickText("Odwróć kierunek");
+  await sleep(500);
+  const sp3 = (await ents()).find((e) => e.kind === "spline");
+  check(near(sp3.points[0][0], sp2.points[sp2.points.length - 1][0], 1e-6) && near(sp3.points[sp3.points.length - 1][0], sp2.points[0][0], 1e-6), `reversed ${JSON.stringify(sp3.points)}`);
+  return `${n0} → ${n0 + 1} → ${n0} points; reversed: starts at (${r2(sp3.points[0][0])}, ${r2(sp3.points[0][1])})`;
 });
 
 // ------------------------------------------------------------------------------------------------ the end

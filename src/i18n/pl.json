@@ -9186,5 +9186,18 @@
  "Those lines run side by side: no angle to halve": "Te linie są równoległe: nie ma kąta do podzielenia",
  "That point is inside the circle: no line from it touches it": "Ten punkt leży wewnątrz okręgu: żadna linia z niego go nie dotyka",
  "No line touches both there": "Żadna linia nie dotyka tam obu",
- "No line could be made there": "Nie da się tu zrobić linii"
+ "No line could be made there": "Nie da się tu zrobić linii",
+ "Add point: tap the spline": "Dodaj punkt: kliknij splajn",
+ "Remove point: tap the point": "Usuń punkt: kliknij punkt",
+ "Remove point": "Usuń punkt",
+ "Reverse direction": "Odwróć kierunek",
+ "Tap the spline where the new point goes": "Kliknij splajn tam, gdzie ma być nowy punkt",
+ "Tap the point to take away": "Kliknij punkt do usunięcia",
+ "Tap on the spline itself": "Kliknij na samym splajnie",
+ "Point added: {0} points": "Dodano punkt: {0} punktów",
+ "Point taken away: {0} points": "Usunięto punkt: {0} punktów",
+ "A closed spline keeps at least 3 points": "Zamknięty splajn musi mieć co najmniej 3 punkty",
+ "A spline keeps at least 2 points": "Splajn musi mieć co najmniej 2 punkty",
+ "Direction reversed: it now starts at the other end": "Kierunek odwrócony: zaczyna się teraz od drugiego końca",
+ "Add point": "Dodaj punkt"
 }

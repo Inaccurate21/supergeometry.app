@@ -93,7 +93,7 @@ import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withou
 import { applyRepeats, REPEAT_MOST } from "../sketch/repeat";
 import { gridOutlines, qrModules, type QrLevel } from "../sketch/qrOutline";
 import { nacaPoints } from "../sketch/airfoil";
-import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, arcSlotCurves, bisectorLine, lineThrough, sketchReport, smallGaps, spiralPoints, tangentCircle, tangentLine } from "../sketch/sketchExtras";
+import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, arcSlotCurves, bisectorLine, lineThrough, sketchReport, smallGaps, spiralPoints, splineAddPoint, splineRemovePoint, splineReverse, tangentCircle, tangentLine } from "../sketch/sketchExtras";
 import { pickFile } from "../io/insert";
 import { sketchApart, type Clip, type ClipSketch } from "../doc/clip";
 import { edgeRefOf, edgesOfFace, hitToSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tool";
@@ -1117,6 +1117,55 @@ export class SketchTool implements Tool {
    * two sides' lengths) - the same lines a corner drag makes. The lines are
    * selected, so their card (and Constraints, to free them) is right there.
    */
+  /** A spline being edited: the next tap on it adds a point there, or takes away the point nearest. */
+  private splineEdit: { id: string; how: "add" | "remove" } | null = null;
+
+  private startSplineEdit(id: string, how: "add" | "remove"): void {
+    this.splineEdit = this.splineEdit?.id === id && this.splineEdit.how === how ? null : { id, how };
+    if (this.splineEdit) this.app.ui.toast(how === "add" ? "Tap the spline where the new point goes" : "Tap the point to take away");
+    this.selectionChanged();
+  }
+
+  /** Select › a spline › Add point / Remove point, then a tap: done here (true), or not for it (false). */
+  private tapSplineEdit(p: ToolPointer): boolean {
+    const ed = this.splineEdit;
+    if (!ed) return false;
+    const e = this.entities.find((x) => x.id === ed.id);
+    if (!e || e.kind !== "spline") return void (this.splineEdit = null), false;
+    const c = this.curveAt(p);
+    const at = c?.id === ed.id ? c.uv : this.uvAt(p);
+    if (!at || (c?.id !== ed.id && ed.how === "add")) {
+      this.app.ui.toast(ed.how === "add" ? "Tap on the spline itself" : "Tap the point to take away");
+      return true;
+    }
+    if (ed.how === "add") {
+      const out = splineAddPoint(e, at, this.constraints);
+      this.commit(this.entities.map((x) => (x.id === e.id ? out.spline : x)), out.constraints);
+      this.app.ui.toast(`Point added: ${out.spline.points.length} points`);
+    } else {
+      const out = splineRemovePoint(e, at, this.constraints);
+      if (!out) {
+        this.app.ui.toast(e.closed ? "A closed spline keeps at least 3 points" : "A spline keeps at least 2 points");
+        return true;
+      }
+      this.commit(this.entities.map((x) => (x.id === e.id ? out.spline : x)), out.constraints);
+      this.app.ui.toast(`Point taken away: ${out.spline.points.length} points`);
+    }
+    this.splineEdit = null;
+    this.selected = new Set([e.id]);
+    this.selectionChanged();
+    return true;
+  }
+
+  private reverseSpline(id: string): void {
+    const e = this.entities.find((x) => x.id === id);
+    if (!e || e.kind !== "spline") return;
+    const out = splineReverse(e, this.constraints);
+    this.commit(this.entities.map((x) => (x.id === id ? out.spline : x)), out.constraints);
+    this.selectionChanged();
+    this.app.ui.toast("Direction reversed: it now starts at the other end");
+  }
+
   private explodeShape(id: string, regular = false): void {
     const e = this.entities.find((x) => x.id === id);
     const out = e && explodeJoined(e, this.constraints, uid, regular);
@@ -4916,6 +4965,8 @@ export class SketchTool implements Tool {
     }
     // A tap on the gimbal (an arrow, the ring, its dot) of the curves picked: Move with its window, as Fusion's - not
     // a tap through it on the drawing (it picked the shape under it, its outline lit blue).
+    // (A spline's Add point / Remove point waiting for its tap: that tap, not the gimbal over the spline.)
+    if (this.kind === "select" && this.splineEdit && this.tapSplineEdit(p)) return;
     if (this.phase === "draw" && this.gimbal?.hit(p) && (this.selected.size || this.selPts.length)) {
       if (this.kind === "select") this.setKind("move");
       return;
@@ -8359,6 +8410,7 @@ export class SketchTool implements Tool {
 
   private tapSelect(p: ToolPointer, count = 1): void {
     if (this.selConstraint) this.deselectConstraint();
+    if (this.kind === "select" && this.tapSplineEdit(p)) return;
     // The selection filter holds in a sketch too (Select): its curves, its points (centres), its shapes.
     const flt = this.kind === "select" ? settings.value.selFilter : null;
     // Points can be picked in the Select tool (for constraints and dragging) - but a
@@ -8696,6 +8748,7 @@ export class SketchTool implements Tool {
   }
 
   private clearSelection(): void {
+    this.splineEdit = null;
     this.selected.clear();
     this.selPts = [];
     this.selectionChanged();
@@ -10319,6 +10372,14 @@ export class SketchTool implements Tool {
       ...(e.kind === "rect" || e.kind === "polygon" ? [{ type: "button", label: "Explode", icon: "line", onClick: () => this.explodeShape(id) } as PanelItem] : []),
       // (Its sides as lines that stay a regular polygon: corners on a construction circle, sides equal.)
       ...(e.kind === "polygon" ? [{ type: "button", label: "Explode, keep regular", icon: "polygon", onClick: () => this.explodeShape(id, true) } as PanelItem] : []),
+      // A spline's points: one more where tapped, one fewer, or the whole run the other way.
+      ...(e.kind === "spline" && !e.id.startsWith(LINKED)
+        ? [
+            { type: "button", label: this.splineEdit?.id === id && this.splineEdit.how === "add" ? "Add point: tap the spline" : "Add point", icon: "point", onClick: () => this.startSplineEdit(id, "add") } as PanelItem,
+            { type: "button", label: this.splineEdit?.id === id && this.splineEdit.how === "remove" ? "Remove point: tap the point" : "Remove point", icon: "trash", onClick: () => this.startSplineEdit(id, "remove") } as PanelItem,
+            { type: "button", label: "Reverse direction", icon: "mirror", onClick: () => this.reverseSpline(id) } as PanelItem,
+          ]
+        : []),
       { type: "button", label: "Delete", icon: "trash", onClick: () => this.deleteSelected() },
     );
     this.app.ui.showPanel({ title: titleOf(e.kind as Kind), items, onDone: () => this.clearSelection() });

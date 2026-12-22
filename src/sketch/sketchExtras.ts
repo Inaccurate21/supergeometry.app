@@ -537,3 +537,67 @@ export function tangentLine(entities: SketchEntity[], from: Vec2 | null, rounds:
     : [onEnd("a", rounds[0]), onEnd("b", rounds[1]), { id: newId(), type: "tangent", curves: [line.id, rounds[0]] }, { id: newId(), type: "tangent", curves: [line.id, rounds[1]] }];
   return { line, constraints };
 }
+
+// ------------------------------------------------------------ spline editing
+
+type Spline = Extract<SketchEntity, { kind: "spline" }>;
+
+/** The span of a spline's points (between point i and i+1) nearest `at`, and where along it (0..1). */
+function nearestSpan(s: Spline, at: Vec2): { i: number; t: number } {
+  const n = s.points.length;
+  const spans = s.closed ? n : n - 1;
+  let best = { i: 0, t: 0.5, d: Infinity };
+  for (let i = 0; i < spans; i++) {
+    const p = s.points[i];
+    const q = s.points[(i + 1) % n];
+    const v: Vec2 = [q[0] - p[0], q[1] - p[1]];
+    const L2 = v[0] * v[0] + v[1] * v[1];
+    const t = L2 > 0 ? Math.max(0, Math.min(1, ((at[0] - p[0]) * v[0] + (at[1] - p[1]) * v[1]) / L2)) : 0;
+    const d = Math.hypot(p[0] + v[0] * t - at[0], p[1] + v[1] * t - at[1]);
+    if (d < best.d) best = { i, t, d };
+  }
+  return best;
+}
+
+/**
+ * A point added to a spline where `at` is (between the two points it falls between): the curve keeps its course
+ * as near as it can, now with one more point to pull. Points held by constraints after it are renumbered in `cs`.
+ */
+export function splineAddPoint(s: Spline, at: Vec2, cs: SketchConstraint[]): { spline: Spline; constraints: SketchConstraint[] } {
+  const { i } = nearestSpan(s, at);
+  const points = [...s.points.slice(0, i + 1), [...at] as Vec2, ...s.points.slice(i + 1)];
+  const renum = (r: PointRef): PointRef => {
+    if (r.e !== s.id || !/^k\d+$/.test(r.p)) return r;
+    const k = Number(r.p.slice(1));
+    return k > i ? { e: r.e, p: `k${k + 1}` } : r;
+  };
+  return { spline: { ...s, points }, constraints: cs.map((c) => (c.pts ? { ...c, pts: c.pts.map(renum) } : c)) };
+}
+
+/**
+ * The spline point nearest `at` taken away (a spline keeps 2 points, a closed one 3). Constraints on that point go;
+ * the points after it are renumbered. Null when it has no point to spare.
+ */
+export function splineRemovePoint(s: Spline, at: Vec2, cs: SketchConstraint[]): { spline: Spline; constraints: SketchConstraint[]; removed: number } | null {
+  if (s.points.length <= (s.closed ? 3 : 2)) return null;
+  let k = 0;
+  s.points.forEach((p, j) => {
+    if (dist(p, at) < dist(s.points[k], at)) k = j;
+  });
+  const points = s.points.filter((_, j) => j !== k);
+  const on = (r: PointRef) => r.e === s.id && r.p === `k${k}`;
+  const renum = (r: PointRef): PointRef => (r.e === s.id && /^k\d+$/.test(r.p) && Number(r.p.slice(1)) > k ? { e: r.e, p: `k${Number(r.p.slice(1)) - 1}` } : r);
+  const constraints = cs.filter((c) => !c.pts?.some(on)).map((c) => (c.pts ? { ...c, pts: c.pts.map(renum) } : c));
+  // (Its lead points past the ends stay with the ends: the first or last point gone, the lead goes too.)
+  const ends = s.ends ? ([k === 0 ? null : s.ends[0], k === s.points.length - 1 ? null : s.ends[1]] as [Vec2 | null, Vec2 | null]) : undefined;
+  return { spline: { ...s, points, ...(ends ? { ends } : {}) }, constraints, removed: k };
+}
+
+/** A spline run the other way: its points in reverse (and its end leads swapped); references to its points follow. */
+export function splineReverse(s: Spline, cs: SketchConstraint[]): { spline: Spline; constraints: SketchConstraint[] } {
+  const n = s.points.length;
+  const points = [...s.points].reverse();
+  const renum = (r: PointRef): PointRef => (r.e === s.id && /^k\d+$/.test(r.p) ? { e: r.e, p: `k${n - 1 - Number(r.p.slice(1))}` } : r);
+  const ends = s.ends ? ([s.ends[1], s.ends[0]] as [Vec2 | null, Vec2 | null]) : undefined;
+  return { spline: { ...s, points, ...(ends ? { ends } : {}), ...(s.z ? { z: [...s.z].reverse() } : {}) }, constraints: cs.map((c) => (c.pts ? { ...c, pts: c.pts.map(renum) } : c)) };
+}
