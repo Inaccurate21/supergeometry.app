@@ -1392,4 +1392,72 @@ for (const id of ["rect-diagonal", "rect-3pt"]) {
   check("a line on a rectangle's corner, 30 degrees typed: still on it", Math.abs(sketchOf(R.A).entities[0].rotation - Math.PI / 6) < 1e-9 && Math.hypot(cr[0] - er[0], cr[1] - er[1]) < 1e-6, { cr, er });
 }
 
+// A pattern's count typed as a variable in the card, then as a plain number in the box by the pattern: that number, and
+// no variable followed. (It said it followed the variable, and made as many as that.)
+{
+  const fake = () => {
+    const ls: Record<string, () => void> = {};
+    return new Proxy({ value: "", style: {}, ls, classList: { add() {}, remove() {}, toggle() {} }, append() {}, addEventListener: (t: string, f: () => void) => (ls[t] = f) } as any, { get: (t, k) => (k in t ? t[k] : any), set: (t, k, v) => ((t[k] = v), true) });
+  };
+  const doc = g.document;
+  g.document = new Proxy(doc, { get: (t, k) => (k === "createElement" ? fake : (t as any)[k]) });
+  const A = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "h", kind: "circle", center: [0, 0], radius: 2 }] }]);
+  A.store.commit((d: any) => (d.variables = [{ name: "n", expr: "3" }]));
+  A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+  await A.settle();
+  A.toolItem("patternLinear").run();
+  A.click(2, 0);
+  A.type("Count", 3, "n");
+  A.type("Spacing", 10);
+  A.type("Direction", 0);
+  (A.tool as any).showPatternBox();
+  const box = (A.tool as any).patBox;
+  box.count.value = "5";
+  box.dist.value = "10";
+  box.count.ls.input();
+  A.item("Apply").onClick();
+  await A.settle();
+  g.document = doc;
+  const s = sketchOf(A);
+  check("a count from a variable, then 5 typed in the box by the pattern: five, following nothing", s.entities.length === 5 && !s.repeats?.length, { n: s.entities.length, repeats: s.repeats });
+}
+
+// A curve drawn from one line's end to another's: held at both. (Its last point was not.)
+{
+  const A = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "a", kind: "line", a: [-20, 0], b: [0, 0] }, { id: "b", kind: "line", a: [30, 10], b: [30, 40] }] }]);
+  A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+  await A.settle();
+  A.toolItem("spline").run();
+  A.click(0, 0);
+  A.click(15, 12);
+  A.click(30, 10);
+  A.key("Enter");
+  await A.settle();
+  const s = sketchOf(A);
+  const curve = s.entities.find((e: any) => e.kind === "spline");
+  const held = (p: string, e: string) => (s.constraints ?? []).some((c: any) => c.type === "coincident" && c.pts?.some((q: any) => q.e === curve?.id && q.p === p) && c.pts.some((q: any) => q.e === e));
+  check("a curve from one line's end to another's: held at both ends", curve?.points.length === 3 && held("k0", "a") && held("k2", "b"), s.constraints);
+}
+
+// An arc's start angle typed as its radius is dragged, in inches: degrees. (45 was taken as 45 inches: 1143 degrees.)
+{
+  const { setUnits } = await import("../src/units");
+  const A = makeApp();
+  A.store.commit((d: any) => (d.units = "in"));
+  setUnits("in");
+  A.open(new SketchTool(A.app, { plane: XY } as any));
+  A.toolItem("arc-center").run();
+  A.press(0, 0);
+  A.move(5, 0);
+  A.move(10, 0);
+  const drag = (k: string) => (A.tool as any).dragKey({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {}, stopPropagation() {} });
+  drag("1");
+  drag("Tab");
+  drag("4");
+  drag("5");
+  const locks = { ...(A.tool as any).locks };
+  setUnits("mm");
+  check("an arc's start angle typed while dragging, in inches: 45 is 45 degrees", locks.a0 === 45 && Math.abs(locks.r - 25.4) < 1e-9, locks);
+}
+
 done();

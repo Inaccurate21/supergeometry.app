@@ -459,6 +459,8 @@ export class SketchTool implements Tool {
   private startRef: PointRef | null = null;
   /** Where the shape's first point snapped (kept on that curve / middle). */
   private startSnap: Snap | null = null;
+  /** The point of a curve put down last: how many there were with it, and what it was put on. */
+  private lastTap: { n: number; ref?: PointRef; snap: Snap | null } | null = null;
   /** How the first point of what's being drawn snapped (tap or press). */
   private firstSnap: Snap | null = null;
 
@@ -2832,7 +2834,7 @@ export class SketchTool implements Tool {
     if (!this.dragging || !this.pts.length || !keys.length) return false;
     const key = keys[this.lockIndex];
     return this.typing.key(e, {
-      kind: key === "ang" ? "angle" : key === "sides" ? "number" : "length",
+      kind: key === "ang" || key === "a0" || key === "a1" ? "angle" : key === "sides" ? "number" : "length",
       show: this.kind === "line" ? (text, bad) => this.lineDim?.setText(text, bad) : undefined,
       apply: (v) => this.applyLock(key, v),
       commit: () => {
@@ -5060,6 +5062,7 @@ export class SketchTool implements Tool {
       if (count >= 2) return this.finishSpline(false);
       if (this.pts.length >= 3 && this.screenDist(pt, this.pts[0]) < 14) return this.finishSpline(true);
       this.pts.push(pt);
+      this.lastTap = { n: this.pts.length, ref: snapRef, snap: locked ? null : this.cursor };
     } else if (k === "text") {
       // (A text open again stays where it is: a tap beside its window, meant to put it down, moved it there.)
       if (!this.textEdit) this.pts = [pt];
@@ -5249,6 +5252,13 @@ export class SketchTool implements Tool {
     const id = uid();
     const s = this.startSnap;
     const cs: SketchConstraint[] = s?.ref && settings.value.autoConstrain ? [{ id: uid(), type: "coincident", pts: [{ e: id, p: "k0" }, s.ref] }] : this.snapKeeps(s, { e: id, p: "k0" });
+    // Its last point the same. (Only its first was held: a curve drawn from one line to another came off the second.)
+    const end = this.lastTap;
+    if (!shut && this.pts.length >= 2 && end?.n === this.pts.length) {
+      const p = { e: id, p: `k${this.pts.length - 1}` };
+      if (end.ref && settings.value.autoConstrain) cs.push({ id: uid(), type: "coincident", pts: [p, end.ref] });
+      else cs.push(...this.snapKeeps(end.snap, p));
+    }
     if (this.pts.length >= 2) this.commitAdd([{ id, kind: "spline", points: this.pts, closed: shut, mode: splineMode() }], cs);
     if (shut) return this.shapeClosed();
     this.resetDrawing();
@@ -5619,6 +5629,8 @@ export class SketchTool implements Tool {
       measure: this.patMeasure,
       onChange: (v) => {
         this.patMeasure = v.measure;
+        // (A plain number typed over a count from a variable: the number it is. It went on following the variable.)
+        if (v.count !== this.edit.count) this.edit.countExpr = undefined;
         this.edit.count = this.patCount(v.count);
         const each = v.measure === "total" ? v.spacing / Math.max(1, v.count - 1) : v.spacing;
         const L = Math.hypot(this.edit.dx, this.edit.dy) || 1;
