@@ -33,9 +33,14 @@ function loadFont(id: string): Promise<Font> {
   if (hit) return hit;
   const def = FONTS.find((f) => f.id === id) ?? FONTS[0];
   const p = fetch(def.url!)
-    .then((r) => r.arrayBuffer())
+    .then((r) => {
+      if (!r.ok) throw new Error(`The font ${def.name} could not be loaded: check the connection and try again`);
+      return r.arrayBuffer();
+    })
     .then((b) => parse(b));
   loaded.set(def.id, p);
+  // (Not loaded, the connection gone for a moment: asked for again the next time, not failed until the page is reloaded.)
+  p.catch(() => loaded.get(def.id) === p && loaded.delete(def.id));
   return p;
 }
 
