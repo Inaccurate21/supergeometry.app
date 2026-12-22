@@ -102,6 +102,40 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
 ## Wydanie 1.10.45.0 (22.12)
 - Etapy 5–12, wysyłka do slicera z bryły, odbiornik 1.0.1; wydania v1.10.45.0 i odbiornik-1.0.1 na GitHubie.
 
+## Plan dalszy (od 22.12 wieczorem): wszystko, co zostało w PORÓWNANIE (✗ i ~), po kolei, bez czekania na zgodę
+Zgoda właściciela 22.12: „rozpisz etapy i rób po kolei, nie przestawaj, nie musisz mnie pytać”.
+
+## Etap 13 – widok, druk, udostępnianie
+- L123 kilka widoków naraz (2 albo 4), kamery połączone albo osobne.
+- L108 warianty filamentu na drukarkę i dyszę (temperatura, przepływ, luz) w materiałach druku.
+- L32 notatki odręczne „pędzlem” na modelu (rysowane na ścianach, zapisane w projekcie, do ukrycia/usunięcia).
+- L17 podgląd do udostępnienia: jeden plik HTML z modelem i własną przeglądarką 3D (bez internetu, bez serwera).
+
+## Etap 14 – pliki 2
+- L6 .3dm (biblioteka rhino3dm, MIT, wczytywana przy imporcie): siatki i bryły.
+- L8 płytka .kicad_pcb jako bryła (obrys, grubość, otwory, pady).
+- L15 podpis cyfrowy projektu (klucz na urządzeniu, sprawdzenie podpisu przy otwarciu).
+- L9 .e57 (punkty z XML + bloki binarne), L10 MJCF i SDF, L11 FBX (wersja tekstowa).
+
+## Etap 15 – szkic 2
+- L37 szkic główny dla kilku komponentów (wiele brył z jednego szkicu, szkic w złożeniu).
+- L36 bloki w szkicu (wstawienie wiele razy, edycja raz), L34 rzut na powierzchnię zakrzywioną,
+  L23/L24 splajn stopnia 5 i uchwyty styczności, L28 profil obrotowy.
+
+## Etap 16 – bryły i złożenia 2
+- L51 gięcie bryły (jeśli jądro pozwoli: przez siatkę i odbudowę), L56 klon bryły, L57 wyrównaj bryłę do bryły,
+  L54 siatka komórek jako cecha.
+- L84 wykres ruchu, L86 symulacja fizyczna (ciała sztywne), L87 elastyczne podzespoły, L88 edycja w miejscu.
+
+## Etap 17 – produkcja i generatory 2
+- L78 odgięcie/zagięcie, L103 malowanie ścian, L106 analiza druku razem, L109 toczenie (gwint, rowki),
+  L116 elementy z katalogów, L117 ramy z bali, L118 zaślepki i cięcie rur.
+
+## Etap 18 – praca i duże
+- L126 zależności cech, L129 więcej kursów, L124 render ze śledzeniem promieni, P10/P13/P14 – co się da.
+- L2–L4 Parasolid XT tekstowy (.x_t) – próba własnego czytnika; L3 (.sldprt, .prt, .par, JT), L5 (.ipt/.iam),
+  L7 (.rvt) – formaty zamknięte: tylko jeśli znajdzie się otwarta biblioteka o zgodnej licencji.
+
 ## Równolegle, bez osobnego etapu
 - Kolejka testów 2 (telefon i dotyk), testy przeglądarkowe 101/371/372 do dostosowania, 119 do zbadania.
 - Netlify: po odblokowaniu kredytów (~24.12) – przypomnę.
