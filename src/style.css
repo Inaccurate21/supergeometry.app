@@ -7897,7 +7897,8 @@ body.headset .sn-compact .sn-end-btn.sn-exit {
 .strength-card {
   position: fixed;
   left: 50%;
-  bottom: calc(118px + env(safe-area-inset-bottom, 0px));
+  /* (Up over a list that is open on the line - Way, Plastic: it lay over what there was to pick.) */
+  bottom: calc(118px + var(--sn-sheet, 0px) + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   z-index: 30;
   width: min(430px, calc(100vw - 24px));
