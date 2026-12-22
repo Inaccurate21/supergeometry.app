@@ -24,7 +24,7 @@ export interface Receiver {
 const STORE = "sg.receiver";
 export const RECEIVER_PORT = 47800;
 /** The receiver's version the app offers (receiver/main.go `version`); its files: GitHub release odbiornik-<version>. */
-export const RECEIVER_VERSION = "1.0.0";
+export const RECEIVER_VERSION = "1.0.1";
 const REPO = "Inaccurate21/supergeometry.app";
 
 /** What a QR code of a receiver says; null: not one. */

@@ -30,7 +30,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 )
 
-const version = "1.0.0"
+const version = "1.0.1"
 
 type config struct {
 	ID        string `json:"id"`
@@ -396,7 +396,7 @@ func (s *server) keep(name string, data []byte) (string, bool, error) {
 		return path, false, nil
 	}
 	if err := openFile(path, program); err != nil {
-		return path, false, fmt.Errorf("saved as %s, but the program did not start: %v", path, err)
+		return path, false, fmt.Errorf("zapisano jako %s, ale program się nie uruchomił: %v", path, err)
 	}
 	return path, true, nil
 }

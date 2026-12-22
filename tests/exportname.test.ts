@@ -52,4 +52,15 @@ check("every body hidden, nothing picked: nothing to export", exportBodies(B, []
   check("a project opened from \".super\": Untitled; from \"Box.super\": Box", projectNameOf(".super") === "Untitled" && projectNameOf("Box.super") === "Box" && projectNameOf("Old.TESSEL") === "Old");
 }
 
+{
+  // A project opened from a phone's "Untitled (1).super.json": the slicer got "Untitled (1).super.json.step".
+  const { projectNameOf } = await import("../src/doc/exportName");
+  const one = [{ id: "a", name: "Body 1" }];
+  check("opened from \"Box.super.json\": Box", projectNameOf("Box.super.json") === "Box", projectNameOf("Box.super.json"));
+  const n = exportName("Untitled (1).super.json", one, {});
+  check("an old project named \"Untitled (1).super.json\": exported as Untitled (1) in the user's language, no .super.json", n === `${tr("Untitled")} (1)`, n);
+  const m = exportName("Box.super.json", B, {});
+  check("...\"Box.super.json\" with two bodies: Box", m === "Box", m);
+}
+
 done();

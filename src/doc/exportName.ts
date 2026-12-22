@@ -2,7 +2,10 @@
 import { tr } from "../i18n";
 
 /** A project with no name yet ("Untitled", or nothing) is "Untitled" in the user's language in a file's name. */
-const named = (p: string) => (!p || /^untitled$/i.test(p) ? tr("Untitled") : p);
+const named = (p: string) => (!p || /^untitled$/i.test(p) ? tr("Untitled") : p.replace(/^untitled(?= \(\d+\)$)/i, tr("Untitled")));
+
+/** A project's name without a file ending it was opened with (".super", ".super.json" from a phone's saving). */
+const bare = (p: string) => p.replace(/\.(super|tessel)(\.json)?$/i, "").trim();
 
 /**
  * The bodies an export takes: those chosen (picked, or isolated), hidden or not; with none chosen, those on show.
@@ -28,12 +31,12 @@ export function fileNameOf(text: string, fallback = "Untitled"): string {
  * "- timelapse.mp4".) `what` must be a file name already.
  */
 export function projectFileName(project: string, what: string, join = " - "): string {
-  return `${named(fileNameOf(project))}${join}${tr(what)}`;
+  return `${named(fileNameOf(bare(project)))}${join}${tr(what)}`;
 }
 
 /** A project opened from a file: named after the file, without its ending (a file called just ".super": Untitled). */
 export function projectNameOf(file: string): string {
-  return file.replace(/\.(super|tessel)$/i, "").trim() || "Untitled";
+  return bare(file) || "Untitled";
 }
 
 /**
@@ -47,8 +50,8 @@ export function exportName(project: string, bodies: { id: string; name: string }
   // (Signs a file name cannot have are dashes, in the project's name too, and a backslash with them: they were kept
   // there, and a project called "Lid 1/2" or a body "A\B" went to the browser as they were.)
   const safe = (t: string) => fileNameOf(t, "");
-  const p = safe(project);
-  const untitled = !p || /^untitled$/i.test(p);
+  const p = named(safe(bare(project)));
+  const untitled = !safe(bare(project)) || /^untitled$/i.test(safe(bare(project)));
   if (out.length !== 1) return named(p);
   const own = given[out[0].id];
   // (A body never named is called as the app shows it: "Bryła 1", not "Body 1".)

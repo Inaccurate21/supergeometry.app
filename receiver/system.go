@@ -14,6 +14,10 @@ import (
 
 // OpenFile opens a saved file: in the program chosen, else in what the system opens such files with.
 func openFile(path, program string) error {
+	// Windows: by its shell (a slicer set to run as administrator asks with the usual prompt, see shellOpen).
+	if usesShell && runtime.GOOS == "windows" {
+		return shellOpen(path, program)
+	}
 	var cmd *exec.Cmd
 	switch {
 	case program != "" && runtime.GOOS == "darwin" && strings.HasSuffix(strings.TrimRight(program, "/"), ".app"):
