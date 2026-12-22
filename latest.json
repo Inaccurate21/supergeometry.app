@@ -1,0 +1,35 @@
+{
+ "version": "1.10.45.0",
+ "date": "2026-12-22",
+ "notes": {
+  "pl": [
+   "Wyślij do slicera z bryły: przytrzymaj ją, kliknij prawym przyciskiem albo użyj jej wiersza w Przeglądarce. Na laptopie aplikacja sama znajduje odbiornik i slicer otwiera się od razu, bez zapisywania i klikania pliku.",
+   "Odbiornik 1.0.1: slicer ustawiony do uruchamiania jako administrator pyta teraz zwykłym oknem zamiast zgłaszać błąd; komunikaty są po polsku. Eksportowane pliki nie kończą się już na .super.json, a projekt bez nazwy jest nazwany po polsku.",
+   "Szkic: linie konstrukcyjne (dwusieczna, równoległa, prostopadła albo pod kątem przez punkt, styczna z punktu i do dwóch okręgów), dodawanie i usuwanie punktu splajnu, odwracanie kierunku, mniej punktów w tolerancji oraz Drukuj 1:1.",
+   "Drewno, CNC i laser: czop i gniazdo, nacięcia do gięcia płyty, szafka z płyt z listą formatek, podział na panele z arkuszy, warstwy rozłożone płasko do wycięcia, profile frezu krawędzi, laser z obrotnicą i toczenie z G-code.",
+   "Blacha i tworzywa: przetłoczenie, elementy wciskane, perforacja, kołnierz po kilku krawędziach z narożnikami ukosowanymi, narożniki zamknięte, tabela gięć, CSV z regułami materiałów i wybranie pod część.",
+   "Modyfikuj › Powierzchnie: powierzchnia brzegowa, przejściowa, dopasowana, wygładzona, przywrócona, odwrócona i środkowa oraz zaokrąglenie powierzchni; trzy nowe rodzaje płaszczyzn i Konstrukcja › Punkt na siedem sposobów.",
+   "Złożenia: Grupa sztywna, Znajdź granice złącza, zębatka i zębnik, Ślad punktu z długością, prędkością i CSV, zestaw kontaktów, zapisane pozy, Upuść luźne części oraz podana masa we Właściwościach fizycznych.",
+   "Cieniowanie › Cienie w narożnikach, Więcej › Sprawdź › Czas kroków, profile ustawień oraz Plik › Przywróć wcześniejszą kopię (osiem ostatnich stanów z autozapisu, w nowej karcie).",
+   "Pliki: eksport URDF dla symulatorów robotów (człony, złącza, masy, siatki) i VRML; Plik › STL na STEP… zamienia STL na STEP z prawdziwych ścian jednym poleceniem; Plik › Porównaj z plikiem….",
+   "Więcej › Wstaw › Chmura punktów: punkty ze skanu (.xyz, .txt, .csv, .pts, .ply) w kolorach odległości od brył, dopasowanie do brył jednym stuknięciem, odległości jako CSV.",
+   "Więcej › Dodatki: instalowanie paczek poleceń i części z pliku. Polecenie działa we własnej piaskownicy i tylko tworzy kroki; część wstawia się jak projekt."
+  ],
+  "en": [
+   "Send to slicer from a body: hold it, right-click it, or use its row in the Browser. On a laptop the app finds the receiver by itself and the slicer opens straight away, without saving and clicking the file.",
+   "Receiver 1.0.1: a slicer set to run as administrator now asks in the usual window instead of failing; its messages are in Polish. Exported files no longer end in .super.json, and an unnamed project is named in your language.",
+   "Sketch: construction lines (bisector, parallel, perpendicular or at an angle through a point, tangent from a point and to two circles), add or remove a spline point, reverse it, fewer points within a tolerance, and Print 1:1.",
+   "Wood, CNC and laser: tenon and mortise, kerf cuts for bending a board, a cabinet of boards with its cut list, panels for sheets, layers laid flat to cut, edge router profiles, a laser on a rotary axis and lathe turning with G-code.",
+   "Sheet metal and plastics: emboss, press-fit parts, perforation, a flange along several edges with mitred corners, closed corners, a bend table, CSV with material rules and a cut-out for a part.",
+   "Modify › Surfaces: boundary, blend, fitted, smoothed, restored, reversed and middle surfaces and a surface fillet; three new kinds of plane and Construction › Point in seven ways.",
+   "Assemblies: Rigid Group, Find Limits of a joint, rack and pinion, Point Trace with its length, speed and CSV, a contact set, saved poses, Drop Loose Parts, and a given mass in Physical Properties.",
+   "Shading › Corner shadows, More › Inspect › Step Times, settings profiles, and File › Recover an earlier copy (the last eight autosaved states, in a new tab).",
+   "Files: export URDF for robot simulators (links, joints, masses, meshes) and VRML; File › STL to STEP… makes an STL a STEP of true faces in one go; File › Compare with a file….",
+   "More › Insert › Point cloud: a scan's points (.xyz, .txt, .csv, .pts, .ply) coloured by how far they are from the bodies, laid on the bodies with one tap, distances as CSV.",
+   "More › Add-ons: install packs of commands and parts from a file. A command runs in a sandbox of its own and only makes steps; a part is inserted like a project."
+  ]
+ },
+ "zip": "supergeometry-update-1.10.45.0.zip",
+ "apk": "supergeometry.apk",
+ "apkVersion": "0.10.20.0"
+}
