@@ -1,5 +1,5 @@
 import { eachFileName, exportBodies, exportName, fileNameOf, projectFileName, projectNameOf } from "./doc/exportName";
-import { nameProblem, renameVariable } from "./doc/renameVariable";
+import { nameProblem, renameVariable, withoutVariables } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { edgeAxis } from "./tools/slots";
 import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, ThreePointPlaneOp } from "./tools/planeOps";
@@ -1692,6 +1692,7 @@ export class App implements AppContext {
     const features = this.store.doc.features.filter((f) => !f.rolledBack);
     const made: Feature[] = [];
     const renamed = new Map<string, string>();
+    const as = this.store.doc.features;
     for (const b of bodies) {
       const blob = await this.kernel.export(features, "step", [b.id], this.shownColors());
       const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -1703,6 +1704,8 @@ export class App implements AppContext {
       const name = this.store.doc.names[b.id] ?? b.name;
       made.push({ id, name, type: "import", format: "step", fileName: `${name}.step`, data: btoa(bin) });
     }
+    // (Changed while its bodies were being made: they are the model as it was, and the change would be lost.)
+    if (this.store.doc.features !== as) return void this.ui.toast("The model was changed while its history was being merged, so nothing was merged: run it again", "error");
     const keepSketches = !!v.sketches;
     const keepVars = !!v.variables;
     this.store.commit((d) => {
@@ -1715,8 +1718,7 @@ export class App implements AppContext {
             // or a plane that had moved since it was drawn went back to where it was drawn, inside the body.)
             const s: SketchFeature = { ...f, plane: this.result?.sketchPlanes[f.id] ?? f.plane, attachedTo: undefined, onPlane: undefined, outlineOffsets: undefined, links: undefined };
             s.constraints = s.constraints?.filter((c) => !/"(ref|lnk)-/.test(JSON.stringify(c)));
-            if (!keepVars) delete s.exprs;
-            return [s];
+            return [keepVars ? s : withoutVariables(s)];
           })
         : [];
       d.features = [...made, ...sketches];

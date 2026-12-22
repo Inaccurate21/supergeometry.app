@@ -89,4 +89,22 @@ check("its own name in other capitals is allowed", nameProblem(doc, "count", "Co
     check("w = d / 2 with d = w*2: said that w uses itself, through d", said.length === 1 && /w uses itself/.test(said[0]) && /w uses d uses w/.test(said[0]) && JSON.stringify(store.doc) === before, said);
   }
 }
+{
+  // The variables gone (History merged without them): the sketch keeps its sizes as numbers, and nothing is a problem.
+  const { withoutVariables } = await import("../src/doc/renameVariable");
+  const { resolveDoc } = await import("../src/doc/params");
+  const { emptyDoc } = await import("../src/doc/types");
+  const s = {
+    id: "S", name: "Sketch 01", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, exprs: { "outlineOffsets.0": "w" },
+    entities: [{ id: "h", kind: "circle", center: [20, 0], radius: 3 }],
+    constraints: [{ id: "d", type: "dim", curves: ["h"], prop: "radius", value: 3, expr: "w" }, { id: "f", type: "fix", pts: [{ e: "h", p: "c" }], at: [20, 0], atExpr: ["w * 6 + 2", null] }],
+    repeats: [{ id: "P", src: ["h"], kind: "circular", count: 4, countExpr: "n", at: [0, 0], angle: 360 }],
+  } as any;
+  const doc = { ...emptyDoc(), variables: [{ name: "w", expr: "3" }, { name: "n", expr: "4" }], features: [s] } as any;
+  const before = resolveDoc(doc);
+  const was = JSON.stringify(doc.features[0].entities);
+  const after = { ...emptyDoc(), features: [withoutVariables(doc.features[0])] } as any;
+  const problems = resolveDoc(after);
+  check("a sketch of variables without them: no problem, and every curve where it was", !before.length && !problems.length && JSON.stringify(after.features[0].entities) === was && after.features[0].entities.length === 4 && !/xpr/.test(JSON.stringify(after.features[0])), [before, problems]);
+}
 done();
