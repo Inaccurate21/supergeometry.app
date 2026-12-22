@@ -1014,4 +1014,30 @@ function appWith(features: any[]) {
   s.app.setTool(null);
 }
 
+// A freeform copied with Scale: the copy is a freeform of its own, as with Move. (It stayed tied to the first, and
+// changed when that was edited.)
+{
+  const { boxCage } = await import("../src/freeform/cage");
+  {
+    const s = appWith([{ id: "F", name: "Freeform 01", type: "freeform", cage: boxCage([20, 20, 20], 2) }]);
+    await s.build();
+    const t: any = new ScaleOp(s.app, false, ["F"]);
+    s.open(t);
+    await s.settle();
+    s.item("Copy").onChange(true);
+    t.setFactors([2, 2, 2]);
+    await s.settle();
+    s.tick();
+    await s.settle();
+    const own = s.store.doc.features.filter((f: any) => f.type === "freeform");
+    const box = (r: any, i: number) => { const x = Array.from(r.bodies[i].positions as Float32Array).filter((_, k) => k % 3 === 0); return Math.max(...x) - Math.min(...x); };
+    const r0: any = await s.build();
+    const was = r0.bodies.length === 2 ? box(r0, 1) : 0;
+    s.store.commit((d: any) => (d.features.find((f: any) => f.id === "F").cage = boxCage([40, 20, 20], 2)));
+    const r1: any = await s.build();
+    check(`a freeform copied with Scale: a freeform of its own, the size it was when the first is changed`, own.length === 2 && r1.bodies.length === 2 && was > box(r0, 0) * 1.9 && Math.abs(box(r1, 1) - was) < 1e-3 && box(r1, 0) > box(r0, 0) * 1.9, { n: own.length, was, now: r1.bodies.length === 2 && box(r1, 1) });
+    s.app.setTool(null);
+  }
+}
+
 done();
