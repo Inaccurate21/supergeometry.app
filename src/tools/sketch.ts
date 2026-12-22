@@ -50,6 +50,9 @@ import {
   centreArc,
   chamferConstraints,
   chamferCorner,
+  dogboneCorner,
+  dogboneEnds,
+  dogboneConstraints,
   chamferEnds,
   lineMeet,
   filletConstraints,
@@ -210,6 +213,7 @@ function hintOf(kind: Kind): string {
   if (kind === "circle" && memory.circle === "2pt") return "Tap two points on opposite sides of the circle.";
   if (kind === "circle" && memory.circle === "3pt") return "Tap three points on the circle's edge.";
   if (kind === "fillet" && memory.corner === "chamfer") return "Tap a corner where two lines meet to cut it off straight.";
+  if (kind === "fillet" && memory.corner === "dogbone") return "Tap an inside corner: a round relief of the cutter's radius, so a square part fits in a milled or cut pocket.";
   if (kind === "spline" && memory.spline === "control") return "Tap points that pull the curve towards them. Tap the first to close it, or double-tap to stop.";
   if (kind === "project" && memory.project === "silhouette") return "Tap a body: its outline, seen square to the sketch, is drawn on it (lines, arcs, circles and curves).";
   if (kind === "split" && memory.split === "point") return "Tap a curve right where it should be broken: it is cut in two there (Break at Point).";
@@ -230,7 +234,7 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
+const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer" | "dogbone", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
 
 /** The last equation curve typed: the next starts from it. */
 let equationMemory = { x: "20*cos(t)", y: "10*sin(t)", t0: "0", t1: "2*pi", n: "48" };
@@ -243,7 +247,7 @@ const fillMemory: Omit<SketchFill, "id" | "at"> = { kind: "lines", spacing: 5, a
  * The way each tool draws (Rectangle: Center, Diagonal...) survives a reload:
  * a window drawn all by centre rectangles came back to Diagonal halfway through.
  */
-const VARIANTS: Record<string, readonly string[]> = { line: ["2pt", "mid"], ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt", "mid"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer"], trim: ["cut", "join"], split: ["middle", "point"], project: ["edges", "silhouette"], polygon: ["inscribed", "circumscribed", "edge"] };
+const VARIANTS: Record<string, readonly string[]> = { line: ["2pt", "mid"], ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt", "mid"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer", "dogbone"], trim: ["cut", "join"], split: ["middle", "point"], project: ["edges", "silhouette"], polygon: ["inscribed", "circumscribed", "edge"] };
 try {
   const saved = JSON.parse(localStorage.getItem("sg.sketchVariants") ?? "{}") as Record<string, string>;
   for (const [k, v] of Object.entries(saved)) if (VARIANTS[k]?.includes(v)) (memory as unknown as Record<string, string>)[k] = v;
@@ -1940,7 +1944,7 @@ export class SketchTool implements Tool {
       // on the plane, and 3D Sketch is offered when a sketch starts, beside XY, XZ and YZ.)
       ...(this.kind === "bodyDraw" || this.entities.some((e) => e.kind === "spline" && !!e.on) ? [t("bodyDraw", "3D Sketch", "bodyDraw", undefined, { beta: true })] : []),
       // Modify tools.
-      t("fillet", memory.corner === "chamfer" ? "Chamfer" : "Fillet", "sketchFillet", undefined, { sub: memory.corner === "chamfer" ? "Straight" : "Round", children: variant("fillet", "corner", [["round", "Fillet (round)"], ["chamfer", "Chamfer (straight)"]]) }),
+      t("fillet", memory.corner === "chamfer" ? "Chamfer" : memory.corner === "dogbone" ? "Dog-bone" : "Fillet", "sketchFillet", undefined, { sub: memory.corner === "chamfer" ? "Straight" : memory.corner === "dogbone" ? "For a cutter" : "Round", children: variant("fillet", "corner", [["round", "Fillet (round)"], ["chamfer", "Chamfer (straight)"], ["dogbone", "Dog-bone (for a cutter)"]]) }),
       t("mirror", "Mirror", "mirror"),
       t("trim", "Trim", "trim", "T", { sub: memory.trim === "cut" ? "Cut" : "Join", children: variant("trim", "trim", [["cut", "Cut"], ["join", "Join lines"]]) }),
       t("align", "Align", "alignLine"),
@@ -2798,7 +2802,7 @@ export class SketchTool implements Tool {
         // only set the next one's, and the corner kept its tenth of a side.)
         items.push({
           type: "number",
-          label: memory.corner === "chamfer" ? "Distance" : "Radius",
+          label: memory.corner === "chamfer" ? "Distance" : memory.corner === "dogbone" ? "Cutter radius" : "Radius",
           value: memory.fillet,
           kind: "length",
           min: 0.0001,
@@ -3053,7 +3057,7 @@ export class SketchTool implements Tool {
     // way. (There with nothing to set too, while something is under way: a spline's points drawn with a mouse had no
     // tick of their own, and the line's tick threw them away.)
     const pending = k !== "select" && this.pendingWork();
-    ui.showPanel(items.length || pending ? { title: k === "fillet" && memory.corner === "chamfer" ? "Chamfer" : titleOf(k), items, onCancel: pending ? () => this.dropWork() : undefined, onDone: k !== "select" ? () => this.doneTool() : undefined } : null);
+    ui.showPanel(items.length || pending ? { title: k === "fillet" && memory.corner === "chamfer" ? "Chamfer" : k === "fillet" && memory.corner === "dogbone" ? "Dog-bone" : titleOf(k), items, onCancel: pending ? () => this.dropWork() : undefined, onDone: k !== "select" ? () => this.doneTool() : undefined } : null);
   }
 
   /** Has the tool that is on something under way: a point placed, a curve picked for it, values set and not applied? */
@@ -7232,6 +7236,7 @@ export class SketchTool implements Tool {
     if (k === "text") return "Text";
     if (k === "fill") return "Fill Pattern";
     if (k === "fillet" && memory.corner === "chamfer") return "Chamfer";
+    if (k === "fillet" && memory.corner === "dogbone") return "Dog-bone";
     return titleOf(k);
   }
 
@@ -9595,11 +9600,12 @@ export class SketchTool implements Tool {
       const corner = this.cornerAt(p);
       if (corner) {
         const tol = this.app.view.cam.worldPerPixel(this.app.view.height) * 0.5 + 1e-6;
-        const make = (r: number) => (memory.corner === "chamfer" ? chamferCorner(base, corner.at, r, tol) : filletCorner(base, corner.at, r, tol));
+        const make = (r: number) => (memory.corner === "chamfer" ? chamferCorner(base, corner.at, r, tol) : memory.corner === "dogbone" ? dogboneCorner(base, corner.at, r, tol) : filletCorner(base, corner.at, r, tol));
         // (A radius typed in the box: every corner tapped after takes it. Each took a tenth of its own side, the radius
         // typed before the first corner was dropped without a word.)
-        const r0 = this.filletTyped ? memory.fillet : corner.side > 0 ? roundSig(corner.side * 0.1) : memory.fillet;
-        if (this.filletTyped && !make(r0)) return this.app.ui.toast(memory.corner === "chamfer" ? "That corner's sides are too short for this distance" : "That corner's sides are too short for this radius");
+        // (A dog-bone: the cutter's radius kept from the last one, it is the bit in the machine - not a tenth of a side.)
+        const r0 = this.filletTyped || memory.corner === "dogbone" ? memory.fillet : corner.side > 0 ? roundSig(corner.side * 0.1) : memory.fillet;
+        if ((this.filletTyped || memory.corner === "dogbone") && !make(r0)) return this.app.ui.toast(memory.corner === "chamfer" ? "That corner's sides are too short for this distance" : "That corner's sides are too short for this radius");
         if (make(r0)) {
           memory.fillet = r0;
           this.updatePanel();
@@ -9631,7 +9637,7 @@ export class SketchTool implements Tool {
       const corner = s1 && s2 && [s1.a, s1.b].find((q) => samePt(q, s2.a) || samePt(q, s2.b));
       if (!corner || (s1 && s2 && samePt(s1.a, s2.a) && samePt(s1.b, s2.b))) return this.app.ui.toast("Tap two sides that meet at a corner");
       const tol = this.app.view.cam.worldPerPixel(this.app.view.height) * 0.5 + 1e-6;
-      return this.startFillet((r) => (memory.corner === "chamfer" ? chamferCorner(base, corner, r, tol) : filletCorner(base, corner, r, tol)));
+      return this.startFillet((r) => (memory.corner === "chamfer" ? chamferCorner(base, corner, r, tol) : memory.corner === "dogbone" ? dogboneCorner(base, corner, r, tol) : filletCorner(base, corner, r, tol)));
     }
     // Two lines: the ends that meet are the ones nearest where they cross
     // (not the halves tapped - any spot on a line picks it).
@@ -9653,7 +9659,7 @@ export class SketchTool implements Tool {
         at2 = inside(l2);
       }
     }
-    this.startFillet((r) => (memory.corner === "chamfer" ? chamferEnds(base, { id: first.id, at: at1 }, { id: c.id, at: at2 }, r) : filletEnds(base, { id: first.id, at: at1 }, { id: c.id, at: at2 }, r)));
+    this.startFillet((r) => (memory.corner === "chamfer" ? chamferEnds(base, { id: first.id, at: at1 }, { id: c.id, at: at2 }, r) : memory.corner === "dogbone" ? dogboneEnds(base, { id: first.id, at: at1 }, { id: c.id, at: at2 }, r) : filletEnds(base, { id: first.id, at: at1 }, { id: c.id, at: at2 }, r)));
   }
 
   /**
@@ -9695,7 +9701,7 @@ export class SketchTool implements Tool {
 
   /** Show the fillet with the last radius and a focused radius box to type into. */
   private startFillet(make: (r: number) => SketchEntity[] | null): void {
-    if (!make(memory.fillet)) return this.app.ui.toast(memory.corner === "chamfer" ? "Can't chamfer these (distance too big, parallel, or not two lines)" : "Can't fillet these (radius too big, parallel, or not curves meeting at a corner)");
+    if (!make(memory.fillet)) return this.app.ui.toast(memory.corner === "chamfer" ? "Can't chamfer these (distance too big, parallel, or not two lines)" : memory.corner === "dogbone" ? "Can't dog-bone these (the cutter too big for the lines, parallel, or not two lines)" : "Can't fillet these (radius too big, parallel, or not curves meeting at a corner)");
     const widget = new DimWidget(this.app.view, {
       numberOnly: true,
       value: memory.fillet,
@@ -9706,7 +9712,7 @@ export class SketchTool implements Tool {
     });
     this.filletEdit = { make, widget, base: this.entities, baseIds: new Set(this.entities.map((e) => e.id)) };
     this.applyFillet(memory.fillet);
-    this.setHint(memory.corner === "chamfer" ? "Type how far back to cut each line, then Enter (or tap anywhere)." : "Type the radius, then Enter (or tap anywhere).");
+    this.setHint(memory.corner === "chamfer" ? "Type how far back to cut each line, then Enter (or tap anywhere)." : memory.corner === "dogbone" ? "Type the cutter's radius (half the bit's diameter), then Enter (or tap anywhere)." : "Type the radius, then Enter (or tap anywhere).");
   }
 
   private applyFillet(r: number): void {
@@ -9805,7 +9811,7 @@ export class SketchTool implements Tool {
           if (x !== y && samePt(x.b, y.a)) cs = [...cs, { id: uid(), type: "coincident", pts: [{ e: x.id, p: "b" }, { e: y.id, p: "a" }] }];
     }
     // One undo step for the whole fillet; the arc stays tangent and joined to its lines.
-    const tied = memory.corner === "chamfer" ? chamferConstraints(this.entities, cs, fe.baseIds) : filletConstraints(this.entities, cs, fe.baseIds);
+    const tied = memory.corner === "chamfer" ? chamferConstraints(this.entities, cs, fe.baseIds) : memory.corner === "dogbone" ? dogboneConstraints(this.entities, cs, fe.baseIds) : filletConstraints(this.entities, cs, fe.baseIds);
     // A pattern made of a curve rounded here: of its new shape (a rectangle's: its sides and the round), copies again.
     const was = new Map(fe.base.map((e) => [e.id, JSON.stringify(e)]));
     const made = this.entities.filter((e) => !fe.baseIds.has(e.id)).map((e) => e.id);

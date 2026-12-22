@@ -293,6 +293,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - L120 Kopiuj wygląd / Wklej wygląd (menu bryły › Więcej): kolor, przezroczystość, materiał i wygląd w renderze z jednej bryły na zaznaczone. Testy: tests/lookcopy.test.ts (5/5), compare-01 L120.
 - L122 Podziałka (Ustawienia › Wygląd › Podziałka, domyślnie wyłączona): pasek okrągłej długości (1, 2, 5 × 10ⁿ w jednostce projektu) w prawym dolnym rogu widoku, zmienia się przy zbliżaniu. Testy: tests/scalebar.test.ts (8/8), compare-01 L122.
 - L21 Prostokąt › Od środka boku: pierwsze kliknięcie to środek boku, drugie narożnik boku naprzeciwko; szerokość i wysokość można wpisać. Uwaga: prostokąt ma teraz 4 sposoby, więc na pasku narzędzia są pod jednym przyciskiem z listą (tak aplikacja pokazuje więcej niż 3 sposoby). Test: sketch-07 nr 2021; pomocnik testów menu() otwiera tę listę jak człowiek.
+- L46 Psia kość (Szkic › Modyfikuj › Zaokrąglenie › Psia kość (pod frez)): w narożniku wewnętrznym okrągłe podcięcie o promieniu frezu, przechodzące przez dawny narożnik – kwadratowa część wchodzi do frezowanej kieszeni. Promień frezu zapamiętany. Testy: tests/dogbone.test.ts (8/8), sketch-08 nr 2046.
 
 ## Pomysł właściciela na później (22.12.2026): analiza przepływu powietrza (aerodynamika)
 - Obok analizy nacisku (siła na powierzchnię) dodać analizę strumienia powietrza opływającego bryłę: linie prądu, ciśnienie na ścianach kolorami, opór i siła nośna (np. dla profilu skrzydła z L26, śmigła, obudowy z wentylatorem).

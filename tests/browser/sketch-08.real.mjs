@@ -513,6 +513,26 @@ await item(389, "Szkic › Zaokrąglenie – promień na karcie", async () => {
   return "the corner at (30, 20), Promień 5 on the card: a round of radius 5";
 });
 
+// (Added with the comparison list, L46: dog-bone corners for a cutter.)
+await item(2046, "Szkic › Zaokrąglenie › Psia kość (pod frez) – promień frezu", async () => {
+  await rect();
+  await menu(P(), "Modyfikuj", "Zaokrąglenie", "Psia kość (pod frez)");
+  await at(0, 0, 600);
+  await P().keyboard.type("3");
+  await P().keyboard.press("Enter");
+  await sleep(700);
+  const arc = (await ents()).find((e) => e.kind === "arc");
+  const c = arc && circ3(arc.a, arc.m, arc.b);
+  const hint = await P().evaluate(() => document.querySelector("#hint")?.innerText ?? "");
+  check(arc && near(c.r, 3, 0.01) && near(Math.hypot(c.c[0], c.c[1]), 3, 0.01) && near(Math.hypot(arc.m[0], arc.m[1]), 0, 0.01), `arc ${JSON.stringify(arc)}, circle ${JSON.stringify(c)}`);
+  check(arc && near(Math.hypot(...arc.a), 3 * Math.SQRT2, 0.01) && near(Math.hypot(...arc.b), 3 * Math.SQRT2, 0.01), `ends ${ends(arc)}`);
+  await P().keyboard.press("Control+z");
+  await sleep(600);
+  const back = (await ents()).some((e) => e.kind === "arc");
+  check(!back, "Ctrl+Z left the arc");
+  return `the corner at (0, 0), 3 typed: an arc of radius 3 through the old corner, centre (${c.c.map((v) => v.toFixed(2))}), the sides cut back to ${ends(arc)}; Ctrl+Z takes it back`;
+});
+
 // Mirror ----------------------------------------------------------------------------------------
 /** A line to mirror, picked, and (for 390-391) the line x = 20 to mirror it over; then Mirror. */
 async function mirror(withLine) {

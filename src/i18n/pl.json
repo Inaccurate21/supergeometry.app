@@ -8649,5 +8649,12 @@
  "(at the centre)": "(w środku widoku)",
  "From a side's middle": "Od środka boku",
  "Tap the middle of one side, then a corner of the side across.": "Kliknij środek jednego boku, potem narożnik boku naprzeciwko.",
- "Middle of a side placed. Now tap a corner of the side across, {0}.": "Środek boku ustawiony. Teraz kliknij narożnik boku naprzeciwko, {0}."
+ "Middle of a side placed. Now tap a corner of the side across, {0}.": "Środek boku ustawiony. Teraz kliknij narożnik boku naprzeciwko, {0}.",
+ "Dog-bone": "Psia kość",
+ "For a cutter": "Pod frez",
+ "Dog-bone (for a cutter)": "Psia kość (pod frez)",
+ "Tap an inside corner: a round relief of the cutter's radius, so a square part fits in a milled or cut pocket.": "Kliknij narożnik wewnętrzny: okrągłe podcięcie o promieniu frezu, żeby kwadratowa część weszła do frezowanej lub wycinanej kieszeni.",
+ "Cutter radius": "Promień frezu",
+ "Type the cutter's radius (half the bit's diameter), then Enter (or tap anywhere).": "Wpisz promień frezu (połowa średnicy), potem Enter (albo kliknij gdziekolwiek).",
+ "Can't dog-bone these (the cutter too big for the lines, parallel, or not two lines)": "Nie da się tu zrobić psiej kości (frez za duży na te linie, linie równoległe albo to nie dwie linie)"
 }

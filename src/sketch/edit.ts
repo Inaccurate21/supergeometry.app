@@ -2657,3 +2657,65 @@ export function projectRegions(arr: Arrangement, regions: Region[], from: PlaneD
     }
   return out;
 }
+
+/**
+ * Dog-bone the corner nearest `at` where two lines meet, for a cutter of radius `r` (a mill, a router bit: it can't
+ * cut a sharp inside corner): both lines cut back, and an arc of the cutter's radius through the old corner joins the
+ * cuts - the round hole a cutter leaves when it reaches into the corner, so a square part fits all the way in.
+ */
+export function dogboneCorner(entities: SketchEntity[], at: Vec2, r: number, tol: number): SketchEntity[] | null {
+  const list = entities.flatMap((e) => (e.kind === "rect" || e.kind === "polygon" || e.kind === "polyline" ? (cornerNear(e, at, tol) ? explode(e) : [e]) : [e]));
+  const ends: { e: LineE; end: "a" | "b" }[] = [];
+  for (const e of list) if (e.kind === "line") for (const end of ["a", "b"] as const) if (Math.hypot(e[end][0] - at[0], e[end][1] - at[1]) < tol) ends.push({ e, end });
+  if (ends.length < 2 || !(r > 0)) return null;
+  const [p, q] = cornerPair(ends);
+  const corner = p.e[p.end];
+  const u = unit(sub2(p.e[p.end === "a" ? "b" : "a"], corner));
+  const v = unit(sub2(q.e[q.end === "a" ? "b" : "a"], corner));
+  if (Math.abs(u[0] * v[1] - u[1] * v[0]) < 1e-6) return null;
+  // The cutter's centre a radius from the corner along the line halfway between the two: the circle passes through
+  // the corner and crosses each line this far from it.
+  const half = unit([u[0] + v[0], u[1] + v[1]]);
+  const t = 2 * r * (u[0] * half[0] + u[1] * half[1]);
+  const lenOf = (x: { e: LineE; end: "a" | "b" }) => {
+    const far = x.e[x.end === "a" ? "b" : "a"];
+    return Math.hypot(far[0] - corner[0], far[1] - corner[1]);
+  };
+  if (t >= lenOf(p) - 1e-9 || t >= lenOf(q) - 1e-9) return null;
+  const tp: Vec2 = [corner[0] + u[0] * t, corner[1] + u[1] * t];
+  const tq: Vec2 = [corner[0] + v[0] * t, corner[1] + v[1] * t];
+  const arc: SketchEntity = { id: uid(), kind: "arc", a: tp, m: [corner[0], corner[1]], b: tq, construction: p.e.construction };
+  return [...list.map((e) => (e === p.e ? { ...p.e, [p.end]: tp } : e === q.e ? { ...q.e, [q.end]: tq } : e)), arc];
+}
+
+/** Two lines picked by their halves: extended/trimmed to meet, then that corner dog-boned. */
+export function dogboneEnds(entities: SketchEntity[], first: { id: string; at: Vec2 }, second: { id: string; at: Vec2 }, r: number): SketchEntity[] | null {
+  const e1 = entities.find((x) => x.id === first.id);
+  const e2 = entities.find((x) => x.id === second.id);
+  if (e1?.kind !== "line" || e2?.kind !== "line" || e1.id === e2.id) return null;
+  const joined = joinEnds(entities, first, second);
+  if (!joined) return null;
+  const end = endNear(e1, first.at)!;
+  const corner = (joined.find((x) => x.id === e1.id) as LineE)[end];
+  const size = Math.max(Math.hypot(e1.b[0] - e1.a[0], e1.b[1] - e1.a[1]), Math.hypot(e2.b[0] - e2.a[0], e2.b[1] - e2.a[1]), 1);
+  return dogboneCorner(joined, corner, r, size * 1e-7);
+}
+
+/** After a dog-bone: its arc's ends joined to the two lines (the old corner's join goes). */
+export function dogboneConstraints(entities: SketchEntity[], constraints: SketchConstraint[], before: Set<string>): SketchConstraint[] {
+  let cs = constraints;
+  const cut = new Set<string>();
+  for (const c of entities) {
+    if (c.kind !== "arc" || before.has(c.id)) continue;
+    const touching: { e: string; p: "a" | "b"; mine: "a" | "b" }[] = [];
+    for (const l of entities)
+      if (l.kind === "line")
+        for (const p of ["a", "b"] as const) for (const mine of ["a", "b"] as const) if (near2(l[p], c[mine], 1e-9)) touching.push({ e: l.id, p, mine });
+    if (touching.length < 2) continue;
+    for (const t of touching) cut.add(t.e);
+    const ends = new Set(touching.map((t) => `${t.e}:${t.p}`));
+    cs = cs.filter((k) => !(k.type === "coincident" && k.pts?.length === 2 && k.pts.every((q) => ends.has(`${q.e}:${q.p}`))));
+    for (const t of touching) cs = [...cs, { id: uid(), type: "coincident", pts: [{ e: t.e, p: t.p }, { e: c.id, p: t.mine }] }];
+  }
+  return heldStill(entities, cs, constraints, cut);
+}
