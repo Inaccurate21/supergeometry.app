@@ -8,7 +8,7 @@ import { eachFileName, exportBodies, exportName, fileNameOf, projectFileName, pr
 import { nameProblem, renameVariable, withoutVariables } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis, edgeAxis } from "./tools/slots";
-import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, TangentPlaneOp, ThreePointPlaneOp } from "./tools/planeOps";
+import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, LinePointPlaneOp, PointAlongOp, PointAverageOp, PointCircleCentreOp, PointLinePlaneOp, PointNormalPlaneOp, PointThreePlanesOp, PointTwoLinesOp, TangentPlaneOp, ThreePointPlaneOp, TwoLinePlaneOp } from "./tools/planeOps";
 import { PlanesAxisOp, TwoPointAxisOp, surfaceAxis } from "./tools/axisOps";
 import { ImprintOp, WrapOp } from "./tools/wrapOps";
 import { DocStore, newId, parseProject, renameBodies } from "./doc/store";
@@ -2718,6 +2718,24 @@ export class App implements AppContext {
           } },
           { id: "thread", label: "Thread", icon: "thread", run: wait("Thread (tap a round face or its rim)", ["face", "edge"], () => this.startThread()) },
           { id: "wrap", label: "Wrap & Emboss", icon: "wrap", beta: true, run: wait("Wrap & Emboss (tap a sketch's shape)", ["profile"], () => src() && this.setTool(new WrapOp(this, src()!))) },
+          // Surfaces spanned, bridged, bent, smoothed, given back whole, turned, halved, rounded.
+          {
+            id: "surfaces",
+            label: "Surfaces",
+            icon: "fill",
+            children: [
+              { id: "boundarySurf", label: "Boundary Surface", short: "Boundary", icon: "fill", sub: "spanning 3 or 4 curves or edges", run: () => this.setTool(new SurfaceOp(this, "boundary", { paths: this.pickedCurves() })) },
+              { id: "blendSurf", label: "Blend Surface", short: "Blend", icon: "loft", sub: "bridging two edges smoothly (G1 / G2)", run: () => this.setTool(new SurfaceOp(this, "blend")) },
+              { id: "matchSurf", label: "Match Surface", short: "Match", icon: "loft", sub: "a surface bent to meet an edge", run: () => this.setTool(new SurfaceOp(this, "match")) },
+              { id: "fairSurf", label: "Smooth Surface", short: "Smooth", icon: "fill", sub: "bumps and ripples smoothed out", run: () => this.setTool(new SurfaceOp(this, "fair")) },
+              { id: "untrimSurf", label: "Untrim Surface", short: "Untrim", icon: "fill", sub: "a face's whole surface back", run: () => this.setTool(new SurfaceOp(this, "untrim")) },
+              { id: "flipSurf", label: "Flip Normals", short: "Flip", icon: "split", sub: "a surface turned the other way", run: () => this.setTool(new SurfaceOp(this, "flip", { body: bodiesOf(this.selection)[0] })) },
+              { id: "midSurf", label: "Midsurface", short: "Midsurface", icon: "offsetFace", sub: "halfway through a thin wall", run: () => this.setTool(new SurfaceOp(this, "midsurface")) },
+              { id: "roundSurf", label: "Round Between Surfaces", short: "Round", icon: "fillet", sub: "a round where surfaces meet", run: () => this.setTool(new SurfaceOp(this, "round", { bodies: bodiesOf(this.selection) })) },
+              { id: "stitchSurf", label: "Stitch", icon: "fill", sub: "sew surfaces together", run: () => this.setTool(new SurfaceOp(this, "stitch", { bodies: bodiesOf(this.selection) })) },
+              { id: "ruledSurf", label: "Ruled Surface", icon: "loft", sub: "straight lines from edge to edge", run: () => this.setTool(new SurfaceOp(this, "ruled")) },
+            ],
+          },
           // Holes filled, surfaces closed, broken bodies mended.
           {
             id: "fix",
@@ -2834,6 +2852,9 @@ export class App implements AppContext {
               { id: "angle", label: "Through Edge at Angle", short: "At Angle", icon: "planeAngle", run: () => this.setTool(new EdgeAnglePlaneOp(this)) },
               { id: "parallel", label: "Parallel to Face at Point", short: "Parallel", icon: "planeParallel", run: () => this.setTool(new FacePointPlaneOp(this)) },
               { id: "tangent", label: "Tangent to Round Face", short: "Tangent Plane", icon: "planeCurve", sub: "touching a shaft, a hole or a ball where tapped", run: () => this.setTool(new TangentPlaneOp(this)) },
+              { id: "2lines", label: "Through 2 Lines", short: "2 Lines", icon: "plane3pt", sub: "holding two parallel or crossing edges", run: () => this.setTool(new TwoLinePlaneOp(this)) },
+              { id: "linePoint", label: "Through Line and Point", short: "Line + Point", icon: "plane3pt", sub: "holding an edge (an axis) and a point off it", run: () => this.setTool(new LinePointPlaneOp(this)) },
+              { id: "pointNormal", label: "Through Point Square to Line", short: "Point ⟂ Line", icon: "planePerp", sub: "through a point, square to an edge", run: () => this.setTool(new PointNormalPlaneOp(this)) },
             ],
           },
           {
@@ -2866,7 +2887,22 @@ export class App implements AppContext {
             ],
           },
           // A point to snap to, measure from, put a plane or an axis through: anywhere, on a corner, a centre, between two.
-          { id: "cpoint", label: "Point", icon: "point" as const, sub: "a construction point to snap to", run: () => this.setTool(new ConstructPointOp(this)) },
+          {
+            id: "cpoint",
+            label: "Point",
+            icon: "point" as const,
+            sub: "a construction point to snap to",
+            run: () => this.setTool(new ConstructPointOp(this)),
+            children: [
+              { id: "cpointAt", label: "At a Point", short: "Point", icon: "point" as const, sub: "a corner, an edge, a centre - or halfway between two", run: () => this.setTool(new ConstructPointOp(this)) },
+              { id: "cpointAlong", label: "Along an Edge", short: "Along", icon: "point" as const, sub: "a fraction of the way along an edge or curve", run: () => this.setTool(new PointAlongOp(this)) },
+              { id: "cpointAverage", label: "Middle of Points", short: "Middle", icon: "point" as const, sub: "the average of several points", run: () => this.setTool(new PointAverageOp(this)) },
+              { id: "cpointLinePlane", label: "Line Meets Plane", short: "Line × Plane", icon: "point" as const, sub: "where an edge, carried on, meets a face or plane", run: () => this.setTool(new PointLinePlaneOp(this)) },
+              { id: "cpointPlanes", label: "Where 3 Planes Meet", short: "3 Planes", icon: "point" as const, sub: "the corner of three faces or planes", run: () => this.setTool(new PointThreePlanesOp(this)) },
+              { id: "cpointLines", label: "Between 2 Lines", short: "2 Lines", icon: "point" as const, sub: "where two edges cross, or nearest", run: () => this.setTool(new PointTwoLinesOp(this)) },
+              { id: "cpointCentre", label: "Centre of a Circle", short: "Centre", icon: "point" as const, sub: "of a round edge, a circle or an arc", run: () => this.setTool(new PointCircleCentreOp(this)) },
+            ],
+          },
         ],
       },
       {

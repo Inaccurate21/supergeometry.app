@@ -74,7 +74,7 @@ export const BANDS: { id: string; label: string; icon: IconName; tools: string[]
   { id: "sk-ref", label: "Reference", icon: "image", tools: ["image", "refImage", "file", "project", "measure"] },
   { id: "s-create", label: "Create", icon: "extrude", tools: ["extrude", "revolve", "sweep", "loft", "pipe", "hole", "threadC", "primitives", "pressPull"] },
   { id: "s-case", label: "Enclosure", icon: "lip", tools: ["lip", "boss", "snap", "rib"] },
-  { id: "su-surf", label: "Surface", icon: "fill", tools: ["fix", "thick", "offsetFace", "offsetEdge", "replace", "splitFace", "wrap"] },
+  { id: "su-surf", label: "Surface", icon: "fill", tools: ["surfaces", "fix", "thick", "offsetFace", "offsetEdge", "replace", "splitFace", "wrap"] },
   { id: "sm-sheet", label: "Sheet Metal", icon: "sheet", tools: ["flangeC", "hemC", "pathFlange", "flatC", "recognizeSheet", "thick", "shellC", "splitBodyC", "pressPull"] },
   { id: "sm-form", label: "Forming & Hardware", icon: "slot", tools: ["bead", "perforate", "pressIn", "rest"] },
   { id: "sm-frame", label: "Frame", icon: "pipe", tools: ["frame", "cutList", "pipe", "sweep"] },

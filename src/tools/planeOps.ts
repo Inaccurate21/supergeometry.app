@@ -16,6 +16,8 @@ import type { PickHit } from "../view/viewport";
 import { FeatureOp, type Slot } from "./featureOp";
 import { surfaceAt } from "../view/surfaceNormal";
 import { circleAxis, planeSlot, pointSlot } from "./slots";
+import { averagePoint, betweenLines, circleCentre, linePlane, planeLinePoint, planePointNormal, planeThroughLines, pointAlong, threePlanes } from "./constructMath";
+import type { ConstructPointFeature } from "../doc/types";
 import type { AppContext, Sel } from "./tool";
 
 /** A curve picked at a point: the point on it and its direction there. */
@@ -325,5 +327,249 @@ export class TangentPlaneOp extends PlaneFromPicks {
   }
   protected hint(): string {
     return "Tap a round face (a shaft, a hole, a ball) where the plane should touch it.";
+  }
+}
+
+/** Through two straight edges or lines (parallel, or crossing): the plane that holds both. */
+export class TwoLinePlaneOp extends PlaneFromPicks {
+  private a: CurvePick | null = null;
+  private b: CurvePick | null = null;
+  constructor(app: AppContext) {
+    super(app, "Plane Through 2 Lines", "2lines");
+    this.undoKeeps = ["a", "b"];
+    this.slots = [
+      curveSlot(app, "First line", () => this.a, (c) => ((this.a = c), this.sync()), true),
+      curveSlot(app, "Second line", () => this.b, (c) => ((this.b = c), this.sync()), true),
+    ];
+    this.finishWhenPicked = true;
+  }
+  protected make(): PlaneDef | null {
+    return this.a?.line && this.b?.line ? planeThroughLines(...this.a.line, ...this.b.line) : null;
+  }
+  protected square(): PlaneFeature["shown"] {
+    if (!this.a?.line || !this.b?.line) return undefined;
+    const pts = [...this.a.line, ...this.b.line];
+    const c = averagePoint(pts)!;
+    return { at: c, size: 1.5 * Math.max(...pts.map((p) => 2 * len(sub(p, c)))) };
+  }
+  protected hint(): string {
+    if (this.a && this.b && !this.make()) return "⚠ No plane holds both lines (they pass each other, or are the same line) - pick another";
+    return "Tap two straight edges or lines that are parallel or cross: the plane holds both.";
+  }
+}
+
+/** Through a straight edge (an axis) and a point off it. */
+export class LinePointPlaneOp extends PlaneFromPicks {
+  private a: CurvePick | null = null;
+  private at: Vec3 | null = null;
+  constructor(app: AppContext) {
+    super(app, "Plane Through Line and Point", "linePoint");
+    this.undoKeeps = ["a", "at"];
+    this.slots = [curveSlot(app, "Line (axis)", () => this.a, (c) => ((this.a = c), this.sync()), true), pointSlot(app, "Point", () => this.at, (p) => ((this.at = p), this.sync()))];
+    this.finishWhenPicked = true;
+  }
+  protected make(): PlaneDef | null {
+    return this.a?.line && this.at ? planeLinePoint(...this.a.line, this.at) : null;
+  }
+  protected square(): PlaneFeature["shown"] {
+    if (!this.a?.line || !this.at) return undefined;
+    const pts = [...this.a.line, this.at];
+    const c = averagePoint(pts)!;
+    return { at: c, size: 1.5 * Math.max(...pts.map((p) => 2 * len(sub(p, c)))) };
+  }
+  protected hint(): string {
+    if (this.a && this.at && !this.make()) return "⚠ The point is on the line - pick a point off it";
+    return "Tap a straight edge or line (the axis), then a point off it: the plane holds both.";
+  }
+}
+
+/** Through a point, square to a straight edge or line. */
+export class PointNormalPlaneOp extends PlaneFromPicks {
+  private at: Vec3 | null = null;
+  private a: CurvePick | null = null;
+  constructor(app: AppContext) {
+    super(app, "Plane Through Point Square to Line", "pointNormal");
+    this.undoKeeps = ["a", "at"];
+    this.slots = [pointSlot(app, "Point", () => this.at, (p) => ((this.at = p), this.sync())), curveSlot(app, "Square to (line)", () => this.a, (c) => ((this.a = c), this.sync()), true)];
+    this.finishWhenPicked = true;
+  }
+  protected make(): PlaneDef | null {
+    return this.a?.line && this.at ? planePointNormal(this.at, sub(this.a.line[1], this.a.line[0])) : null;
+  }
+  protected square(): PlaneFeature["shown"] {
+    return this.at && this.a ? { at: this.at, size: Math.max(this.a.length, 10) } : undefined;
+  }
+  protected hint(): string {
+    return "Tap the point the plane goes through, then a straight edge or line it stands square to.";
+  }
+}
+
+// ------------------------------------------------------------ construction points from picks
+
+/** A body edge's or a sketch curve's points in space, by the curve picked. */
+function curvePoints(app: AppContext, c: CurvePick): Vec3[] {
+  const sel = c.sel;
+  if (sel.kind === "edge") {
+    const b = app.view.body(sel.body);
+    const g = b?.edgeGroups.find((x) => x.edge === sel.edge);
+    if (!b || !g) return c.line ?? [];
+    const pts: Vec3[] = [];
+    for (let i = g.start; i < g.start + g.count; i++) pts.push([b.edgePositions[i * 3], b.edgePositions[i * 3 + 1], b.edgePositions[i * 3 + 2]]);
+    // (Drawn as pairs of points, a piece each: the repeats taken out.)
+    return pts.filter((p, i) => i === 0 || len(sub(p, pts[i - 1])) > 1e-9);
+  }
+  if (sel.kind === "curve") {
+    const plane = app.sketchPlane(sel.sketch);
+    const e = app.sketchCurves(sel.sketch).find((x) => x.id === sel.entity);
+    if (plane && e) return entityWorldPolylines(e, plane)[0] ?? [];
+  }
+  return c.line ?? [];
+}
+
+type PointKind = NonNullable<ConstructPointFeature["kind"]>;
+
+/** A construction point worked out from picks (the kinds below): its place kept, made again from History. */
+abstract class PointFromPicks extends FeatureOp<ConstructPointFeature> {
+  readonly id = "cpoint";
+  constructor(app: AppContext, label: string, kind: PointKind) {
+    super(app, { ...app.store.newIdentity("cpoint", label), type: "cpoint", at: [0, 0, 0], kind });
+  }
+  protected abstract make(): Vec3 | null;
+  protected sync(): void {
+    const p = this.make();
+    if (p) this.feature.at = p;
+  }
+  protected ready(): boolean {
+    return super.ready() && !!this.make();
+  }
+  protected items(): PanelItem[] {
+    return [];
+  }
+}
+
+/** On an edge or curve, a fraction of the way along it (from the end nearer the tap). */
+export class PointAlongOp extends PointFromPicks {
+  private c: CurvePick | null = null;
+  private pts: Vec3[] = [];
+  private t = 0.5;
+  constructor(app: AppContext) {
+    super(app, "Point Along Curve", "along");
+    this.undoKeeps = ["c", "pts", "t"];
+    this.slots = [
+      curveSlot(app, "Edge or curve", () => this.c, (c) => {
+        this.c = c;
+        const pts = curvePoints(app, c);
+        // From the end nearer where it was tapped.
+        this.pts = pts.length > 1 && len(sub(pts[pts.length - 1], c.at)) < len(sub(pts[0], c.at)) ? [...pts].reverse() : pts;
+        this.sync();
+      }),
+    ];
+  }
+  protected make(): Vec3 | null {
+    return this.pts.length ? pointAlong(this.pts, this.t) : null;
+  }
+  protected items(): PanelItem[] {
+    return [{ type: "number", label: "Along (0 – 1)", value: this.t, kind: "number", onInput: (v) => ((this.t = Math.max(0, Math.min(1, v))), this.sync(), this.update()) }];
+  }
+  protected hint(): string {
+    return "Tap an edge or curve near the end to measure from, then type how far along it (0: that end, 0.5: halfway, 1: the other end).";
+  }
+}
+
+/** At the middle (average) of several points. */
+export class PointAverageOp extends PointFromPicks {
+  private pts: Vec3[] = [];
+  constructor(app: AppContext) {
+    super(app, "Point at Average", "average");
+    this.undoKeeps = ["pts"];
+    const slot = pointSlot(app, "Points", () => this.pts.at(-1) ?? null, (p) => ((this.pts = [...this.pts, p]), this.sync()));
+    this.slots = [{ ...slot, multi: true, describe: () => (this.pts.length ? `${this.pts.length} points` : "Tap the points (two or more)"), filled: () => this.pts.length >= 2 }];
+  }
+  protected make(): Vec3 | null {
+    return this.pts.length >= 2 ? averagePoint(this.pts) : null;
+  }
+  protected hint(): string {
+    return "Tap two or more points (corners, centres, points on edges): the new point goes at their middle.";
+  }
+}
+
+/** Where a straight edge or line (carried on past its ends) meets a face or plane. */
+export class PointLinePlaneOp extends PointFromPicks {
+  private c: CurvePick | null = null;
+  private p: PlaneDef | null = null;
+  constructor(app: AppContext) {
+    super(app, "Point Line × Plane", "linePlane");
+    this.undoKeeps = ["c", "p"];
+    this.slots = [curveSlot(app, "Line", () => this.c, (c) => ((this.c = c), this.sync()), true), planeSlot(app, "Face or plane", () => this.p, (p) => ((this.p = p), this.sync()))];
+    this.finishWhenPicked = true;
+  }
+  protected make(): Vec3 | null {
+    return this.c?.line && this.p ? linePlane(...this.c.line, this.p) : null;
+  }
+  protected hint(): string {
+    if (this.c && this.p && !this.make()) return "⚠ The line runs along the plane: they don't meet at one point";
+    return "Tap a straight edge or line, then a flat face or plane: the point goes where the line (carried on) meets it.";
+  }
+}
+
+/** Where three faces or planes meet. */
+export class PointThreePlanesOp extends PointFromPicks {
+  private ps: (PlaneDef | null)[] = [null, null, null];
+  constructor(app: AppContext) {
+    super(app, "Point at 3 Planes", "planes3");
+    this.undoKeeps = ["ps"];
+    this.slots = ["First plane", "Second plane", "Third plane"].map((l, i) => planeSlot(app, l, () => this.ps[i], (p) => ((this.ps[i] = p), this.sync())));
+    this.finishWhenPicked = true;
+  }
+  protected make(): Vec3 | null {
+    const [a, b, c] = this.ps;
+    return a && b && c ? threePlanes(a, b, c) : null;
+  }
+  protected hint(): string {
+    if (this.ps.every(Boolean) && !this.make()) return "⚠ Two of the planes are parallel (or all three share a line): no single point";
+    return "Tap three flat faces or planes: the point goes where all three meet.";
+  }
+}
+
+/** Between two straight edges or lines: halfway along the shortest link (where they cross, if they do). */
+export class PointTwoLinesOp extends PointFromPicks {
+  private a: CurvePick | null = null;
+  private b: CurvePick | null = null;
+  constructor(app: AppContext) {
+    super(app, "Point Between 2 Lines", "lines2");
+    this.undoKeeps = ["a", "b"];
+    this.slots = [curveSlot(app, "First line", () => this.a, (c) => ((this.a = c), this.sync()), true), curveSlot(app, "Second line", () => this.b, (c) => ((this.b = c), this.sync()), true)];
+    this.finishWhenPicked = true;
+  }
+  protected make(): Vec3 | null {
+    return this.a?.line && this.b?.line ? (betweenLines(...this.a.line, ...this.b.line)?.at ?? null) : null;
+  }
+  protected hint(): string {
+    if (this.a && this.b && !this.make()) return "⚠ The lines are parallel: no nearest point";
+    const m = this.a?.line && this.b?.line ? betweenLines(...this.a.line, ...this.b.line) : null;
+    if (m && m.gap > 1e-6) return `The lines pass ${m.gap.toFixed(3)} mm apart: the point is halfway between them.`;
+    return "Tap two straight edges or lines: the point goes where they cross (or halfway across where they pass nearest).";
+  }
+}
+
+/** At the centre of a round edge or a circle or arc. */
+export class PointCircleCentreOp extends PointFromPicks {
+  private c: CurvePick | null = null;
+  private pts: Vec3[] = [];
+  constructor(app: AppContext) {
+    super(app, "Point at Centre", "circle");
+    this.undoKeeps = ["c", "pts"];
+    this.slots = [curveSlot(app, "Round edge or arc", () => this.c, (c) => ((this.c = c), (this.pts = curvePoints(app, c)), this.sync()))];
+    this.finishWhenPicked = true;
+  }
+  protected make(): Vec3 | null {
+    const p = this.pts;
+    if (p.length < 3 || this.c?.line) return null;
+    const n = p.length;
+    return circleCentre(p[0], p[Math.floor(n / 3)], p[Math.floor((2 * n) / 3)]);
+  }
+  protected hint(): string {
+    if (this.c && !this.make()) return "⚠ That one is straight: tap a round edge, a circle or an arc";
+    return "Tap a round edge, a circle or an arc: the point goes at its centre.";
   }
 }

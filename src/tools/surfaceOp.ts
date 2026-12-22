@@ -5,7 +5,7 @@ import type { SimplifyFeature, SurfaceFeature, UcsFeature, Vec3 } from "../doc/t
 import { ucsFrame } from "../doc/ucs";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp, type Slot } from "./featureOp";
-import { facesSlot } from "./slots";
+import { curvesSlot, facesSlot } from "./slots";
 import { edgeRefOf, type AppContext, type Sel } from "./tool";
 
 type Op = SurfaceFeature["op"];
@@ -17,6 +17,14 @@ const HINTS: Record<Op, string> = {
   offset: "Tap the faces, then type how far out (in, for less than 0) the surface copied from them goes.",
   ruled: "Tap two edges: the surface of straight lines from one to the other.",
   trim: "Tap the surface, then the body to cut it with: what is outside that body is kept (or inside).",
+  boundary: "Tap three or four curves or edges that close a loop: a smooth surface spans them, each exactly along its edge.",
+  blend: "Tap two edges (of surfaces or bodies): a smooth surface bridges them, carrying on from the faces beside them.",
+  match: "Tap the surface to bend, then the edge it should meet: its nearest side is moved onto the edge, the rest following smoothly.",
+  fair: "Tap a surface: its bumps and ripples smoothed out, its edges kept where they are.",
+  untrim: "Tap faces: each is given back its whole surface - holes filled, cut-away corners back.",
+  flip: "Tap a surface body: its faces turned the other way (its normals flipped).",
+  midsurface: "Tap the faces of one side of a thin wall: the surface halfway through it (thickness 0: measured from the face opposite).",
+  round: "Tap the surfaces that meet: a round of that radius along where they meet, sewn into one.",
 };
 
 /** A slot for bodies, tapped by any of their faces or edges. */
@@ -42,9 +50,38 @@ export class SurfaceOp extends FeatureOp<SurfaceFeature> {
   readonly id = "surface";
 
   constructor(app: AppContext, op: Op, start: Partial<SurfaceFeature> = {}, existing?: SurfaceFeature) {
-    super(app, { ...app.store.newIdentity("surface"), type: "surface", op, ...(op === "offset" ? { distance: 5 } : {}), ...start } as SurfaceFeature, existing);
+    const starts: Partial<SurfaceFeature> = op === "offset" ? { distance: 5 } : op === "blend" ? { continuity: "g1", tension: 1 } : op === "match" ? { continuity: "g0" } : op === "fair" ? { passes: 10 } : op === "midsurface" ? { distance: 0 } : op === "round" ? { distance: 2 } : {};
+    super(app, { ...app.store.newIdentity("surface"), type: "surface", op, ...starts, ...start } as SurfaceFeature, existing);
     const f = this.feature;
-    if (op === "stitch") this.slots = [bodiesSlot("Surfaces", () => f.bodies ?? [], (b) => (f.bodies = b), true)];
+    const edgesSlot = (label: string, most: number): Slot => ({
+      label,
+      multi: most > 1,
+      describe: () => (most > 1 ? `${f.edges?.length ?? 0} of ${most} edges` : f.edges?.length ? "Edge" : "Tap an edge"),
+      filled: () => (f.edges?.length ?? 0) === most,
+      pick: { profiles: false, planes: false, axes: false },
+      shows: () => [],
+      accept: (hit) => {
+        if (hit.kind !== "edge") return false;
+        const ref = edgeRefOf(app, hit);
+        if (!ref) return false;
+        f.edges = [...(most > 1 ? (f.edges ?? []) : []), ref].slice(-most);
+        return true;
+      },
+    });
+    const oneFace = (label: string): Slot => {
+      const base = facesSlot(app, label, () => f.faces ?? [], (r) => (f.faces = r.slice(-1)));
+      return { ...base, multi: false };
+    };
+    if (op === "stitch" || op === "round") this.slots = [bodiesSlot("Surfaces", () => f.bodies ?? [], (b) => (f.bodies = b), true)];
+    else if (op === "flip") this.slots = [bodiesSlot("Body", () => (f.body ? [f.body] : []), (b) => (f.body = b[0]), false)];
+    else if (op === "boundary") this.slots = [curvesSlot(app, "Curves round it", () => f.paths ?? [], (p) => (f.paths = p))];
+    else if (op === "blend") this.slots = [edgesSlot("Edges", 2)];
+    else if (op === "match") {
+      const face = oneFace("Surface to bend");
+      this.slots = [{ ...face, accept: (hit) => !!face.accept(hit) && ((this.active = 1), true) }, edgesSlot("Edge to meet", 1)];
+    }
+    else if (op === "fair") this.slots = [oneFace("Surface")];
+    else if (op === "untrim" || op === "midsurface") this.slots = [facesSlot(app, "Faces", () => f.faces ?? [], (r) => (f.faces = r))];
     else if (op === "unstitch") this.slots = [bodiesSlot("Body", () => (f.body ? [f.body] : []), (b) => (f.body = b[0]), false)];
     else if (op === "extract" || op === "offset") this.slots = [facesSlot(app, "Faces", () => f.faces ?? [], (r) => (f.faces = r))];
     else if (op === "trim")
@@ -79,6 +116,16 @@ export class SurfaceOp extends FeatureOp<SurfaceFeature> {
   protected items(): PanelItem[] {
     const f = this.feature;
     if (f.op === "offset") return [this.num("Distance", "distance", "length")];
+    const pick = (label: string, opts: { id: string; label: string }[], value: string, set: (id: string) => void): PanelItem => ({ type: "choice", label, options: opts, value, onChange: (id) => (set(id), this.render(), this.update()) });
+    if (f.op === "blend")
+      return [
+        pick("Carries on", [{ id: "g1", label: "Tangent (G1)" }, { id: "g2", label: "Curvature (G2)" }], f.continuity ?? "g1", (id) => (f.continuity = id === "g2" ? "g2" : "g1")),
+        this.num("Tension", "tension", "number", { min: 0.1 }),
+      ];
+    if (f.op === "match") return [pick("Meets", [{ id: "g0", label: "Touching (G0)" }, { id: "g1", label: "Tangent (G1)" }], f.continuity ?? "g0", (id) => (f.continuity = id === "g1" ? "g1" : "g0"))];
+    if (f.op === "fair") return [this.num("Smoothing passes", "passes", "number", { min: 1 })];
+    if (f.op === "midsurface") return [this.num("Wall thickness (0: measured)", "distance", "length", { min: 0 })];
+    if (f.op === "round") return [this.num("Radius", "distance", "length", { min: 0 })];
     if (f.op === "trim")
       return [{ type: "choice", label: "Keep", options: [{ id: "outside", label: "Outside" }, { id: "inside", label: "Inside" }], value: f.keep ?? "outside", onChange: (id) => ((f.keep = id === "inside" ? "inside" : undefined), this.render(), this.update()) }];
     return [];
@@ -99,6 +146,20 @@ export class SurfaceOp extends FeatureOp<SurfaceFeature> {
         return f.edges?.length === 2;
       case "trim":
         return !!f.body && !!f.tool && f.body !== f.tool;
+      case "boundary":
+        return (f.paths?.length ?? 0) > 0;
+      case "blend":
+        return f.edges?.length === 2;
+      case "match":
+        return !!f.faces?.length && f.edges?.length === 1;
+      case "fair":
+      case "untrim":
+      case "midsurface":
+        return !!f.faces?.length;
+      case "flip":
+        return !!f.body;
+      case "round":
+        return !!f.bodies?.length && (f.distance ?? 0) > 0;
     }
   }
 }

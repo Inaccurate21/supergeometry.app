@@ -630,7 +630,7 @@ export interface SplitFeature extends FeatureBase {
 
 /** Construction plane. Optionally follows a face (offset along its normal). */
 /** How a construction plane was made (its mark on screen says so). */
-export type PlaneKind = "offset" | "mid" | "3pt" | "curve" | "perp" | "angle" | "parallel" | "tangent";
+export type PlaneKind = "offset" | "mid" | "3pt" | "curve" | "perp" | "angle" | "parallel" | "tangent" | "2lines" | "linePoint" | "pointNormal";
 
 export interface PlaneFeature extends FeatureBase {
   type: "plane";
@@ -665,7 +665,7 @@ export interface ConstructPointFeature extends FeatureBase {
   type: "cpoint";
   at: Vec3;
   /** What it was put on (its icon): anywhere, a corner, a centre, an edge's middle, between two points. */
-  kind?: "free" | "corner" | "centre" | "mid" | "between";
+  kind?: "free" | "corner" | "centre" | "mid" | "between" | "along" | "average" | "linePlane" | "planes3" | "lines2" | "circle";
 }
 
 /** A body imported from a file. The file content travels inside the project. */
@@ -1707,11 +1707,27 @@ export const fillEdgeKey = (r: EdgeRef): string => `${r.body}@${r.mid.map((x) =>
  * - extract: copies of faces, a surface body of their own;
  * - offset: copies of faces moved out along their normals `distance` (in for less than 0), a surface body of their own;
  * - ruled: the surface of straight lines from one edge to another, a body of its own;
- * - trim: a surface body cut by another body - what is outside it kept (or inside, `keep`).
+ * - trim: a surface body cut by another body - what is outside it kept (or inside, `keep`);
+ * - boundary: a surface spanning three or four curves or edges that close a loop (`paths`), a body of its own;
+ * - blend: a smooth surface bridging two edges (`edges`), carrying on from the faces beside them (G1 or G2), a body of its own;
+ * - match: a surface face (`faces[0]`) bent so its nearest side lies on an edge (`edges[0]`), G0 or G1 to the face beyond;
+ * - fair: a surface face (`faces[0]`) smoothed `passes` times, its edges kept;
+ * - untrim: faces (`faces`) given back their whole surface (holes and cut-away corners filled);
+ * - flip: a body (`body`) with its faces turned the other way;
+ * - midsurface: the surface halfway through a thin wall: from the faces of one side (`faces`), `distance` the wall's thickness (0: measured);
+ * - round: a round of `distance` radius where surface bodies (`bodies`) meet, sewn into the first.
  */
 export interface SurfaceFeature extends FeatureBase {
   type: "surface";
-  op: "stitch" | "unstitch" | "extract" | "offset" | "ruled" | "trim";
+  op: "stitch" | "unstitch" | "extract" | "offset" | "ruled" | "trim" | "boundary" | "blend" | "match" | "fair" | "untrim" | "flip" | "midsurface" | "round";
+  /** boundary: the curves round it. */
+  paths?: PathRef[];
+  /** blend, match: how smoothly it carries on from the faces beside (match: g0 or g1). */
+  continuity?: "g0" | "g1" | "g2";
+  /** blend: how far the faces' slopes reach into it (1: as far as the gap is wide). */
+  tension?: number;
+  /** fair: how many smoothing passes. */
+  passes?: number;
   /** stitch: the bodies sewn together (into the first). */
   bodies?: string[];
   /** unstitch, trim: the body changed. */

@@ -78,6 +78,7 @@ import { coneApexV, rotaryFace, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern, plateAtEdge, thicknessAt } from "./sheetMetal";
 import { beadParts, flangeSection, holeOutline, perforateCentres, perforateFault, pressFault, pressParts } from "./sheetPlus";
+import { blendGrid, bumpiness, chainSides, coonsGrid, fairGrid, faceGrid, flipped, gridFace, matchGrid, nearestSide, outAcross, resample, roundShared, untrimFace } from "./surfacePlus";
 import { chainLoops, pinSpots } from "../production/cutting";
 import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pulleySizes, supportSpots, twoCircleHull, type P2 } from "./generators";
 import { bevelSizes, centreDistance, gearFault, gearOutline, helicalTwist, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot, wormSizes } from "./gear";
@@ -7095,6 +7096,122 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           bodies.set(f.id, ruled(a, b));
           return;
         }
+        case "boundary": {
+          const sides = (f.paths ?? []).flatMap((p) => surfaceEdgesOf(p, ctx)).map((e) => edgePoints(e));
+          if (sides.length < 3 || sides.length > 4) throw new Error(`Pick 3 or 4 curves or edges round the surface (${sides.length} picked)`);
+          const size = Math.max(...sides.flat().map((p) => Math.max(...p.map(Math.abs))), 1);
+          const loop = chainSides(sides, size * 1e-4 + 1e-6);
+          if (!loop) throw new Error("The curves don't close a loop: each must start where another ends");
+          bodies.set(f.id, looseFaces([gridFace(coonsGrid(loop, 24), size * 1e-5)]));
+          return;
+        }
+        case "blend": {
+          if (f.edges?.length !== 2) throw new Error("Pick two edges to bridge");
+          const picked = f.edges.map((r) => {
+            const body = need(bodies, r.body);
+            const e = resolveEdge(body, r);
+            return { e, body, pts: resample(edgePoints(e), 24) };
+          });
+          // Of the faces beside each edge (a solid's edge has two), the one that carries on toward the other edge.
+          const sides = picked.map((s, k) => {
+            const there = picked[1 - k].pts[12];
+            const face = faceToward(s.body, s.e, s.pts, there);
+            if (!face) throw new Error("An edge picked is on no face");
+            return { pts: s.pts, face };
+          });
+          const [A, B] = sides;
+          if (len(sub(A.pts[0], B.pts[0])) + len(sub(A.pts[23], B.pts[23])) > len(sub(A.pts[0], B.pts[23])) + len(sub(A.pts[23], B.pts[0]))) B.pts.reverse();
+          const across = (s: { pts: Vec3[]; face: Face }) =>
+            s.pts.map((p, i) => {
+              const t = sub(s.pts[Math.min(i + 1, s.pts.length - 1)], s.pts[Math.max(i - 1, 0)]);
+              const n = s.face.normalAt(p).toTuple() as Vec3;
+              return outAcross(t, n, sub(s.face.center.toTuple() as Vec3, p));
+            });
+          const kind = f.continuity === "g2" ? "g2" : "g1";
+          const size = Math.max(...[...A.pts, ...B.pts].map((p) => Math.max(...p.map(Math.abs))), 1);
+          if (A.pts.every((p, i) => len(sub(p, B.pts[i])) < size * 1e-6)) throw new Error("Pick two different edges, apart");
+          bodies.set(f.id, looseFaces([gridFace(blendGrid(A.pts, across(A), B.pts, across(B), 16, kind, f.tension ?? 1), size * 1e-5)]));
+          return;
+        }
+        case "match": {
+          const r = f.faces?.[0];
+          const er = f.edges?.[0];
+          if (!r || !er) throw new Error("Pick the surface to bend, then the edge it should meet");
+          const body = need(bodies, r.body);
+          const face = resolveFace(body, r);
+          const other = need(bodies, er.body);
+          const e = resolveEdge(other, er);
+          const tgt = edgePoints(e);
+          const rows = faceGrid(face, 24);
+          const { side } = nearestSide(rows, tgt);
+          let acr: Vec3[] | undefined;
+          if (f.continuity === "g1") {
+            const pts = resample(tgt, 24);
+            const beyond = faceToward(other, e, pts, face.center.toTuple() as Vec3, er.body === r.body ? face : undefined);
+            if (!beyond) throw new Error("No face beyond that edge to carry on from (G1): pick G0, or an edge of a face");
+            acr = pts.map((p, i) => scale(outAcross(sub(pts[Math.min(i + 1, 23)], pts[Math.max(i - 1, 0)]), beyond.normalAt(p).toTuple() as Vec3, sub(beyond.center.toTuple() as Vec3, p)), 1));
+          }
+          const size = Math.max(...rows.flat().map((p) => Math.max(...p.map(Math.abs))), 1);
+          const made = gridFace(matchGrid(rows, side, tgt, acr), size * 1e-5);
+          bodies.set(r.body, swapFace(body, face, made));
+          return;
+        }
+        case "fair": {
+          const r = f.faces?.[0];
+          if (!r) throw new Error("Pick the surface to smooth");
+          const body = need(bodies, r.body);
+          const face = resolveFace(body, r);
+          const rows = faceGrid(face, 24);
+          const passes = Math.max(1, Math.min(200, Math.round(f.passes ?? 10)));
+          const smooth = fairGrid(rows, passes, 0.5);
+          const size = Math.max(...rows.flat().map((p) => Math.max(...p.map(Math.abs))), 1);
+          editNotes.push(`Bumps ${bumpiness(rows).toFixed(3)} → ${bumpiness(smooth).toFixed(3)} mm.`);
+          bodies.set(r.body, swapFace(body, face, gridFace(smooth, size * 1e-5)));
+          return;
+        }
+        case "untrim": {
+          if (!f.faces?.length) throw new Error("Pick the faces to give back whole");
+          for (const id of new Set(f.faces.map((x) => x.body))) {
+            let body = need(bodies, id);
+            const solid = subShapes(body, "SOLID").length > 0;
+            for (const r of f.faces.filter((x) => x.body === id)) {
+              const face = resolveFace(body, r);
+              body = swapFace(body, face, untrimFace(face, Math.max(sizeOf(body) * 1e-6, 1e-7)));
+            }
+            if (solid) editNotes.push("The solid became a surface body (its faces no longer close round it).");
+            bodies.set(id, body);
+          }
+          return;
+        }
+        case "flip": {
+          const body = need(bodies, f.body ?? "");
+          bodies.set(f.body!, flipped(body));
+          return;
+        }
+        case "midsurface": {
+          if (!f.faces?.length) throw new Error("Pick the faces of one side of the wall");
+          const body = need(bodies, f.faces[0].body);
+          const faces = f.faces.map((r) => resolveFace(body, r));
+          let t = Math.abs(f.distance ?? 0);
+          if (!(t > 1e-9)) {
+            t = thicknessAt(body, faces[0]);
+            if (!Number.isFinite(t) || !(t > 0)) throw new Error("No face lies opposite to measure the wall from: type its thickness");
+            editNotes.push(`Wall ${+t.toFixed(4)} mm thick.`);
+          }
+          bodies.set(f.id, offsetFaces(faces, -t / 2, tolOf(body) * 10));
+          return;
+        }
+        case "round": {
+          const ids = [...new Set(f.bodies ?? [])];
+          if (!ids.length) throw new Error("Pick the surfaces to round where they meet");
+          if (!((f.distance ?? 0) > 0)) throw new Error("The radius must be more than 0");
+          const parts = ids.map((id) => need(bodies, id));
+          const sewn = parts.length > 1 ? stitch(parts, Math.max(...parts.map(tolOf)) * 10) : parts[0];
+          const made = roundShared(sewn, f.distance!);
+          for (const id of ids.slice(1)) bodies.delete(id);
+          bodies.set(ids[0], made);
+          return;
+        }
         case "trim": {
           const body = need(bodies, f.body ?? "");
           const tool = need(bodies, f.tool ?? "");
@@ -8449,6 +8566,38 @@ function helicalSweep(wire: Wire, origin: Vec3, dir: Vec3, angle: number, travel
  * tangentially (G1) or with matching curvature (G2). Guides are curves it
  * passes through. The surface is an open body of its own.
  */
+/** The edges a picked path stands for: a body's edges, or a sketch's curves (each on its own where they don't join). */
+function surfaceEdgesOf(p: PathRef, ctx: Ctx): Edge[] {
+  if (p.kind === "edges") return p.edges.map((r) => resolveEdge(need(ctx.bodies, r.body), r));
+  const sketch = ctx.sketches.get(p.sketch);
+  if (!sketch) return pathWire(p, ctx).edges;
+  return p.entities.flatMap((e) => entitiesWire(sketch.entities, [e], sketch.plane).edges);
+}
+
+/**
+ * Of the faces beside an edge (a solid's edge has two), the one that would carry on toward a point: its direction
+ * across the edge, out of it, points most that way.
+ */
+function faceToward(body: Shape3D, e: Edge, pts: Vec3[], toward: Vec3, not?: Face): Face | undefined {
+  const mid = pts[Math.floor(pts.length / 2)];
+  const t = sub(pts[Math.min(pts.length - 1, Math.floor(pts.length / 2) + 1)], pts[Math.max(0, Math.floor(pts.length / 2) - 1)]);
+  const want = sub(toward, mid);
+  let best: { face: Face; d: number } | undefined;
+  for (const fc of body.faces) {
+    if (!fc.edges.some((x) => x.isSame(e)) || (not && fc.isSame(not))) continue;
+    const d = dot(outAcross(t, fc.normalAt(mid).toTuple() as Vec3, sub(fc.center.toTuple() as Vec3, mid)), want);
+    if (!best || d > best.d) best = { face: fc, d };
+  }
+  return best?.face;
+}
+
+/** A body with one face swapped for another: one face alone, that face; else its faces loose (a surface body). */
+function swapFace(body: Shape3D, face: Face, made: Face): Shape3D {
+  const faces = body.faces;
+  if (faces.length === 1) return looseFaces([made]);
+  return looseFaces(faces.map((fc) => (fc.isSame(face) ? made : fc)));
+}
+
 function fillNetwork(f: Extract<Feature, { type: "fill" }>, ctx: Ctx): Shape3D {
   if (!f.boundary.length) throw new Error("Pick the curves or edges round the surface");
   const oc = getOC();
