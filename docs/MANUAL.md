@@ -146,7 +146,8 @@ support).
 A body is always one piece. When a step leaves pieces standing apart (a cut right
 through a body, a shape added beside it, several shapes pulled up at once), each
 piece is a body of its own in Items: the piece that was the body keeps its name and
-colour, the others start with the same look. Use Union to make touching bodies one.
+colour, the others start with the same look. Each keeps its name and look when a
+size changes later. Use Union to make touching bodies one.
 A freeform and an imported file are left as they are.
 
 **The line at the bottom** is how every tool is reached. Tap part of the
