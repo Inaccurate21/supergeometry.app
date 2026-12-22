@@ -852,6 +852,20 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
 
   private names: { fillet: string; chamfer: string };
 
+  /** Round to bevel or back, the edges picked kept (by the choice on the card, or a drag across the edge). */
+  private setKind(kind: "fillet" | "chamfer"): void {
+    if (kind === this.feature.type) return;
+    this.feature.type = kind;
+    this.feature.name = this.names[kind];
+    // The other kind's own sizes go with it (a bevel kept a round's end radius, chord, smooth blend and corner
+    // setback, and a round a bevel's second distance, saved with the step though they did nothing).
+    const f = this.feature;
+    const theirs = kind === "chamfer" ? (["radius2", "chord", "g2", "full", "setback"] as const) : (["distance2", "angle"] as const);
+    for (const k of theirs) (delete f[k], this.setExpr(k, null));
+    this.render();
+    this.update();
+  }
+
   /** Fillets sit outside the edge (+), chamfers inside (−): dragging across the edge switches. */
   private signed(): number {
     return this.feature.type === "fillet" ? this.feature.radius : -this.feature.radius;
@@ -862,6 +876,21 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
   }
 
   protected items(): PanelItem[] {
+    // Round or bevel, switched without losing the edges picked.
+    const kind: PanelItem = {
+      type: "choice",
+      label: "Edge",
+      options: [
+        { id: "fillet", label: "Fillet" },
+        { id: "chamfer", label: "Chamfer" },
+      ],
+      value: this.feature.type,
+      onChange: (id) => this.setKind(id as "fillet" | "chamfer"),
+    };
+    return [kind, ...this.sizeItems()];
+  }
+
+  private sizeItems(): PanelItem[] {
     const f = this.feature;
     // Fillet: one radius, or one that runs from a start radius to an end one.
     // Chamfer: the same distance along both faces, or a different one along each.
@@ -1221,16 +1250,7 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
     const step = niceStep(this.app.view.cam.worldPerPixel(this.app.view.height) * 3);
     // Outward: a fillet; pulled in past the edge: a chamfer.
     const kind = raw >= 0 ? "fillet" : "chamfer";
-    if (kind !== this.feature.type) {
-      this.feature.type = kind;
-      this.feature.name = this.names[kind];
-      // The other kind's own sizes go with it (a bevel kept a round's end radius, chord, smooth blend and corner
-      // setback, and a round a bevel's second distance, saved with the step though they did nothing).
-      const f = this.feature;
-      const theirs = kind === "chamfer" ? (["radius2", "chord", "g2", "setback"] as const) : (["distance2"] as const);
-      for (const k of theirs) (delete f[k], this.setExpr(k, null));
-      this.render();
-    }
+    if (kind !== this.feature.type) this.setKind(kind);
     this.typedInto("radius", "");
     this.setRadius(r0 && Math.abs(raw - r0) < step / 2 ? Math.abs(r0) : Math.max(step, Math.round(Math.abs(raw) / step) * step));
     this.app.ui.setLabel(p.x, p.y, `${kind === "fillet" ? "Fillet" : "Chamfer"} ${fmtLen(this.feature.radius)}  · type a value`);

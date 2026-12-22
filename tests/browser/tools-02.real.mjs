@@ -282,6 +282,39 @@ await item(56, "Utwórz › Orientacja druku (2. ułożenie, Obróć w ten spos�
 // ============================================================================ 57-70: Modify
 await item(57, "Modyfikuj › Zaokrąglenie (krawędź, 3 mm)", async () => tapTool(["Modyfikuj", "Zaokrąglenie"], [EDGE], 3));
 await item(58, "Modyfikuj › Fazowanie (krawędź, 2 mm)", async () => tapTool(["Modyfikuj", "Fazowanie"], [EDGE], 2));
+// (Added with the comparison list, L41: a round switched to a bevel on the card, the edge picked kept.)
+await item(2041, "Modyfikuj › Zaokrąglenie › na karcie Fazowanie – ta sama krawędź", async () => {
+  const n0 = (await st(page)).steps;
+  await menu(page, "Modyfikuj", "Zaokrąglenie");
+  await sleep(450);
+  await clickAt(page, ...EDGE);
+  await sleep(1300);
+  const edges0 = await page.evaluate(() => JSON.stringify(window.sg.app.tool?.feature?.edges?.map((e) => e.mid)));
+  // (The choice opened on the card as a person does - KRAWĘDŹ, then Fazowanie in its list.)
+  await click(page, page.locator("button.sn-word.capped:visible", { hasText: /KRAWĘDŹ/i }).first());
+  await sleep(400);
+  const w = page.locator("button.sn-word:visible", { hasText: /^\s*Fazowanie\s*$/ }).first();
+  check(await w.count(), `no "Fazowanie" on the card: ${(await look("card")).line.slice(0, 200)}`);
+  await click(page, w);
+  await sleep(900);
+  const now = await page.evaluate(() => ({ type: window.sg.app.tool?.feature?.type, edges: JSON.stringify(window.sg.app.tool?.feature?.edges?.map((e) => e.mid)) }));
+  check(now.type === "chamfer" && now.edges === edges0, `after the switch: ${JSON.stringify(now)} (before: ${edges0})`);
+  await typeValue(page, 2);
+  if ((await st(page)).steps === n0) {
+    await page.keyboard.press("Enter");
+    await sleep(2200);
+  }
+  if ((await st(page)).tool !== "select") {
+    await page.keyboard.press("Escape");
+    await sleep(300);
+  }
+  const f = await page.evaluate(() => window.sg.app.store.doc.features.at(-1));
+  const s = await st(page);
+  check(!s.errors.length && f.type === "chamfer" && Math.abs(f.radius - 2) < 1e-9, `step ${JSON.stringify({ type: f.type, radius: f.radius })}, errors ${s.errors}`);
+  const ur = await undoRedo(page, n0);
+  check(ur.undone && ur.redone, JSON.stringify(ur));
+  return "Zaokrąglenie on an edge, Fazowanie picked on the card: the same edge, now a bevel; 2 typed: a 2 mm chamfer step, Undo/Redo";
+});
 await item(59, "Modyfikuj › Skorupa (górna ściana, 2 mm)", async () => tapTool(["Modyfikuj", "Skorupa"], [TOP], 2));
 await item(60, "Modyfikuj › Odsuń ścianę (górna, 3 mm)", async () => tapTool(["Modyfikuj", "Odsuń ścianę"], [TOP], 3));
 await item(61, "Modyfikuj › Pochylenie (ściana przednia, 5°)", async () => tapTool(["Modyfikuj", "Pochylenie"], [FRONT], 5, { label: "Kąt", before: async () => { await click(page, page.locator("button.sn-word:visible", { hasText: /Płaszczyzna stała/i }).first()); await sleep(400); await clickAt(page, ...TOP); await sleep(1300); } }));
