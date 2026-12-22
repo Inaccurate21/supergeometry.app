@@ -9202,5 +9202,8 @@
  "Add point": "Dodaj punkt",
  "Print 1:1": "Drukuj 1:1",
  "a template at true size": "szablon w skali 1:1",
- "Nothing to print: draw something first": "Nie ma czego drukować: najpierw coś narysuj"
+ "Nothing to print: draw something first": "Nie ma czego drukować: najpierw coś narysuj",
+ "Fewer points (within tolerance)": "Mniej punktów (w tolerancji)",
+ "It can't do with fewer points within that tolerance": "W tej tolerancji nie da się mniejszą liczbą punktów",
+ "{0} points → {1}, within {2} mm": "{0} punktów → {1}, w tolerancji {2} mm"
 }

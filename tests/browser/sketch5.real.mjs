@@ -572,6 +572,29 @@ await item(9, "Szkic › Modyfikuj › Drukuj 1:1 (szablon w prawdziwej wielkoś
   return `a circle Ø 40 on the print window's preview: ${r2(m.w)} × ${r2(m.h)} mm on paper ${m.paper.join(" × ")} mm`;
 });
 
+// Spline: fewer points within a tolerance --------------------------------------------------------------
+await item(10, "Szkic › splajn › Mniej punktów (w tolerancji)", async () => {
+  // 9 points on a gentle arc (r 40 round (0, -30)).
+  const pts = Array.from({ length: 9 }, (_, i) => {
+    const a = Math.PI / 2 + ((i - 4) / 4) * 0.6;
+    return [Math.round(40 * Math.cos(a) * 10) / 10, Math.round((40 * Math.sin(a) - 30) * 10) / 10];
+  });
+  await draw(["Rysuj", "Splajn"], pts, { enter: true });
+  await noTool();
+  const sp0 = (await ents()).find((e) => e.kind === "spline");
+  await at(sp0.points[2][0], sp0.points[2][1] - 0.1, 600);
+  await val("Tolerancja", 0.5);
+  await clickText("Mniej punktów");
+  await sleep(500);
+  const sp1 = (await ents()).find((e) => e.kind === "spline");
+  const en = await english();
+  const t = await toastText();
+  check(!en, `English: ${en}`);
+  check(sp1.points.length < sp0.points.length && sp1.points.length >= 2, `points ${sp0.points.length} -> ${sp1.points.length}; "${t}"`);
+  check(dist(sp1.points[0], sp0.points[0]) < 1e-6 && dist(sp1.points.at(-1), sp0.points.at(-1)) < 1e-6, "ends moved");
+  return `${sp0.points.length} → ${sp1.points.length} points within 0.5 mm, ends kept; "${t.trim()}"`;
+});
+
 // ------------------------------------------------------------------------------------------------ the end
 const failed = t.finish([]);
 writeFileSync(join(SHOTS, "sketch5-results.json"), JSON.stringify({ results, blocked: [...new Set(blocked)] }, null, 1));

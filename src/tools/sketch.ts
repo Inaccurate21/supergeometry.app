@@ -93,7 +93,7 @@ import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withou
 import { applyRepeats, REPEAT_MOST } from "../sketch/repeat";
 import { gridOutlines, qrModules, type QrLevel } from "../sketch/qrOutline";
 import { nacaPoints } from "../sketch/airfoil";
-import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, arcSlotCurves, bisectorLine, lineThrough, sketchReport, smallGaps, spiralPoints, splineAddPoint, splineRemovePoint, splineReverse, tangentCircle, tangentLine } from "../sketch/sketchExtras";
+import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, arcSlotCurves, bisectorLine, lineThrough, sketchReport, smallGaps, spiralPoints, splineAddPoint, splineRemovePoint, splineReverse, splineSimplify, tangentCircle, tangentLine } from "../sketch/sketchExtras";
 import { pickFile } from "../io/insert";
 import { sketchApart, type Clip, type ClipSketch } from "../doc/clip";
 import { edgeRefOf, edgesOfFace, hitToSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tool";
@@ -251,7 +251,7 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { line: "2pt" as "2pt" | "mid" | ConLine, conAngle: 45, arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt" | "tan2" | "tan3", tanR: 5, corner: "round" as "round" | "chamfer" | "dogbone", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center" | "arc3", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette" | "section" | "faceCurves", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge", polygonRegular: false };
+const memory = { line: "2pt" as "2pt" | "mid" | ConLine, conAngle: 45, fitTol: 0.05, arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt" | "tan2" | "tan3", tanR: 5, corner: "round" as "round" | "chamfer" | "dogbone", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center" | "arc3", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette" | "section" | "faceCurves", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge", polygonRegular: false };
 
 /** The last equation curve typed: the next starts from it. */
 let equationMemory = { x: "20*cos(t)", y: "10*sin(t)", t0: "0", t1: "2*pi", n: "48" };
@@ -1157,6 +1157,17 @@ export class SketchTool implements Tool {
     this.selected = new Set([e.id]);
     this.selectionChanged();
     return true;
+  }
+
+  private simplifySpline(id: string): void {
+    const e = this.entities.find((x) => x.id === id);
+    if (!e || e.kind !== "spline") return;
+    const n0 = e.points.length;
+    const out = splineSimplify(e, memory.fitTol, this.constraints);
+    if (!out) return this.app.ui.toast("It can't do with fewer points within that tolerance");
+    this.commit(this.entities.map((x) => (x.id === id ? out.spline : x)), out.constraints);
+    this.selectionChanged();
+    this.app.ui.toast(`${n0} points → ${out.spline.points.length}, within ${memory.fitTol} mm`);
   }
 
   private reverseSpline(id: string): void {
@@ -10401,6 +10412,12 @@ export class SketchTool implements Tool {
             { type: "button", label: this.splineEdit?.id === id && this.splineEdit.how === "add" ? "Add point: tap the spline" : "Add point", icon: "point", onClick: () => this.startSplineEdit(id, "add") } as PanelItem,
             { type: "button", label: this.splineEdit?.id === id && this.splineEdit.how === "remove" ? "Remove point: tap the point" : "Remove point", icon: "trash", onClick: () => this.startSplineEdit(id, "remove") } as PanelItem,
             { type: "button", label: "Reverse direction", icon: "mirror", onClick: () => this.reverseSpline(id) } as PanelItem,
+            ...(e.mode === "fit" && e.points.length > 3
+              ? [
+                  { type: "number", label: "Tolerance", value: memory.fitTol, kind: "length", min: 0.001, onInput: (v: number) => void (memory.fitTol = Math.max(0.001, v)) } as PanelItem,
+                  { type: "button", label: "Fewer points (within tolerance)", icon: "spline", onClick: () => this.simplifySpline(id) } as PanelItem,
+                ]
+              : []),
           ]
         : []),
       { type: "button", label: "Delete", icon: "trash", onClick: () => this.deleteSelected() },

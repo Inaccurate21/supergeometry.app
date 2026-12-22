@@ -1,6 +1,7 @@
 // Spline editing (select a spline › Add point / Remove point / Reverse): src/sketch/sketchExtras.ts.
 import type { SketchConstraint, SketchEntity } from "../src/doc/types";
-import { splineAddPoint, splineRemovePoint, splineReverse } from "../src/sketch/sketchExtras";
+import { fitWithin, splineAddPoint, splineRemovePoint, splineReverse, splineSimplify } from "../src/sketch/sketchExtras";
+import { splinePoints } from "../src/sketch/curves";
 import { check, done } from "./kit";
 
 type Sp = Extract<SketchEntity, { kind: "spline" }>;
@@ -24,4 +25,28 @@ check("closed with three: nothing to remove", splineRemovePoint({ ...s, closed: 
 const v = splineReverse(s, cs);
 check("reverse: points the other way, leads swapped", v.spline.points[0][0] === 30 && v.spline.points[3][0] === 0 && v.spline.ends![0]![0] === 35 && v.spline.ends![1] === null, v.spline);
 check("…references follow (k0→k3, k2→k1, k3→k0)", v.constraints[0].pts![0].p === "k3" && v.constraints[1].pts![0].p === "k1" && v.constraints[2].pts![0].p === "k0");
+
+// Fit within a tolerance: 201 samples of a sine wave (amplitude 10, 100 long) -> a handful of points, within 0.05.
+const wave = Array.from({ length: 201 }, (_, i) => [i / 2, 10 * Math.sin((i / 2 / 100) * 2 * Math.PI)] as [number, number]);
+const fit = fitWithin(wave, 0.05);
+const run = splinePoints(fit, false, "fit", 32);
+const segD = (p: [number, number], a: [number, number], b: [number, number]) => {
+  const v = [b[0] - a[0], b[1] - a[1]];
+  const L2 = v[0] * v[0] + v[1] * v[1];
+  const t = L2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * v[0] + (p[1] - a[1]) * v[1]) / L2)) : 0;
+  return Math.hypot(a[0] + v[0] * t - p[0], a[1] + v[1] * t - p[1]);
+};
+const off = Math.max(...wave.map((p) => Math.min(...run.slice(1).map((q, k) => segD(p, run[k], q)))));
+check("201 points of a sine wave -> a tenth as many, every sample within 0.05 (+ sampling)", fit.length <= 20 && fit.length >= 4 && off < 0.055, [fit.length, off]);
+check("…its ends the wave's ends", fit[0][0] === 0 && fit[fit.length - 1][0] === 100);
+const loose = fitWithin(wave, 2);
+check("a looser tolerance (2): fewer points", loose.length < fit.length, [loose.length, fit.length]);
+// A spline of 40 points along a circle's quarter, simplified to 0.01: far fewer, its end constraint kept.
+const q: Sp = { id: "q", kind: "spline", mode: "fit", closed: false, points: Array.from({ length: 40 }, (_, i) => [20 * Math.cos((i / 39) * Math.PI / 2), 20 * Math.sin((i / 39) * Math.PI / 2)] as [number, number]) };
+const qc: SketchConstraint[] = [{ id: "e", type: "coincident", pts: [{ e: "q", p: "k39" }, { e: "o", p: "a" }] }, { id: "m", type: "fix", pts: [{ e: "q", p: "k20" }], at: [0, 0] }];
+const simp = splineSimplify(q, 0.01, qc)!;
+const sr = splinePoints(simp.spline.points, false, "fit", 32);
+const worst = Math.max(...sr.map((p) => Math.abs(Math.hypot(p[0], p[1]) - 20)));
+check("40 points on a quarter circle -> under half as many, still on the circle within 0.02", !!simp && simp.spline.points.length < 20 && worst < 0.02, [simp?.spline.points.length, worst]);
+check("…the end's constraint follows it (k39 -> the new last point), the middle one's Fix gone", simp.constraints.length === 1 && simp.constraints[0].pts![0].p === `k${simp.spline.points.length - 1}`, simp.constraints);
 done();

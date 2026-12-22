@@ -5,7 +5,7 @@
 import type { PointRef, SketchConstraint, SketchEntity, Vec2, Vec3 } from "../doc/types";
 import { entityPrims, evalPrim, primSegments } from "./curves";
 import { definedCurves, pointsOf, solve } from "./constraints";
-import { arcFrom3 } from "./curves";
+import { arcFrom3, splinePoints } from "./curves";
 import { connectedChain, rotateXf, transformEntity, type Xf } from "./edit";
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -600,4 +600,57 @@ export function splineReverse(s: Spline, cs: SketchConstraint[]): { spline: Spli
   const renum = (r: PointRef): PointRef => (r.e === s.id && /^k\d+$/.test(r.p) ? { e: r.e, p: `k${n - 1 - Number(r.p.slice(1))}` } : r);
   const ends = s.ends ? ([s.ends[1], s.ends[0]] as [Vec2 | null, Vec2 | null]) : undefined;
   return { spline: { ...s, points, ...(ends ? { ends } : {}), ...(s.z ? { z: [...s.z].reverse() } : {}) }, constraints: cs.map((c) => (c.pts ? { ...c, pts: c.pts.map(renum) } : c)) };
+}
+
+/**
+ * A curve through as few of `samples` as will do: a spline through its points ("fit") that stays within `tol` of
+ * every sample. Points are added where it strays most until none strays farther. (Traced, imported or many-pointed
+ * splines made light: easier to drag, smoother.) Its ends stay the samples' ends.
+ */
+export function fitWithin(samples: Vec2[], tol: number, closed = false): Vec2[] {
+  const n = samples.length;
+  if (n <= 2 || !(tol > 0)) return samples.map((p) => [...p] as Vec2);
+  const keep = new Set<number>(closed ? [0, Math.floor(n / 3), Math.floor((2 * n) / 3)] : [0, n - 1]);
+  const segDist = (p: Vec2, a: Vec2, b: Vec2) => {
+    const v: Vec2 = [b[0] - a[0], b[1] - a[1]];
+    const L2 = v[0] * v[0] + v[1] * v[1];
+    const t = L2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * v[0] + (p[1] - a[1]) * v[1]) / L2)) : 0;
+    return Math.hypot(a[0] + v[0] * t - p[0], a[1] + v[1] * t - p[1]);
+  };
+  for (let guard = 0; guard < n; guard++) {
+    const idx = [...keep].sort((a, b) => a - b);
+    const pts = idx.map((i) => samples[i]);
+    const curve = splinePoints(pts, closed, "fit", 24);
+    let worst = -1;
+    let worstD = tol;
+    for (let i = 0; i < n; i++) {
+      if (keep.has(i)) continue;
+      let d = Infinity;
+      for (let k = 0; k + 1 < curve.length; k++) d = Math.min(d, segDist(samples[i], curve[k], curve[k + 1]));
+      if (d > worstD) {
+        worstD = d;
+        worst = i;
+      }
+    }
+    if (worst < 0) return pts.map((p) => [...p] as Vec2);
+    keep.add(worst);
+  }
+  return samples.map((p) => [...p] as Vec2);
+}
+
+/** A spline made lighter: as few of its own points as keep it within `tol` of where it ran. */
+export function splineSimplify(s: Spline, tol: number, cs: SketchConstraint[]): { spline: Spline; constraints: SketchConstraint[] } | null {
+  if (s.mode !== "fit" || s.points.length <= (s.closed ? 3 : 2)) return null;
+  const run = splinePoints(s.points, s.closed, "fit", 8, s.ends);
+  const samples = s.closed ? run.slice(0, -1) : run;
+  const pts = fitWithin(samples, tol, s.closed);
+  if (pts.length >= s.points.length) return null;
+  // Constraints on its points between the ends go (those points are no more); its ends keep theirs.
+  const last = s.points.length - 1;
+  const endRef = (r: PointRef) => r.e !== s.id || !/^k\d+$/.test(r.p) || (!s.closed && (r.p === "k0" || r.p === `k${last}`));
+  const constraints = cs.filter((c) => !c.pts || c.pts.every(endRef)).map((c) => (c.pts ? { ...c, pts: c.pts.map((r) => (r.e === s.id && r.p === `k${last}` ? { e: r.e, p: `k${pts.length - 1}` } : r)) } : c));
+  // (Heights off the plane went with the points they were for.)
+  const { z: _z, ...flat } = s;
+  void _z;
+  return { spline: { ...flat, points: pts }, constraints };
 }
