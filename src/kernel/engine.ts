@@ -1043,6 +1043,46 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       }
       return out;
     }
+    case "latheProfile": {
+      // {body, axis?}: what turning needs of a round part: its axis (X, Y or Z: the one the part is round about -
+      // the other two sides alike - the longest if more are), and its profile there: the section through the axis,
+      // one side of it, as runs of [along the axis, radius].
+      const body = ctx.bodies.get(a.body as string);
+      if (!body) throw new Error("That body is not there");
+      const [lo, hi] = body.boundingBox.bounds as [Vec3, Vec3];
+      const size = [0, 1, 2].map((k) => hi[k] - lo[k]);
+      const round = [0, 1, 2].filter((k) => {
+        const [p, q] = [0, 1, 2].filter((j) => j !== k);
+        return Math.abs(size[p] - size[q]) <= 1e-3 * Math.max(size[p], size[q]) + 1e-6;
+      });
+      const asked = typeof a.axis === "number" ? (a.axis as number) : null;
+      const k = asked ?? round.sort((x, y) => size[y] - size[x])[0];
+      if (k === undefined) throw new Error("This part is not round about X, Y or Z: a lathe turns parts round about one axis");
+      const [u, w] = [0, 1, 2].filter((j) => j !== k);
+      const c = scale(add(lo, hi), 0.5);
+      const e = 0.005;
+      const sa: Vec3 = [lo[0] - 1, lo[1] - 1, lo[2] - 1];
+      const sb: Vec3 = [hi[0] + 1, hi[1] + 1, hi[2] + 1];
+      sa[w] = c[w] - e;
+      sb[w] = c[w] + e;
+      sa[u] = c[u];
+      const thin = fuzzyBoolean("common", body, makeBox(sa, sb) as Shape3D);
+      const runs: [number, number][][] = [];
+      for (const face of thin.faces) {
+        if (face.geomType !== "PLANE") continue;
+        const n = norm(face.normalAt().toTuple() as Vec3);
+        if (n[w] < 0.999) continue;
+        for (const ed of face.edges) {
+          // (The radius from the axis itself: the face lies a hair to one side of it.)
+          const pts = edgePoints(ed).map((p) => [p[k], Math.sign(p[u] - c[u]) * Math.hypot(p[u] - c[u], p[w] - c[w])] as [number, number]);
+          // (The cut along the axis itself is not the outside.)
+          if (pts.every((p) => Math.abs(p[1]) < 2 * e)) continue;
+          runs.push(pts);
+        }
+      }
+      if (!runs.length) throw new Error("The part has no profile to turn");
+      return { profile: runs, axis: k, length: size[k], radius: size[u] / 2, round: round.includes(k) };
+    }
     case "millPart": {
       // {body}: what 2.5D milling needs of it, from above (Z up): its top and bottom, the faces looking up below
       // its top (the pockets' floors, the steps) with their outlines in X, Y, and its outline (its bottom face's).

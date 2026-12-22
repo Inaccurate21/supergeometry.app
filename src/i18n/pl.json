@@ -9416,5 +9416,22 @@
  "A cone, Ø{0} to Ø{1} mm: tilt the rotary {2}° so its side lies level; X runs {3} mm along it.": "Stożek, od Ø{0} do Ø{1} mm: pochyl obrotnicę o {2}°, by jego bok leżał poziomo; X biegnie {3} mm wzdłuż niego.",
  "A cylinder Ø{0} mm, {1} mm long (X along it).": "Walec Ø{0} mm, długość {1} mm (X wzdłuż niego).",
  "Set the rotary to Ø{0} mm: once round is {1} mm of Y.": "Ustaw obrotnicę na Ø{0} mm: jeden obrót to {1} mm w Y.",
- "Rotary's diameter": "Średnica na obrotnicy"
+ "Rotary's diameter": "Średnica na obrotnicy",
+ "Turning (Lathe)": "Toczenie (tokarka)",
+ "Turning": "Toczenie",
+ "Close Turning": "Zamknij Toczenie",
+ "Turning (tap the round part)": "Toczenie (kliknij część obrotową)",
+ "a round part turned from bar: roughing and finishing passes as G-code": "część obrotowa toczona z pręta: przejścia zgrubne i wykańczające jako G-code",
+ "Tap the round part to turn first": "Najpierw kliknij część obrotową do toczenia",
+ "Round about {0}: {1} mm long, Ø{2} at most; stock Ø{3}": "Obrotowa wokół {0}: długość {1} mm, maks. Ø{2}; pręt Ø{3}",
+ "{0} roughing passes · cut {1} m · about {2} min": "Przejść zgrubnych: {0} · skrawanie {1} m · ok. {2} min",
+ "X a diameter; Z 0 the part's free end (its high end along the axis), the chuck toward Z-. Bores inside are not turned.": "X to średnica; Z 0 to wolny koniec części (wyższy koniec wzdłuż osi), uchwyt w stronę Z-. Otwory wewnątrz nie są toczone.",
+ "Stock on the radius": "Naddatek pręta na promieniu",
+ "Pass depth (radius)": "Głębokość przejścia (promień)",
+ "Finishing allowance": "Naddatek na wykańczanie",
+ "Face the end first": "Najpierw splanuj czoło",
+ "This part is not round about X, Y or Z: a lathe turns parts round about one axis": "Ta część nie jest obrotowa wokół X, Y ani Z: tokarka toczy części obrotowe wokół jednej osi",
+ "The part has no profile to turn": "Część nie ma profilu do toczenia",
+ "Each pass needs a depth": "Każde przejście musi mieć głębokość",
+ "The allowances can't be less than 0": "Naddatki nie mogą być mniejsze od 0"
 }

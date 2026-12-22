@@ -11,6 +11,8 @@ import { flatCurves } from "../sketch/flatCurves";
 import { uid } from "../sketch/edit";
 import type { PanelItem } from "../ui/ui";
 import type { AppContext, Tool } from "./tool";
+import { settings } from "../settings";
+import { turnGcode, turnMoves, turnTime, type P2, type TurnMove, type TurnSetup } from "../production/turning";
 
 /** The face's edges for the laser: x along the side, y round it at the rotary's diameter `d` (mm). */
 export function rotaryRuns(r: RotaryFace, d: number): Vec2[][] {
@@ -94,6 +96,115 @@ export class RotaryLaserTool implements Tool {
     const pad = Math.max(x1 - x0, y1 - y0) * 0.05 + 1;
     const d = runs.map((l) => l.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(2)},${(-p[1]).toFixed(2)}`).join("")).join("");
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0 - pad} ${-(y1 + pad)} ${x1 - x0 + 2 * pad} ${y1 - y0 + 2 * pad}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet"><path class="mill-part" d="${d}"/></svg>`;
+  }
+
+  key(e: KeyboardEvent): boolean {
+    if (e.key !== "Escape") return false;
+    this.app.setTool(null);
+    return true;
+  }
+
+  exit(): void {
+    this.preview?.remove();
+    this.preview = null;
+    this.app.ui.showPanel(null);
+    this.app.ui.setHint(null);
+  }
+}
+
+// ---------------------------------------------------------------- Turning (lathe)
+
+interface LathePart {
+  profile: P2[][];
+  axis: number;
+  length: number;
+  radius: number;
+  round: boolean;
+}
+
+/** Turning as a tool: tap a round part; its profile read off it, roughing and finishing passes drawn from the side,
+ *  the setup on the card, the G-code saved. */
+export class LatheTool implements Tool {
+  readonly id = "lathe";
+  private part: LathePart | null = null;
+  private error = "";
+  private preview: HTMLDivElement | null = null;
+
+  constructor(
+    private app: AppContext,
+    private body: string,
+  ) {}
+
+  enter(): void {
+    this.app.ui.setTools([{ id: "exit", label: "Close Turning", icon: "exit", shortcut: "Esc", run: () => this.app.setTool(null) }]);
+    this.preview = document.createElement("div");
+    this.preview.className = "cut-preview";
+    document.body.append(this.preview);
+    this.show();
+    void this.load();
+  }
+
+  private async load(): Promise<void> {
+    if (!this.body) {
+      this.error = "Tap the round part to turn first";
+      return this.show();
+    }
+    try {
+      this.part = await this.app.kernel.query<LathePart>([...this.app.store.features], "latheProfile", { body: this.body });
+      this.error = "";
+    } catch (err) {
+      this.error = err instanceof Error ? err.message : String(err);
+    }
+    this.show();
+  }
+
+  private show(): void {
+    const s = settings.value.latheSetup;
+    const set = (k: keyof TurnSetup, v: number | boolean) => (settings.set("latheSetup", { ...settings.value.latheSetup, [k]: v }), this.show());
+    let plan: ReturnType<typeof turnMoves> | null = null;
+    let fault = "";
+    if (this.part)
+      try {
+        plan = turnMoves(this.part.profile, s);
+      } catch (err) {
+        fault = err instanceof Error ? err.message : String(err);
+      }
+    const t = plan ? turnTime(plan.moves, s) : null;
+    const axis = this.part ? "XYZ"[this.part.axis] : "";
+    const summary =
+      this.error ||
+      fault ||
+      (!this.part || !plan || !t
+        ? "Reading the part…"
+        : [
+            `Round about ${axis}: ${+this.part.length.toFixed(2)} mm long, Ø${+(2 * this.part.radius).toFixed(2)} at most; stock Ø${+(2 * plan.stockR).toFixed(2)}`,
+            `${plan.moves.filter((m) => m.kind === "rough").length} roughing passes · cut ${(t.cut / 1000).toFixed(2)} m · about ${Math.max(1, Math.round(t.minutes))} min`,
+            "X a diameter; Z 0 the part's free end (its high end along the axis), the chuck toward Z-. Bores inside are not turned.",
+          ].join("\n"));
+    this.app.ui.setHint(summary);
+    if (this.preview) this.preview.innerHTML = plan ? this.svg(plan.moves, plan.stockR, plan.length) : "";
+    const num = (label: string, k: "stock" | "depth" | "finish" | "feed" | "rpm", min = 0): PanelItem => ({ type: "number", label, value: s[k], kind: k === "feed" || k === "rpm" ? "number" : "length", min, onInput: (v: number) => v >= min && set(k, v) });
+    const items: PanelItem[] = [
+      { type: "note", text: summary },
+      num("Stock on the radius", "stock"),
+      num("Pass depth (radius)", "depth", 0.01),
+      num("Finishing allowance", "finish"),
+      num("Feed (mm/min)", "feed", 1),
+      num("Spindle (rpm)", "rpm", 1),
+      { type: "toggle", label: "Face the end first", value: s.face, onChange: (v) => set("face", v) },
+    ];
+    if (plan) items.push({ type: "button", label: "Save G-code", icon: "play", primary: true, onClick: () => saveFile(new Blob([turnGcode(plan!.moves, plan!.stockR, s, `superGeometry turning: ${this.app.view.body(this.body)?.name ?? "part"}`)], { type: "text/plain" }), "turning.gcode") });
+    this.app.ui.showPanel({ title: "Turning", beta: true, items, onDone: () => this.app.setTool(null) });
+  }
+
+  /** From the side: the stock, the part's profile, the passes (Z across, the radius up). */
+  private svg(moves: TurnMove[], stockR: number, length: number): string {
+    const pad = Math.max(2, stockR * 0.1);
+    const vb = `${-length - pad} ${-(stockR + pad)} ${length + 2 * pad} ${stockR + 2 * pad}`;
+    const path = (pts: P2[]) => pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(3)},${(-p[1]).toFixed(3)}`).join("");
+    const stock = `<path class="mill-part" d="M0,0L0,${-stockR}L${-length},${-stockR}L${-length},0Z" style="fill:none;stroke-dasharray:1 1"/>`;
+    const cuts = moves.map((m) => `<path class="mill-${m.kind === "finish" ? "wall" : m.kind === "face" ? "outline" : "clear"}" d="${path(m.pts)}"/>`).join("");
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet">${stock}${cuts}</svg>`;
   }
 
   key(e: KeyboardEvent): boolean {

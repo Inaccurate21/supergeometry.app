@@ -201,6 +201,8 @@ export interface Settings {
   cutSetup: { w: number; h: number; gap: number; kerf: number; power: number; feed: number; passes: number; mode: "laser" | "knife"; z: number };
   /** 2.5D milling (Production → Mill 2.5D): the tool and how it cuts. */
   millSetup: import("./production/milling").MillSetup;
+  /** Turning on a lathe (production/turning.ts): stock, pass depth, finishing allowance, feed, speed, facing. */
+  latheSetup: import("./production/turning").TurnSetup;
   /** Windows sized by pulling their edges and corners. */
   winResize: boolean;
   /** Each kind of window's size, as last pulled to (width, height in px). */
@@ -576,6 +578,7 @@ const DEFAULTS: Settings = {
   scripts: [],
   cutSetup: { w: 600, h: 400, gap: 3, kerf: 0.15, power: 1000, feed: 1200, passes: 1, mode: "laser", z: 1 },
   millSetup: { tool: 6, stepDown: 1, stepOver: 0.45, feed: 800, plunge: 200, rpm: 12000, safe: 5, outline: true },
+  latheSetup: { stock: 1, depth: 1, finish: 0.2, feed: 120, rpm: 900, face: true },
   winResize: true,
   winSizes: {},
   winPos: {},

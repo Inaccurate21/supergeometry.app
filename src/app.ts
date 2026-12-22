@@ -83,7 +83,7 @@ import { showInfill } from "./ui/infillWindow";
 import { BoxJointOp } from "./tools/boxJointOp";
 import { LivingHingeOp } from "./tools/livingHingeOp";
 import { BodyCutOp, RouterEdgeOp } from "./tools/woodOps";
-import { RotaryLaserTool } from "./tools/cncTools";
+import { LatheTool, RotaryLaserTool } from "./tools/cncTools";
 
 /** A body's print mesh as it goes into a file: thinned out as set (STL), then its texture on it, then its infill inside. */
 function printReady(m: { positions: number[]; indices: number[] }, tex: TextureSpec | undefined, keep = settings.value.stlKeep, fill?: InfillSpec): { positions: number[]; indices: number[] } {
@@ -2640,6 +2640,7 @@ export class App implements AppContext {
           // Making it: a printer too small, a laser cutter, which way up to print.
           { id: "printSplit", label: "Split for Printing", icon: "split", row: "Production", sub: "two halves with pins", run: wait("Split for Printing (tap the part)", ["face", "body"], () => this.setTool(new PrintSplitOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "mill", label: "Mill 2.5D", icon: "hole", row: "Production", sub: "pockets and outline as G-code for a CNC mill", run: wait("Mill 2.5D (tap the part)", ["face", "body"], () => this.setTool(new MillTool(this, bodiesOf(this.selection)[0] ?? ""))) },
+          { id: "lathe", label: "Turning (Lathe)", icon: "rotateAxis", row: "Wood & CNC", sub: "a round part turned from bar: roughing and finishing passes as G-code", run: wait("Turning (tap the round part)", ["face", "body"], () => this.setTool(new LatheTool(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "cutLayout", label: "Laser / Cut Layout", icon: "sheet", row: "Production", sub: "flat parts on sheets, SVG, DXF, G-code", run: wait("Laser / Cut Layout (tap the flat parts)", ["face", "body"], () => this.setTool(new CutLayoutTool(this, { bodies: bodiesOf(this.selection) }))) },
           { id: "boxJoint", label: "Finger / Dovetail Joint", icon: "connect", row: "Production", sub: "two plates meeting at a corner, cut to fit into each other", run: () => this.setTool(new BoxJointOp(this, bodiesOf(this.selection)[0] ?? "", bodiesOf(this.selection)[1] ?? "")) },
           { id: "livingHinge", label: "Living Hinge", icon: "slot", row: "Production", sub: "rows of slots so a flat plate bends", run: () => this.setTool(new LivingHingeOp(this)) },
