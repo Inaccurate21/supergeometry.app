@@ -1830,6 +1830,9 @@ async function run(features: Feature[], saved = false) {
     const at = next[i]?.pieces;
     if (at && !f.suppressed && !next[i].error && JSON.stringify(at) !== JSON.stringify(f.pieces)) (pieces ??= {})[f.id] = at;
   });
+  // Bodies are numbered in the order they first appeared (a body that's
+  // deleted later keeps its number used, so the others don't change names).
+  const numbers = new Map<string, number>();
   for (const e of next) for (const id of e.ctx.bodies.keys()) if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
   return { ctx, errors, numbers, notes, whole, pieces };
 }
@@ -8839,13 +8842,13 @@ const TARGET_OFF = "The body it was made for is switched off (the step that made
  * Bodies a step left in more separate pieces than they had (a cut through a bracket, a block added beside the body,
  * two shapes pulled up at once): a body each. The piece the body was before keeps its id (else the biggest); the
  * others are `<step>:<body>:p<k>`, biggest first. Given back: each new body's id, and the body it came off.
+ * Which piece is which is kept with the step from then on, as a place inside each: with a size changed, each keeps
+ * its name wherever it is the biggest or not. (A slot moved along a bar, and the steps after it went on to the
+ * bar's other half.)
  */
 function apartBodies(f: Feature, ctx: Ctx, out: Ctx, entry: CacheEntry): Map<string, string> {
   const step = f.id;
   const of = new Map<string, string>();
- * Which piece is which is kept with the step from then on, as a place inside each: with a size changed, each keeps
- * its name wherever it is the biggest or not. (A slot moved along a bar, and the steps after it went on to the
- * bar's other half.)
   for (const [id, after] of [...out.bodies]) {
     const before = ctx.bodies.get(id);
     if (after === before || out.freeforms.has(id)) continue;
@@ -8889,20 +8892,17 @@ function apartBodies(f: Feature, ctx: Ctx, out: Ctx, entry: CacheEntry): Map<str
       out.bodies.set(pid, r.q);
       of.set(pid, id);
     });
-    // (What was said of one body in pieces is said of the bodies they are now.)
-    for (let i = 0; i < editNotes.length; i++) {
-      if (/separate pieces, still one body/.test(editNotes[i])) editNotes[i] = `This cut leaves the body in ${pieces.length} separate pieces: each is a body of its own now.`;
     const short = (p: Vec3) => p.map((x) => Number(x.toPrecision(7))) as Vec3;
     entry.piecesIn = JSON.stringify(f.pieces);
     entry.pieces = { ...f.pieces, ...entry.pieces, [id]: { box: [short(box[0]), short(box[1])], at: named.map((r) => (r ? short(insideSpot(r.q)) : null)) } };
+    // (What was said of one body in pieces is said of the bodies they are now.)
+    for (let i = 0; i < editNotes.length; i++) {
+      if (/separate pieces, still one body/.test(editNotes[i])) editNotes[i] = `This cut leaves the body in ${pieces.length} separate pieces: each is a body of its own now.`;
       else if (editNotes[i] === APART_JOIN) editNotes[i] = APART_OWN;
     }
   }
   return of;
 }
-const APART_OWN = "This doesn't touch the body, so it was made a body of its own - start it on or inside the body to join them.";
-
-/**
 
 /** Whether a step's pieces were told apart by the places it has now, or by ones that give the same (its own). */
 function samePieces(e: CacheEntry, f: Feature): boolean {
@@ -8981,6 +8981,9 @@ function namePieces<P extends { q: Shape3D; was: boolean; v: number }>(ranked: P
   while (!got[got.length - 1]) got.pop();
   return got;
 }
+const APART_OWN = "This doesn't touch the body, so it was made a body of its own - start it on or inside the body to join them.";
+
+/**
  * The solids of a new body that stand apart, each by itself, in the order of the shapes they were made from
  * (`from`: a point inside each shape's own solid): the first shape's is the body, the rest are bodies of their own.
  * Shapes that touch or overlap are one solid, and so one body.
@@ -9910,9 +9913,6 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
   const places = maps.map((m) => (s: Shape3D) => shapeThrough(s, m));
   let out = body;
   let missed = 0;
-  for (const place of places) {
-    const was = out;
-    for (const part of parts) {
   // (The body the feature was cut in is in pieces by it: a copy that falls on another of them cuts there. It did
   // nothing, "off the body".)
   const others = new Map<string, Shape3D>();
@@ -9920,6 +9920,10 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
   const whole = new Map(others);
   const lumps = (s: Shape3D) => subShapes(s, "SOLID").length;
   let loose = false;
+  for (const place of places) {
+    const was = out;
+    let hit = false;
+    for (const part of parts) {
       if (part.add) {
         const n = lumps(out);
         out = addOrCut("fuse", out, place(part.add));
@@ -9935,7 +9939,6 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
           hit = true;
         }
       }
-    let hit = false;
     }
     if (isEmpty(out)) throw new Error("That would cut the whole body away");
     if (!hit && Math.abs(quickVolume(out) - quickVolume(was)) <= Math.abs(quickVolume(was)) * 1e-9) missed++;
@@ -9951,9 +9954,6 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
   const kept = guardEdit(body, out, true);
   if (!kept) throw new Error("That would cut the whole body away");
   if (pinchedEdges(kept) > pinchedEdges(body)) editNotes.push(COPIES_TOUCH);
-  ctx.bodies.set(id, kept);
-  ctx.freeforms.delete(id);
-  ctx.repeats.set(f.id, { body: id, maps, at: middleOf(parts[0].add ?? parts[0].cut!) });
   for (const [k, s] of others) {
     if (s === whole.get(k)) continue;
     const good = guardEdit(whole.get(k)!, s, true);
@@ -9961,6 +9961,9 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
     ctx.bodies.set(k, good);
   }
   piecesLeft(body, kept);
+  ctx.bodies.set(id, kept);
+  ctx.freeforms.delete(id);
+  ctx.repeats.set(f.id, { body: id, maps, at: middleOf(parts[0].add ?? parts[0].cut!) });
 }
 
 /**
@@ -11462,6 +11465,28 @@ function originsOf(f: Feature, ctx: Ctx): OriginOf | undefined {
   };
 }
 
+/** Whether a face lies nowhere on the skin of a body: beside it, or inside it. */
+function offBody(body: Shape3D): (face: Face) => boolean {
+  return (face) => {
+    try {
+      return spotsOn(face as unknown as Shape3D, face, 3).every(({ p }) => {
+        const v = makeVertex(p);
+        try {
+          return distanceBetween(body, v) > 1e-4 || insideOf(body, [p])[0];
+        } finally {
+          v.delete();
+        }
+      });
+    } catch (err) {
+      if (isFault(err)) throw err;
+      return false;
+    }
+  };
+}
+
+/** Which copy of a pattern a face or an edge was picked on ("copy:3", "M|copy:3"). */
+const COPY_NAME = /(^|\|)copy:\d+$/;
+
 /** Best-matching face for a stored signature (survives upstream edits). */
 function resolveFace(body: Shape3D, ref: FaceRef, only?: (f: Face) => boolean): Face {
   const size = Math.sqrt(ref.area) || 1;
@@ -11502,6 +11527,8 @@ function resolveFace(body: Shape3D, ref: FaceRef, only?: (f: Face) => boolean): 
   const turned = origins && !same.length ? otherEnd(curve!) : null;
   if (turned && !origins!.includes(curve!) && sameAs(turned).length) same = sameAs((curve = turned));
   if (same.length === 1) return same[0];
+  // (Picked on a copy of a pattern that has fewer now: gone, not another copy's.)
+  if (!same.length && genNow >= 10 && origins && COPY_NAME.test(curve!)) throw new Error(FACE_GONE);
   for (const [i, face] of faces.entries()) {
     if (steps && steps![i] !== ref.step) continue;
     if (same.length && origins![i] !== curve) continue;
@@ -11810,6 +11837,11 @@ function resolveEdge(body: Shape3D, ref: EdgeRef, rounding = false): Edge {
     if (curves!.every((c) => there.has(loose(c)))) throw new Error(ref.steps!.some((st) => switchedOff.has(st)) ? EDGE_OFF : madeByFailed(ref.steps!) ? waitsOn("An edge it was built on is", madeByFailed(ref.steps!)!) : EDGE_GONE);
   }
   if (same.length === 1) return same[0];
+  // (On a copy of a pattern that has fewer now: gone, as a face of it is.)
+  if (origins && !same.length && genNow >= 10) {
+    const names = new Set(origins.flatMap((o) => o ?? []));
+    if (curves!.some((c) => COPY_NAME.test(c) && !names.has(c))) throw new Error(EDGE_GONE);
+  }
   // Nor, looked for by place, an edge of the other end of the same step: the near end's for the far end's.
   const ends = endsOf(curves ?? []);
   const otherSide = (i: number) => {
