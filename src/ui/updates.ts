@@ -19,6 +19,14 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-22",
+    version: "1.10.43.1",
+    fixed: [
+      "The app no longer hangs at start in Polish: one translated line made the long help texts take minutes to check.",
+      "A list opened in a sketch is headed in Polish (Draw › Line), and the note on Fly in the mouse settings is translated with its shortcut too.",
+    ],
+  },
+  {
     date: "2026-12-21",
     version: "1.10.43.0",
     added: [

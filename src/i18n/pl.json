@@ -8612,5 +8612,7 @@
  "A rectangle whose sides are lines keeps its typed width and height when its corners are rounded.": "Prostokąt z boków-linii zachowuje wpisaną szerokość i wysokość po zaokrągleniu narożników.",
  "Mesh to Solid finds the thread in a nut again.": "Siatka na bryłę znów znajduje gwint w nakrętce.",
  "A sprocket's chain stays one body.": "Łańcuch zębatki zostaje jedną bryłą.",
- "A diamond knurl is made at sizes that broke the geometry engine (Ø 30 at a pitch of 1.2) or came out straight (Ø 20 at 2.25 and 2.5).": "Radełkowanie krzyżowe powstaje przy rozmiarach, które wywracały silnik geometrii (Ø 30 przy skoku 1,2) albo dawały radełko proste (Ø 20 przy 2,25 i 2,5)."
+ "A diamond knurl is made at sizes that broke the geometry engine (Ø 30 at a pitch of 1.2) or came out straight (Ø 20 at 2.25 and 2.5).": "Radełkowanie krzyżowe powstaje przy rozmiarach, które wywracały silnik geometrii (Ø 30 przy skoku 1,2) albo dawały radełko proste (Ø 20 przy 2,25 i 2,5).",
+ "The app no longer hangs at start in Polish: one translated line made the long help texts take minutes to check.": "Aplikacja nie zawiesza się już przy starcie w języku polskim: jedno tłumaczenie sprawiało, że sprawdzanie długich tekstów pomocy trwało minutami.",
+ "A list opened in a sketch is headed in Polish (Draw › Line), and the note on Fly in the mouse settings is translated with its shortcut too.": "Lista otwarta w szkicu ma polski nagłówek (Rysuj › Linia), a opis lotu w ustawieniach myszy jest przetłumaczony także z dopisanym skrótem."
 }
