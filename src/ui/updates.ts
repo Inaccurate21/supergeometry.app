@@ -20,6 +20,23 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-22",
+    version: "1.10.45.0",
+    added: [
+      "Send to slicer from a body: hold it, right-click it, or use its row in the Browser. On a laptop the app finds the receiver by itself and the slicer opens straight away, without saving and clicking the file.",
+      "Receiver 1.0.1: a slicer set to run as administrator now asks in the usual window instead of failing; its messages are in Polish. Exported files no longer end in .super.json, and an unnamed project is named in your language.",
+      "Sketch: construction lines (bisector, parallel, perpendicular or at an angle through a point, tangent from a point and to two circles), add or remove a spline point, reverse it, fewer points within a tolerance, and Print 1:1.",
+      "Wood, CNC and laser: tenon and mortise, kerf cuts for bending a board, a cabinet of boards with its cut list, panels for sheets, layers laid flat to cut, edge router profiles, a laser on a rotary axis and lathe turning with G-code.",
+      "Sheet metal and plastics: emboss, press-fit parts, perforation, a flange along several edges with mitred corners, closed corners, a bend table, CSV with material rules and a cut-out for a part.",
+      "Modify › Surfaces: boundary, blend, fitted, smoothed, restored, reversed and middle surfaces and a surface fillet; three new kinds of plane and Construction › Point in seven ways.",
+      "Assemblies: Rigid Group, Find Limits of a joint, rack and pinion, Point Trace with its length, speed and CSV, a contact set, saved poses, Drop Loose Parts, and a given mass in Physical Properties.",
+      "Shading › Corner shadows, More › Inspect › Step Times, settings profiles, and File › Recover an earlier copy (the last eight autosaved states, in a new tab).",
+      "Files: export URDF for robot simulators (links, joints, masses, meshes) and VRML; File › STL to STEP… makes an STL a STEP of true faces in one go; File › Compare with a file….",
+      "More › Insert › Point cloud: a scan's points (.xyz, .txt, .csv, .pts, .ply) coloured by how far they are from the bodies, laid on the bodies with one tap, distances as CSV.",
+      "More › Add-ons: install packs of commands and parts from a file. A command runs in a sandbox of its own and only makes steps; a part is inserted like a project.",
+    ],
+  },
+  {
+    date: "2026-12-22",
     version: "1.10.44.0",
     added: [
       "Send to slicer (File menu): the picked bodies, or all shown, as STEP (exact, the default) or 3MF - to a slicer app on the phone, or downloaded on a computer.",
