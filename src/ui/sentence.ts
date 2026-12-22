@@ -1580,7 +1580,7 @@ export class Sentence {
       if (!w?.kids?.length) return void this.close();
       // (Under another: where it is - "Transform › Pattern".)
       // (From inside More: "More › BIM" - where it is, as a list under a word of the line says.)
-      blocks.push({ cap: w.kidsCap ?? (path.length > 1 ? path.map((x) => x.cap ?? x.label).join(" › ") : `${path.length ? "" : "More › "}${w.cap ?? w.label}`), words: w.kids });
+      blocks.push({ cap: w.kidsCap ?? (path.length > 1 ? path.map((x) => tr(x.cap ?? x.label)).join(" › ") : `${path.length ? "" : `${tr("More")} › `}${tr(w.cap ?? w.label)}`), words: w.kids });
       if (w.rest?.length) blocks.push({ cap: w.restCap ?? `Other ${(w.cap ?? w.label).toLowerCase()} tools (each asks for its own pick)`, words: w.rest });
     }
     // A list with tools that have a row of their own (Create's enclosure tools): that row under the first, its name over it.
