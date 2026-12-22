@@ -294,3 +294,4 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 ## Pomysł właściciela na później (22.12.2026): analiza przepływu powietrza (aerodynamika)
 - Obok analizy nacisku (siła na powierzchnię) dodać analizę strumienia powietrza opływającego bryłę: linie prądu, ciśnienie na ścianach kolorami, opór i siła nośna (np. dla profilu skrzydła z L26, śmigła, obudowy z wentylatorem).
 - Na później – nie wdrażać przed małymi pozycjami z listy i plikami .f3d. Przed startem: rozpoznać otwarte solvery na licencji zgodnej z naszą (bez patentów), sprawdzić, co da się policzyć w przeglądarce i na telefonie.
+- L120 Kopiuj wygląd / Wklej wygląd (menu bryły › Więcej): kolor, przezroczystość, materiał i wygląd w renderze z jednej bryły na zaznaczone. Testy: tests/lookcopy.test.ts (5/5), compare-01 L120.

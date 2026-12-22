@@ -8638,5 +8638,11 @@
  "Angle °: not a number": "Kąt °: to nie jest liczba",
  "The code is four digits, e.g. 0012 or 2412 (a camber needs where it is highest, and the other way round)": "Kod to cztery cyfry, np. 0012 albo 2412 (wygięcie wymaga podania, gdzie jest największe, i odwrotnie)",
  "Airfoil {0}: chord {1}": "Profil skrzydła {0}: cięciwa {1}",
- "Angle °": "Kąt °"
+ "Angle °": "Kąt °",
+ "Copy Look": "Kopiuj wygląd",
+ "Paste Look": "Wklej wygląd",
+ "colour, fade, material": "kolor, przezroczystość, materiał",
+ "as {0}": "jak {0}",
+ "Look of {0} taken: pick bodies, then Paste Look": "Skopiowano wygląd: {0}. Zaznacz bryły i wybierz Wklej wygląd",
+ "Look of {0} laid on the bodies picked: {1}": "Wygląd z {0} nadany zaznaczonym bryłom: {1}"
 }

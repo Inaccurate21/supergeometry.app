@@ -14,6 +14,10 @@ import { settings } from "../settings";
 import { BODY_COLORS, BODY_OPACITY, DEFAULT_BODY_COLOR, bodyColor } from "../doc/types";
 import { featureFamily } from "../doc/featureFamily";
 import { colorOf, inherited, opacityOf, takeOwn } from "../doc/madeFrom";
+import { lookOf, pasteLook, type BodyLook } from "../doc/lookCopy";
+
+/** The look taken up by Copy Look, to lay on other bodies (this session only). */
+let copiedLook: { look: BodyLook; from: string } | null = null;
 import type { DeleteGeomFeature, Feature, EdgeLink, FaceFreeformFeature, FreeformFeature, EdgeRef, ExtrudeSource, FaceRef, ImageFeature, PlaneDef, PlaneFeature, SketchFeature, Vec3 } from "../doc/types";
 import { sayRounds } from "../io/insert";
 import { meshStepOf, startMeshSolid } from "./meshSolidTool";
@@ -1482,6 +1486,30 @@ export class SelectTool implements Tool {
         })(),
         ],
       },
+      // A body's look (colour, fade, material, render look) taken up, and laid on the bodies picked next.
+      {
+        id: "copyLook",
+        label: "Copy Look",
+        icon: "color",
+        sub: "colour, fade, material",
+        run: () => {
+          copiedLook = { look: lookOf(app.store.doc, bodies[0]), from: app.view.body(bodies[0])?.name ?? bodies[0] };
+          app.ui.toast(`Look of ${copiedLook.from} taken: pick bodies, then Paste Look`);
+        },
+      },
+      ...(copiedLook
+        ? [{
+            id: "pasteLook",
+            label: "Paste Look",
+            icon: "color" as const,
+            sub: `as ${copiedLook.from}`,
+            run: () => {
+              const c = copiedLook!;
+              app.store.commit((d) => pasteLook(d, bodies, c.look));
+              app.ui.toast(`Look of ${c.from} laid on the bodies picked: ${bodies.length}`);
+            },
+          }]
+        : []),
       // BIM: what it is made of (its colour, mass and technical data come with it).
       { id: "material", label: "Material", icon: "bim", sub: materialOf(app.store.doc, bodies[0])?.name ?? "None", run: () => app.setTool(new BimTool(app)) },
       {

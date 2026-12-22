@@ -17,7 +17,7 @@ const results = [];
 
 let D = null;
 const blocked = [];
-async function desk() {
+async function desk(o = {}) {
   if (D) await D.browser.close();
   D = await open({ url: "about:blank" });
   await D.context.route((u) => !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(u.href) && !/^(data|blob|about):/.test(u.href), (r) => (blocked.push(r.request().url()), r.abort()));
@@ -25,6 +25,7 @@ async function desk() {
   await D.page.waitForFunction(() => !document.getElementById("sg-splash"), null, { timeout: 15000 });
   await start(D.page);
   t.use(D.page);
+  if (o.sketch === false) return;
   await menu(P(), "Szkic");
   await sleep(900);
   const xy = P().locator("button.sn-word:visible, button.sn-verb:visible", { hasText: /^\s*XY\s*$/ }).first();
@@ -48,11 +49,11 @@ const english = async () => {
   return m ? `"${m[0]}" in: …${s.slice(Math.max(0, m.index - 40), m.index + 40)}…` : "";
 };
 
-async function item(nr, name, fn) {
+async function item(nr, name, fn, o = {}) {
   if (ONLY.length && !ONLY.includes(nr)) return;
   let note = "";
   const ok = await t.step(`L${nr}`, name, async () => {
-    await desk();
+    await desk(o);
     const errs0 = D.errors.length;
     try {
       note = (await fn()) ?? "";
@@ -203,6 +204,81 @@ await item(26, "Szkic › Profil skrzydła – kod 0012, cięciwa 80, kąt 10°,
   check(n2 === 1 && /cztery cyfry/.test(bad), `a wrong code: ${n2 - 1} more made, „${bad}”`);
   return `0012, 80 mm at 10° from (5, 5): one closed curve, chord ${chord.toFixed(3)} mm at ${ang.toFixed(2)}°, ${thick.toFixed(2)} mm thick (12%); „${msg}”; a wrong code refused („${bad}”)`;
 });
+
+// L120: Copy Look / Paste Look -------------------------------------------------------------------------------------
+/** A box by Create › Basic solids › Box, its middle so far across. */
+async function box(across) {
+  await menu(P(), "Utwórz", "Bryły podstawowe", "Prostopadłościan");
+  await sleep(400);
+  await field("Środek: w poprzek", across);
+  await click(P(), P().locator(".dialog:visible button", { hasText: /^\s*(Utwórz|OK)\s*$/ }).first());
+  await P().evaluate(() => window.sg.idle(30000));
+  await sleep(600);
+}
+/** Where each body's middle is on the screen. */
+const spots = () => P().evaluate(() => {
+  const v = window.sg.app.view;
+  const r = v.canvas.getBoundingClientRect();
+  return [...v.bodies.entries()].map(([id, b]) => {
+    b.mesh.geometry.computeBoundingBox();
+    const c = b.mesh.geometry.boundingBox.getCenter(b.mesh.position.clone()).applyMatrix4(b.mesh.matrixWorld).project(v.camera);
+    return { id, x: Math.round(r.left + ((c.x + 1) / 2) * r.width), y: Math.round(r.top + ((1 - c.y) / 2) * r.height) };
+  });
+});
+/** A body picked (double click: the whole body), then a row of its right-click menu. */
+async function bodyMenu(at, row) {
+  await P().keyboard.press("Escape");
+  await sleep(300);
+  await P().mouse.dblclick(at.x, at.y);
+  await sleep(800);
+  await P().mouse.click(at.x, at.y, { button: "right" });
+  await sleep(800);
+  let r = P().locator(".ctx-menu:visible button, .ctx-menu:visible .ctx-item", { hasText: row }).first();
+  // (Under More, as a person finds it: More opened, then the row.)
+  if (!(await r.count())) {
+    const more = P().locator(".ctx-menu:visible button, .ctx-menu:visible .ctx-item", { hasText: /^\s*Więcej/ }).first();
+    if (await more.count()) {
+      await click(P(), more);
+      await sleep(500);
+      r = P().locator(".ctx-menu:visible button, .ctx-menu:visible .ctx-item", { hasText: row }).first();
+    }
+  }
+  const txt = await P().locator(".ctx-menu:visible").first().innerText().catch(() => "");
+  check(await r.count(), `no "${row}" in the menu: ${txt.replace(/\s+/g, " ").slice(0, 300)}`);
+  await click(P(), r);
+  await sleep(800);
+}
+const looks = () => P().evaluate(() => { const d = window.sg.app.store.doc; return { colors: d.colors ?? {}, opacity: d.opacity ?? {} }; });
+await item(120, "Bryła › Kopiuj wygląd, Wklej wygląd – kolor i przezroczystość z jednej bryły na drugą", async () => {
+  await box(-30);
+  await box(30);
+  await click(P(), P().locator("button.right-btn:visible", { hasText: "Dopasuj" }).first()).catch(() => {});
+  await sleep(900);
+  const [a, b] = await spots();
+  check(a && b, "two bodies on the screen");
+  await bodyMenu(a, /^\s*Kolor/);
+  const red = P().locator(".ctx-menu:visible button, .ctx-menu:visible .ctx-item, .sn-sheet:visible button", { hasText: /Czerwony/ }).first();
+  if (await red.count()) await click(P(), red);
+  await sleep(600);
+  await bodyMenu(a, /^\s*Przezroczystość|^\s*Zanikanie/);
+  const half = P().locator(".ctx-menu:visible button, .ctx-menu:visible .ctx-item, .sn-sheet:visible button", { hasText: /50/ }).first();
+  if (await half.count()) await click(P(), half);
+  await sleep(600);
+  const l0 = await looks();
+  check(l0.colors[a.id] && l0.colors[a.id] !== l0.colors[b.id], `first body not coloured: ${JSON.stringify(l0)}`);
+  await bodyMenu(a, /Kopiuj wygląd/);
+  const m1 = await toast();
+  await bodyMenu(b, /Wklej wygląd/);
+  const m2 = await toast();
+  const l1 = await looks();
+  check(l1.colors[b.id] === l0.colors[a.id] && l1.opacity[b.id] === l0.opacity[a.id], `after Paste Look: ${JSON.stringify(l1)}`);
+  await P().keyboard.press("Escape");
+  await P().keyboard.press("Control+z");
+  await sleep(700);
+  const l2 = await looks();
+  check(l2.colors[b.id] !== l0.colors[a.id], `Ctrl+Z: ${JSON.stringify(l2)}`);
+  return `first body ${l0.colors[a.id]}, fade ${l0.opacity[a.id] ?? "—"}; Kopiuj wygląd („${m1}”), Wklej wygląd on the second („${m2}”): it is ${l1.colors[b.id]}, fade ${l1.opacity[b.id] ?? "—"}; Ctrl+Z: back to ${l2.colors[b.id] ?? "grey"}`;
+}, { sketch: false });
 
 const failed = t.finish([]);
 writeFileSync(join(SHOTS, ONLY.length ? `compare-01-only-${ONLY.join("-")}-results.json` : "compare-01-results.json"), JSON.stringify({ results, blocked: [...new Set(blocked)] }, null, 1));
