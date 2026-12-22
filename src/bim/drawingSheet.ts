@@ -707,7 +707,7 @@ export interface SheetData {
 }
 
 /** The whole sheet as an SVG document (mm). */
-export function drawingSVG(data: SheetData): { svg: string; layout: Layout; balloons: { id: string; x: number; y: number }[] } {
+export function drawingSVG(data: SheetData): { svg: string; layout: Layout; balloons: { id: string; x: number; y: number }[]; loose: string[] } {
   const { doc, views, parts } = data;
   const o = drawingOptions(doc);
   const L = layoutSheet(views, o, parts.length);
@@ -845,10 +845,15 @@ export function drawingSVG(data: SheetData): { svg: string; layout: Layout; ball
 
   // ---- Overall dimensions (width and height on the front view, depth on the
   // side view), then the dimensions put on by hand: each picked, moved, given text alike.
+  const loose: string[] = [];
   for (const d of [...overallDims(o, L), ...o.dims]) {
     const p = placed.get(d.view);
     if (!p) continue;
-    const c = color(d.id);
+    // (In red, printed too: a wrong size on a sheet can spoil a part.)
+    const fits = isOverall(d.id) || dimFits(d, views.get(p.src ?? p.id));
+    if (!fits) loose.push(d.id);
+    const picked = color(d.id);
+    const c = fits || picked === SEL ? picked : LOOSE;
     const svg = dimSVG(d, p, o, c);
     out.push(data.interactive ? `<g data-ann="${esc(String(d.id))}">${svg}</g>` : svg);
   }
@@ -955,7 +960,7 @@ export function drawingSVG(data: SheetData): { svg: string; layout: Layout; ball
   else if (o.titleBlock === "horizontal") out.push(stripBlock(o, doc.info ?? {}, data.date, L));
   else if (o.titleBlock === "vertical") out.push(columnBlock(o, doc.info ?? {}, data.date, L));
   out.push(`</svg>`);
-  return { svg: out.join("\n"), layout: L, balloons: balloonsAt };
+  return { svg: out.join("\n"), layout: L, balloons: balloonsAt, loose };
 }
 
 /** Dimension lines (ISO 129-1): the first this far out from the view (mm on the paper), each next one this much further. */
@@ -1134,6 +1139,55 @@ export function overallDims(o: Opts, L: Pick<Layout, "views" | "side">): Drawing
   }
   return out;
 }
+
+/**
+ * Does a dimension put on by hand still measure what its view shows? It keeps the points it was put on, so after a
+ * change to the model it can be left with the old size at the old place. An edge's length: an end or a corner at both
+ * its points. A distance: each point an end, a middle or a centre, or on an edge (or in line with one) that it goes
+ * straight out from. A circle's: that circle. An angle: both sides along edges that go through its corner, or on
+ * points. Nothing drawn yet: not to be told, and taken as right.
+ */
+export function dimFits(d: DrawingDim, v: ProjectedView | undefined): boolean {
+  const edges = (v?.bodies ?? []).flatMap((b) => b.edges);
+  if (!v || !edges.length) return true;
+  type P = [number, number];
+  // (A line cut short by what is in front of it ends within a sample of the picture.)
+  const tol = Math.max(0.02, 2e-4 * (v.box ? Math.hypot(v.box[1][0] - v.box[0][0], v.box[1][1] - v.box[0][1]) : 0));
+  const near = (p: P, q: P) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= tol;
+  const point = (p: P) => edges.some((e) => near(p, e.a) || near(p, e.b) || near(p, "c" in e ? e.c : [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2]));
+  const off = (p: P, a: P, u: P) => Math.abs((p[0] - a[0]) * u[1] - (p[1] - a[1]) * u[0]);
+  const dir = (a: P, b: P): P => {
+    const n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [(b[0] - a[0]) / n, (b[1] - a[1]) / n];
+  };
+  if (d.kind === "length" && d.b) return point(d.a) && point(d.b);
+  if (d.kind === "distance" && d.b) {
+    const u = dir(d.a, d.b);
+    return [d.a, d.b].every(
+      (p) =>
+        point(p) ||
+        edges.some((e) => {
+          if ("c" in e) return Math.abs(Math.hypot(p[0] - e.c[0], p[1] - e.c[1]) - e.r) <= tol && off(e.c, d.a, u) <= Math.max(tol, e.r * 1e-3);
+          const w = dir(e.a, e.b);
+          return Math.abs(w[0] * u[0] + w[1] * u[1]) < 1e-3 && off(p, e.a, w) <= tol;
+        }),
+    );
+  }
+  if ((d.kind === "radius" || d.kind === "diameter") && d.c && d.r !== undefined) {
+    const { c, r } = d;
+    return edges.some((e) => "c" in e && near(e.c, c) && Math.abs(e.r - r) <= tol);
+  }
+  if (d.kind === "angle" && d.c && d.b) {
+    const c = d.c;
+    const along = (p: P) => edges.some((e) => !("c" in e) && off(p, e.a, dir(e.a, e.b)) <= tol && off(c, e.a, dir(e.a, e.b)) <= tol);
+    const sides = [d.a, d.b].map((p) => along(p) || (point(p) && point(c)));
+    return sides[0] && sides[1];
+  }
+  return true;
+}
+
+/** A dimension that no longer fits what its view shows. */
+const LOOSE = "#d01010";
 
 /** One dimension put on by hand, on its view. */
 export function dimSVG(d: DrawingDim, p: Placed, o: Opts, color = "#000"): string {

@@ -608,6 +608,43 @@ check("they sit on the rectangle around the view", spots.every((s) => s.y === 0 
   );
 }
 
+// A dimension put on by hand keeps the points it was put on. The plate made 80 long, the hole 9 in radius: the ones it no
+// longer fits are red (they said the old size with no sign of it), the ones it still fits are not.
+{
+  const plate = (w: number, r: number): Feature[] => {
+    const s = structuredClone(disc) as any[];
+    s[0].entities[0].points = [[0, 0], [w, 0], [w, 40], [0, 40]];
+    s[0].entities[1].radius = r;
+    s[1].source.regions = arrangement(s[0].entities).regions.filter((q) => q.holes.length).map(regionRef);
+    return s as Feature[];
+  };
+  const dims: any[] = [
+    { id: "long", view: "top", kind: "length", a: [0, 0], b: [60, 0], offset: 8 },
+    { id: "short", view: "top", kind: "length", a: [0, 0], b: [0, -40], offset: 8 },
+    { id: "hole", view: "top", kind: "diameter", a: [30, -20], c: [30, -20], r: 8, offset: 6 },
+    { id: "middle", view: "top", kind: "distance", a: [0, 0], b: [30, -20], offset: 8 },
+    { id: "side", view: "top", kind: "distance", a: [30, -20], b: [60, -20], offset: 8 },
+    { id: "lower", view: "top", kind: "distance", a: [30, -20], b: [30, 0], offset: 8 },
+    { id: "corner", view: "top", kind: "angle", c: [0, 0], a: [20, 0], b: [0, -20], offset: 10 },
+    { id: "far", view: "top", kind: "angle", c: [60, 0], a: [40, 0], b: [60, -20], offset: 10 },
+    { id: "nearest", view: "top", kind: "distance", a: [22, -20], b: [0, -20], minmax: { min: [[22, -20], [0, -20]], max: [[38, -20], [0, 0]] }, offset: 8 },
+  ];
+  const red = async (w: number, r: number, how: "exact" | "mesh") => {
+    const doc = emptyDoc();
+    doc.drawing = { size: "A3", dims } as any;
+    const vs = new Map((await projectViews(plate(w, r), VIEW_SPECS, undefined, how)).map((v) => [v.id, v]));
+    const made = drawingSVG({ doc, views: vs, parts: [], date: new Date() });
+    return { ids: made.loose.join(" "), svg: made.svg.includes("#d01010") };
+  };
+  for (const how of ["exact", "mesh"] as const) {
+    const same = await red(60, 8, how);
+    check(`${how}: the model as it was, no dimension is red`, same.ids === "" && !same.svg, same.ids);
+    const longer = await red(80, 8, how);
+    check(`${how}: 80 long, the three that go to the old end are red`, longer.ids === "long side far" && longer.svg, longer.ids);
+    const wider = await red(60, 9, how);
+    check(`${how}: the hole made wider, its diameter and the nearest distance to it are red`, wider.ids === "hole nearest", wider.ids);
+  }
+}
 if (failed) {
   console.log(`${failed} failed`);
   process.exit(1);

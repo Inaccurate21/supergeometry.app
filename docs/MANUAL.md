@@ -623,7 +623,9 @@ sketch. A sketch stays in view until every region of it is used.
 - **BIM** (under More) - **Materials**: a real material for each body, which
   gives it its mass. **Technical Sheet**: the parts list with masses and the
   materials' data. **Drawings**: sheets with views, dimensions, item numbers
-  and a title block.
+  and a title block. A dimension you added yourself keeps the size it was put
+  on with: it turns red, on paper too, when the model has changed and it no
+  longer fits. Delete it and put it on again.
 - **Assemblies** (More → BIM, still being tried out) - how the parts move.
   The parts stay where you modelled them; a **joint** only says how two of
   them move against each other. **Add joint**, tap a face on each part, and

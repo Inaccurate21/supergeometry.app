@@ -403,6 +403,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   };
 
   // ---- The sheet
+  /** The dimensions put on by hand that no longer fit what their view shows (drawn in red). */
+  let looseNow: string[] = [];
   const render = () => {
     if (!views.size) return;
     void fetchMissing();
@@ -410,6 +412,11 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     const made = drawingSVG({ doc, views, parts, date, interactive: true, selected });
     layout = made.layout;
     balloonsNow = made.balloons;
+    if (made.loose.length > looseNow.length && !tool) {
+      const n = made.loose.length;
+      app.ui.toast(`${n === 1 ? "A dimension in red no longer fits" : `${n} dimensions in red no longer fit`} the model: delete ${n === 1 ? "it and put it" : "them and put them"} on again`);
+    }
+    looseNow = made.loose;
     paper.innerHTML = made.svg;
     const s = paper.querySelector("svg");
     if (s) {
@@ -1420,6 +1427,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         button("Bigger", () => resize(1.25));
       } else if (d) {
         hint.append(el("span", "", d.minmax ? "Min-Max Distance" : isOverall(d.id) ? "Overall size" : "Dimension"));
+        if (looseNow.includes(d.id)) hint.append(el("span", "", "No longer fits the model: delete it and put it on again"));
         const mm = d.minmax;
         if (mm) {
           const pv = layout?.views.find((x) => x.id === d.view);
