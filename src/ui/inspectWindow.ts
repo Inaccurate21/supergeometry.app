@@ -149,6 +149,24 @@ export async function showProperties(app: AppContext): Promise<void> {
   w.append(el("div", "var-empty", picked.length ? tr("Of the bodies picked.") : tr("Of every body - pick some first for just those.")));
 }
 
+/** Step times: how long each step took the last time it was built, the slowest first (a row picks the step in the timeline). */
+export function showStepTimes(app: AppContext, times: Record<string, number>): void {
+  const w = frame(tr("Step times"));
+  const steps = app.store.doc.features.filter((f) => !f.suppressed && times[f.id] !== undefined);
+  if (!steps.length) return void w.append(el("div", "var-empty", tr("No steps built yet")));
+  const total = steps.reduce((s, f) => s + times[f.id], 0);
+  w.append(row(tr("All steps"), fmtMs(total)));
+  for (const f of [...steps].sort((a, b) => times[b.id] - times[a.id]).slice(0, 40)) {
+    const r = row(tr(f.name), `${fmtMs(times[f.id])} · ${Math.round((100 * times[f.id]) / Math.max(total, 1e-9))}%`);
+    r.classList.add("inspect-step");
+    w.append(r);
+  }
+  w.append(el("div", "var-empty", tr("The time of each step the last time it was built; a step not changed since is reused, not built again.")));
+}
+
+/** A time for people: ms under a second, s above. */
+export const fmtMs = (ms: number): string => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s`);
+
 /** Interference: the bodies (picked, or all) that run into each other, two by two. A row picks both. */
 export async function showInterference(app: AppContext): Promise<void> {
   const picked = bodiesOf(app.selection);

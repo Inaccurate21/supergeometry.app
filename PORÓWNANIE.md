@@ -122,9 +122,9 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L13 | Eksport 3MF jako projekt druku (stoły, ustawienia, kolory na sloty) | MC, KE | **✓** | zrobione 22.12 (etap 1): stół jako 3MF, kolory na sloty; ustawień druku nie zapisujemy |
 | L14 | Konwersja STL → STEP jednym poleceniem | SC | ~ | mamy „Siatka na bryłę” |
 | L15 | Zapis z podpisem cyfrowym / weryfikacja podpisu | SC | ✗ | niska |
-| L16 | Pakiet rysunków (wszystkie arkusze naraz, PDF + DXF) | MC | ~ | do sprawdzenia |
+| L16 | Pakiet rysunków (wszystkie arkusze naraz, PDF + DXF) | MC | **✓** | sprawdzone 22.12: Drukuj / PDF wszystkie i DXF wszystkich w jednym .zip |
 | L17 | Strona przeglądarki do udostępnienia (podgląd modelu w linku) | MC | ✗ | wymaga serwera – raczej nie |
-| L18 | Odzyskiwanie po awarii z listą wersji do wyboru | SC | ~ | mamy autozapis |
+| L18 | Odzyskiwanie po awarii z listą wersji do wyboru | SC | **✓** | zrobione 22.12: Plik › Przywróć wcześniejszą kopię (8 ostatnich stanów z autozapisu) |
 
 ### B. Szkic
 | # | Funkcja | Kto | My | Uwagi |
@@ -267,19 +267,19 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
 | L120 | Kopiuj / wklej wygląd, „pędzel” wyglądu | SC | **✓** | zrobione 22.12 |
-| L121 | Okluzja otoczenia (AO) w widoku | SC | ✗ | |
+| L121 | Okluzja otoczenia (AO) w widoku | SC | **✓** | zrobione 22.12: Cieniowanie › Cienie w narożnikach |
 | L122 | Podziałka (scale bar) w widoku | SC | **✓** | zrobione 22.12 |
 | L123 | Kilka widoków naraz, połączone kamery | SC | ✗ | |
 | L124 | Render ze śledzeniem promieni | MC | ✗ | = P10 |
-| L125 | Monitor wydajności (czas każdej cechy) | KE | ~ | |
+| L125 | Monitor wydajności (czas każdej cechy) | KE | **✓** | zrobione 22.12: Więcej › Sprawdź › Czas kroków |
 
 ### L. Praca, historia, ustawienia
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
-| L126 | Foldery na osi czasu, zależności cechy | SC | ~ | wyłączanie cech jest |
-| L127 | Profile ustawień (zapisz/wczytaj zestaw) | SC | ~ | mamy kopię ustawień |
-| L128 | Zgłoś problem z aplikacji | SH, SC | ✗ | wysyła dane – tylko na żądanie |
-| L129 | Kursy w aplikacji (kilka minut każdy) | SH | ~ | mamy samouczek |
+| L126 | Foldery na osi czasu, zależności cechy | SC | ~ | grupy kroków w Historii są; zależności cechy brak |
+| L127 | Profile ustawień (zapisz/wczytaj zestaw) | SC | **✓** | zrobione 22.12: Ustawienia aplikacji › Projekt › Profile ustawień |
+| L128 | Zgłoś problem z aplikacji | SH, SC | **✓** | jest: Więcej › Opinia – otwiera stronę zgłoszenia, wysyła tylko użytkownik |
+| L129 | Kursy w aplikacji (kilka minut każdy) | SH | ~ | mamy jeden samouczek (śruba i nakrętka); więcej kursów brak |
 | – | Serwer MCP / asystent AI, obliczenia w LAN, wtyczki WASM | wszyscy / KE / SC, SH | ✗ | = P11, P8, P12 |
 
 ## 5. Kolejność wdrażania (moja propozycja)
@@ -304,10 +304,11 @@ Etap 6 planu (drewno, CNC, laser): L48, L49, L50, L52, L110, L111; częściowo L
 Etap 7 planu (blacha i tworzywa): L71–L77, L79; L78 nadal częściowo.
 Etap 8 planu (powierzchnie i konstrukcja): L59–L66, L68, L69; L51 (gięcie bryły) przeniesione do DO-ZROBIENIA.
 Etap 9 planu (złożenia i ruch): L80–L83, L85, L90, L91; częściowo L84, L86 (P7), L87; L88 bez zmian.
+Etap 10 planu (widok, praca): L18, L121, L125, L127; L16 i L128 okazały się już u nas; L123, L124 przeniesione do DO-ZROBIENIA.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
-| A. Otwieranie i zapis plików | 2 | 4 | 12 |
+| A. Otwieranie i zapis plików | 4 | 2 | 12 |
 | B. Szkic | 14 | 5 | 2 |
 | C. Bryły | 15 | 3 | 1 |
 | D. Powierzchnie | 8 | 0 | 0 |
@@ -317,9 +318,9 @@ Etap 9 planu (złożenia i ruch): L80–L83, L85, L90, L91; częściowo L84, L86
 | H. Analiza | 9 | 1 | 0 |
 | I. Druk 3D i produkcja | 6 | 3 | 1 |
 | J. Elementy gotowe i generatory | 4 | 4 | 0 |
-| K. Wygląd, widok, render | 2 | 1 | 3 |
-| L. Praca, historia, ustawienia | 0 | 3 | 1 |
-| **Razem** | **80** | **29** | **20** |
+| K. Wygląd, widok, render | 4 | 0 | 2 |
+| L. Praca, historia, ustawienia | 2 | 2 | 0 |
+| **Razem** | **86** | **25** | **18** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -337,11 +338,10 @@ Etap 9 planu (złożenia i ruch): L80–L83, L85, L90, L91; częściowo L84, L86
 - **B. Szkic**: L32 Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu), L37 Szkic główny dla kilku komponentów
 - **C. Bryły**: L51 Gięcie bryły wzdłuż osi (flex)
 - **I. Druk 3D i produkcja**: L108 Filament: warianty na drukarkę i dyszę
-- **K. Wygląd, widok, render**: L121 Okluzja otoczenia (AO) w widoku, L123 Kilka widoków naraz, połączone kamery, L124 Render ze śledzeniem promieni
-- **L. Praca, historia, ustawienia**: L128 Zgłoś problem z aplikacji
+- **K. Wygląd, widok, render**: L123 Kilka widoków naraz, połączone kamery, L124 Render ze śledzeniem promieni
 
 ### Częściowo (~) – według grup
-- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L14 Konwersja STL → STEP jednym poleceniem, L16 Pakiet rysunków (wszystkie arkusze naraz, PDF + DXF), L18 Odzyskiwanie po awarii z listą wersji do wyboru
+- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L14 Konwersja STL → STEP jednym poleceniem
 - **B. Szkic**: L23 Splajn: stopień 5, z węzłami, „w tolerancji” z punktów, L24 Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności, L28 Profil obrotowy (sylwetka bryły obrotowej), L34 Rzutowanie szkicu na powierzchnię zakrzywioną, L36 Bloki w szkicu (grupa krzywych wstawiana wiele razy)
 - **C. Bryły**: L54 Siatka komórek (cell grid) jako cecha, L56 Klon bryły (powiązana kopia), L57 Wyrównaj (Align) bryłę do bryły
 - **F. Blacha i tworzywa**: L78 Ponowne zagięcie (refold) i odgięcie części
@@ -349,8 +349,7 @@ Etap 9 planu (złożenia i ruch): L80–L83, L85, L90, L91; częściowo L84, L86
 - **H. Analiza**: L101 Okno porównania z drugim plikiem
 - **I. Druk 3D i produkcja**: L103 Malowanie ścian na kolory filamentów / regiony druku, L106 Analiza druku (nawisy, cienkie ścianki razem), L109 Toczenie na tokarce (CAM)
 - **J. Elementy gotowe i generatory**: L117 Konstrukcje drewniane (meble, szafki, ramy z bali), L116 Siłowniki pneumatyczne, profile aluminiowe, elementy z katalogów, L118 Ramy: zaślepka, blacha montażowa, cięcie rury pod rurę z szablonem DXF, L119 Paczki części do instalacji / biblioteka społeczności
-- **K. Wygląd, widok, render**: L125 Monitor wydajności (czas każdej cechy)
-- **L. Praca, historia, ustawienia**: L126 Foldery na osi czasu, zależności cechy, L127 Profile ustawień (zapisz/wczytaj zestaw), L129 Kursy w aplikacji (kilka minut każdy)
+- **L. Praca, historia, ustawienia**: L126 Zależności cechy (grupy kroków są), L129 Więcej kursów w aplikacji
 
 ### Propozycja na następne kroki
 1. Średnie, bardzo przydatne: L27 przekrój siatki jako szkic (etap 5).

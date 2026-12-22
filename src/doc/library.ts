@@ -101,6 +101,7 @@ export async function forgetProject(id: string): Promise<void> {
   await editIndex((list) => list.filter((e) => e.id !== id));
   await idbDel(docKey(id));
   await forgetBuilt(id);
+  await forgetRecoveryCopies(id);
 }
 
 /**
@@ -117,4 +118,46 @@ function askToKeepStorage(): void {
   } catch {
     // not offered here
   }
+}
+
+// ---- Recovery copies: the last few autosaved states of each project, to go back to after a crash or a change
+// regretted too late for Undo (File → Recover an earlier copy).
+
+const RECOVER_MAX = 8;
+export interface RecoveryCopy {
+  at: number;
+  size: number;
+  key: string;
+}
+const recoverIndex = (id: string) => `recover:${id}`;
+
+/** The copies kept of a project, the newest first. */
+export async function recoveryCopies(id: string): Promise<RecoveryCopy[]> {
+  try {
+    const list = JSON.parse((await idbGet(recoverIndex(id))) ?? "[]") as RecoveryCopy[];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A state of the project kept as a recovery copy (the same text as the newest: nothing new). The oldest past 8 go. */
+export async function keepRecoveryCopy(id: string, text: string): Promise<boolean> {
+  const list = await recoveryCopies(id);
+  if (list[0] && (await idbGet(list[0].key)) === text) return false;
+  const key = `recover:${id}:${Date.now().toString(36)}`;
+  if (!(await idbSet(key, text))) return false;
+  const next = [{ at: Date.now(), size: text.length, key }, ...list];
+  for (const old of next.slice(RECOVER_MAX)) await idbDel(old.key);
+  await idbSet(recoverIndex(id), JSON.stringify(next.slice(0, RECOVER_MAX)));
+  return true;
+}
+
+export function recoveryText(key: string): Promise<string | null> {
+  return idbGet(key);
+}
+
+export async function forgetRecoveryCopies(id: string): Promise<void> {
+  for (const c of await recoveryCopies(id)) await idbDel(c.key);
+  await idbDel(recoverIndex(id));
 }

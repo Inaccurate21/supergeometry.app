@@ -28,6 +28,7 @@ export const BAR_TOGGLES: [keyof Settings, string, IconName][] = [
   ["showOriginPlanes", "Origin planes", "plane"],
   ["showEdges", "Show edges", "display"],
   ["showHiddenEdges", "Show hidden edges", "hiddenEdges"],
+  ["ambientOcclusion", "Shadows in corners (ambient occlusion)", "display"],
   ["ortho", "Orthographic view", "ortho"],
   ["animateCamera", "Animated camera", "camera"],
   ["pickOsnap", "Snap to points when picking", "magnet"],

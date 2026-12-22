@@ -30,7 +30,7 @@ import { buildReport, clearLog, logLines, sendReport } from "../diagnostics";
 import { setUiScale, topBarFits, uiScale, uiScaleWorks, UI_SCALE_MAX, UI_SCALE_MIN } from "../uiScale";
 import { lang, LANGS, saveLang, type Lang } from "../i18n";
 import { ACCENTS, accent, saveTheme, setAccent, theme, THEMES, type Theme } from "../theme";
-import { prefsSnapshot, restorePrefs } from "../prefsBackup";
+import { deleteSettingsProfile, loadSettingsProfile, prefsSnapshot, restorePrefs, saveSettingsProfile, settingsProfiles } from "../prefsBackup";
 
 /** More → App settings (set up with the right column). */
 export let openAppSettings: () => void = () => undefined;
@@ -333,7 +333,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       host.append(choiceRow(label, s.shader === id, () => (settings.set("shader", id), refresh())));
     }
     host.append(heading("Options"));
-    host.append(toggleRow("Show edges", s.showEdges, (v) => settings.set("showEdges", v)), toggleRow("Show hidden edges", s.showHiddenEdges, (v) => settings.set("showHiddenEdges", v)));
+    host.append(toggleRow("Show edges", s.showEdges, (v) => settings.set("showEdges", v)), toggleRow("Show hidden edges", s.showHiddenEdges, (v) => settings.set("showHiddenEdges", v)), toggleRow("Shadows in corners (ambient occlusion)", s.ambientOcclusion, (v) => settings.set("ambientOcclusion", v)));
     // Windows pulled to a size by their edges and corners (kept for each kind of window).
     const sized = Object.keys(s.winSizes ?? {}).length;
     const back = el("button", "text-btn", sized ? `All windows as they came (${sized})` : "All windows as they came");
@@ -810,6 +810,34 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
             f.click();
           });
           out.push(exp, imp);
+          // Profiles: named sets of all these settings, on this device.
+          out.push(heading("Settings profiles"), el("div", "pop-note", "All these settings kept under a name, to switch between them (one for the pen, one for the mouse...)."));
+          const keep = el("button", "pop-row", "Save settings as a profile…");
+          keep.addEventListener("click", async () => {
+            const got = await ui.dialog("Settings profile", [{ key: "name", label: "Name", value: `${tr("Profile")} ${Object.keys(settingsProfiles()).length + 1}` }]);
+            const name = String(got?.name ?? "").trim();
+            if (!name) return;
+            saveSettingsProfile(name);
+            ui.toast(tr("Profile „{0}” saved").replace("{0}", name));
+            draw();
+          });
+          out.push(keep);
+          for (const name of Object.keys(settingsProfiles())) {
+            const b = el("button", "pop-row settings-profile", name);
+            b.addEventListener("click", async () => {
+              const what = await ui.ask(name, "Load these settings? The app starts again with them.", [
+                { id: "load", label: "Load profile", primary: true },
+                { id: "delete", label: "Delete profile" },
+                { id: "close", label: "Close" },
+              ]);
+              if (what === "delete") return void (deleteSettingsProfile(name), draw());
+              if (what !== "load") return;
+              if (!loadSettingsProfile(name)) return ui.toast("That profile holds no settings", "error");
+              ui.toast("Settings loaded - the app starts again with them");
+              setTimeout(() => location.reload(), 900);
+            });
+            out.push(b);
+          }
           return out;
         },
       },

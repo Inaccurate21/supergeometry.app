@@ -2,6 +2,9 @@ import { uniqueEnds } from "./corners";
 import { isHeadset } from "../device";
 import {
   GreaterDepth,
+  type Camera,
+  HalfFloatType,
+  WebGLRenderTarget,
   CanvasTexture,
   AmbientLight,
   BackSide,
@@ -50,6 +53,10 @@ import {
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { decalUVs, faceTriangles } from "./faceLooks";
 import type { Decal, ImageFeature, PlaneDef, SketchEntity, SketchFeature, Vec2, Vec3 } from "../doc/types";
 import { bodyColor } from "../doc/types";
@@ -417,9 +424,56 @@ export class Viewport {
       this.anaMat.uniforms.uViewDir.value.copy(this.cam.viewDir());
     }
     this.frameHooks.forEach((f) => f());
-    this.renderer.render(this.scene, cam);
+    if (!this.renderAO(cam)) this.renderer.render(this.scene, cam);
     this.afterDraw?.();
     for (const f of this.drawHooks) f();
+  }
+
+  /** Shadows where faces meet: the scene drawn through an occlusion pass (made again when the camera changes). */
+  private ao: { composer: EffectComposer; render: RenderPass; gtao: GTAOPass; cam: unknown } | null = null;
+
+  /** The frame drawn with ambient occlusion, when it is on (false: drawn plainly). Not with a section: its caps need the stencil. */
+  private renderAO(cam: Camera): boolean {
+    if (!settings.value.ambientOcclusion || this.clip) {
+      if (this.ao) this.dropAO();
+      return false;
+    }
+    try {
+      if (!this.ao || this.ao.cam !== cam) {
+        this.dropAO();
+        const size = this.renderer.getDrawingBufferSize(new Vector2());
+        // (Smoothed edges kept, as the plain picture has them: the pass's own target has none, and the grid's lines
+        // came out jagged and brighter.)
+        const composer = new EffectComposer(this.renderer, new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, samples: 4 }));
+        const render = new RenderPass(this.scene, cam);
+        const gtao = new GTAOPass(this.scene, cam, size.x, size.y);
+        gtao.output = GTAOPass.OUTPUT.Default;
+        gtao.blendIntensity = 0.85;
+        composer.addPass(render);
+        composer.addPass(gtao);
+        composer.addPass(new OutputPass());
+        this.ao = { composer, render, gtao, cam };
+      }
+      // (Its reach in the model's own size: in mm, the pass's own 0.25 found no corner at all.)
+      const reach = Math.max(0.5, this.cam.distance * 0.06);
+      this.ao.gtao.updateGtaoMaterial({ radius: reach, thickness: reach, distanceFallOff: 1, scale: 1 });
+      const size = this.renderer.getDrawingBufferSize(new Vector2());
+      this.ao.composer.setPixelRatio(1);
+      this.ao.composer.setSize(size.x, size.y);
+      this.ao.composer.render();
+      return true;
+    } catch {
+      // (A device whose graphics can't do the pass: drawn plainly.)
+      this.dropAO();
+      return false;
+    }
+  }
+
+  private dropAO(): void {
+    if (!this.ao) return;
+    this.ao.gtao.dispose();
+    this.ao.composer.dispose();
+    this.ao = null;
   }
 
   /** Each called right after a frame is drawn, while the picture can still be copied (the loupe). */

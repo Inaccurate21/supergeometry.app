@@ -269,6 +269,9 @@ function fork(ctx: Ctx): Ctx {
 /** How many steps the last rebuild ran, took as they were (nothing before them changed), or put back (nothing they read changed). */
 export const rebuildStats = { ran: 0, kept: 0, reused: 0 };
 
+/** How long each step took the last time it was built (ms), by its id. */
+const stepTimes = new Map<string, number>();
+
 interface CacheEntry {
   key: string;
   ctx: Ctx;
@@ -1891,7 +1894,7 @@ export async function regenerate(features: Feature[], saved = false, refuse: str
     const f = asGiven.get(id);
     if (f?.type === "sketch" && f.links?.length && s.entities !== f.entities && JSON.stringify(s.entities) !== JSON.stringify(f.entities)) (sketchEntities ??= {})[id] = s.entities;
   }
-  return { bodies: meshes, errors, notes, sketchPlanes, sketchBoundaries, ...(sketchEntities ? { sketchEntities } : {}), ...(loops ? { loops } : {}), ...(whole ? { whole } : {}), ...(pieces ? { pieces } : {}), planes: [...ctx.planes.values()], axes: [...ctx.axes.values()], ...(marks.length ? { marks } : {}), ms: performance.now() - t0, ...(features.length && !rebuildStats.kept && !rebuildStats.reused ? { fromNothing: true } : {}) };
+  return { bodies: meshes, errors, notes, sketchPlanes, sketchBoundaries, ...(sketchEntities ? { sketchEntities } : {}), ...(loops ? { loops } : {}), ...(whole ? { whole } : {}), ...(pieces ? { pieces } : {}), planes: [...ctx.planes.values()], axes: [...ctx.axes.values()], ...(marks.length ? { marks } : {}), ms: performance.now() - t0, stepMs: Object.fromEntries(features.filter((f) => stepTimes.has(f.id)).map((f) => [f.id, Math.round(stepTimes.get(f.id)! * 10) / 10])), ...(features.length && !rebuildStats.kept && !rebuildStats.reused ? { fromNothing: true } : {}) };
 }
 
 /**
@@ -1956,6 +1959,8 @@ async function run(features: Feature[], saved = false) {
   setOrigins(origins);
 
   for (let i = 0; i < features.length; i++) {
+    // (How long this step took to build, when it is built now; kept from the last time when it is reused.)
+    let stepT0 = -1;
     const f = features[i];
     // Chained hashes, not the text itself: a key holding every step's JSON
     // grew with the square of the project (an import's megabytes in each one).
@@ -2007,6 +2012,7 @@ async function run(features: Feature[], saved = false) {
           throw new Stopped(f.id);
         }
       }
+      stepT0 = performance.now();
       const out = fork(ctx);
       entry = { key, ctx: out, id: f.id, json, off, failed: failedKey(), input: ctx };
       // A step of an inserted project is given its own project's bodies only (and one it names): the others are
@@ -2286,6 +2292,7 @@ async function run(features: Feature[], saved = false) {
     if (entry.error) errors.push({ featureId: f.id, message: entry.error, ...(entry.edges ? { edges: entry.edges } : {}) });
     if (entry.error) failedNow.set(f.id, f.name || f.id);
     if (entry.note && !entry.error) notes.push({ featureId: f.id, message: entry.note, ...(entry.edges ? { edges: entry.edges } : {}) });
+    if (stepT0 >= 0 && !f.suppressed) stepTimes.set(f.id, performance.now() - stepT0);
     ctx = entry.ctx;
     next.push(entry);
   }

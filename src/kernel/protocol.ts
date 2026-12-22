@@ -109,6 +109,8 @@ export interface RegenResult {
   /** Steps that worked but had to give something up (a fillet that no longer fits…). */
   notes?: FeatureError[];
   ms: number;
+  /** How long each step took the last time it was built (ms), by its id. */
+  stepMs?: Record<string, number>;
   /** Lines drawn on a body that are not its edges (a cosmetic thread's wound line): segment pairs, by the step that drew them. */
   marks?: { body: string; step: string; segs: Float32Array }[];
   /** Every step built from nothing (none kept from before): the engine's memory then is about what the project itself takes. */

@@ -97,3 +97,39 @@ try {
 } catch {
   // not offered
 }
+
+// ---- Settings profiles: named sets of all the settings, kept on this device, to switch between (one for the
+// tablet with the pen, one for the desk with a mouse...).
+
+const PROFILES = "sg.settingsProfiles";
+
+/** The profiles kept: name → a snapshot (without the profiles themselves). */
+export function settingsProfiles(): Record<string, string> {
+  try {
+    const o = JSON.parse(localStorage.getItem(PROFILES) ?? "{}") as Record<string, string>;
+    return o && typeof o === "object" ? o : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The settings as they are now kept under a name (one of that name replaced). */
+export function saveSettingsProfile(name: string): void {
+  const snap = JSON.parse(prefsSnapshot()) as Record<string, string>;
+  delete snap[PROFILES];
+  const all = settingsProfiles();
+  all[name] = JSON.stringify(snap);
+  localStorage.setItem(PROFILES, JSON.stringify(all));
+}
+
+/** A profile's settings put back (the number of values; 0: no such profile). The app is started again after. */
+export function loadSettingsProfile(name: string): number {
+  const snap = settingsProfiles()[name];
+  return snap ? restorePrefs(snap) : 0;
+}
+
+export function deleteSettingsProfile(name: string): void {
+  const all = settingsProfiles();
+  delete all[name];
+  localStorage.setItem(PROFILES, JSON.stringify(all));
+}

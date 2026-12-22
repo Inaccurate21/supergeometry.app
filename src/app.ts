@@ -14,7 +14,7 @@ import { ImprintOp, WrapOp } from "./tools/wrapOps";
 import { DocStore, newId, parseProject, renameBodies } from "./doc/store";
 import { breakLink, insertLinked, staleLinks, updateLinked } from "./doc/linkedComponent";
 import { SUPPORT, openSupport, showSupport } from "./ui/support";
-import { currentProjectId, forgetProject, keepProject, libraryEntries, newProjectId, projectText, renameProject, setCurrentProject } from "./doc/library";
+import { currentProjectId, forgetProject, keepProject, keepRecoveryCopy, libraryEntries, newProjectId, projectText, recoveryCopies, recoveryText, renameProject, setCurrentProject } from "./doc/library";
 import { showLibrary } from "./ui/library";
 import { Tabs } from "./ui/tabs";
 import { clipboard, clipSize, pasteInto, setClipboard, sketchApart, type Clip, type ClipBody, type ClipSketch } from "./doc/clip";
@@ -71,7 +71,7 @@ import { BoltOp, fitCalculator, GearOp, StdPartOp } from "./tools/mechOps";
 import { GeneratorOp, ListPatternOp, SupportsOp } from "./tools/generatorOps";
 import { backupAll, present, restoreAll, toggleVoice, workspaces } from "./ui/extras";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
-import { showIdentical, showInterference, showProperties } from "./ui/inspectWindow";
+import { showIdentical, showInterference, showProperties, showStepTimes } from "./ui/inspectWindow";
 import { showCheck, showContinuity, showHoleStacks, showIso, showRadii, showSweep, showSymmetry } from "./ui/analysisWindow";
 import { showStackup } from "./ui/stackWindow";
 import { ConstructPointOp } from "./tools/axisOps";
@@ -194,6 +194,8 @@ export class App implements AppContext {
   private input: InputRouter;
   result: RegenResult | null = null;
   /** The steps the bodies shown were made by (a tool's try of a change, or the project's). */
+  /** How long each step took the last time it was built (ms), by its id (More › Inspect › Step Times). */
+  stepMs: Record<string, number> = {};
   private shownSteps: readonly Feature[] | null = null;
   selection: Sel[] = [];
   section: SectionState | null = null;
@@ -1856,6 +1858,7 @@ export class App implements AppContext {
     if (this.known && this.isolated) for (const id of now) this.known.add(id);
     else this.known = now;
     this.shownSteps = features;
+    if (features === this.store.doc.features && r.stepMs) this.stepMs = r.stepMs;
     this.showLooks();
     this.view.setBodies(r.bodies);
     this.view.setMarks(r.marks ?? []);
@@ -2950,6 +2953,7 @@ export class App implements AppContext {
               { id: "massProps", label: "Physical Properties", icon: "massProps", sub: "mass, volume, area, centre of mass", run: () => void showProperties(this) },
               { id: "interference", label: "Interference", icon: "interference", sub: "bodies that run into each other", run: () => void showInterference(this) },
               { id: "identical", label: "Identical Bodies", icon: "massProps", sub: "the same part drawn more than once", run: () => void showIdentical(this) },
+              { id: "stepTimes", label: "Step Times", icon: "history", sub: "how long each step takes to build", run: () => showStepTimes(this, this.stepMs) },
               { id: "stackup", label: "Tolerance stack-up", icon: "ruler", sub: "worst case and statistical, of a chain of sizes", run: () => showStackup() },
               // Analysis on the solids (ui/analysisWindow.ts, kernel/inspect.ts): each in a window, drawn on the model.
               { id: "minRadius", label: "Smallest Radius", icon: "fillet", sub: "the tightest hollow bend, against a cutter's radius", run: () => void showRadii(this) },
@@ -3018,6 +3022,7 @@ export class App implements AppContext {
           { id: "save", label: "Save", icon: "file", run: () => void this.saveProject() },
           { id: "saveAs", label: "Save as…", icon: "file", run: () => void this.saveProjectAs() },
           { id: "versions", label: "Versions", icon: "file", run: () => void this.versions() },
+          { id: "recover", label: "Recover an earlier copy…", icon: "history", run: () => void this.recoverCopy() },
           { id: "renameBodies", label: "Rename bodies…", icon: "rename", sub: "many at once: a pattern, numbers, find and replace", run: () => void this.renameBodies() },
           { id: "render", label: "Render", icon: "eye", sub: "photographs: shots, gallery, turntable", run: () => this.setTool(new RenderTool(this)) },
           { id: "undo", label: "Undo", icon: "undo", run: () => this.undo() },
@@ -3793,6 +3798,7 @@ export class App implements AppContext {
     item("m-save", () => void this.saveProject());
     item("m-saveas", () => void this.saveProjectAs());
     item("m-versions", () => void this.versions());
+    item("m-recover", () => void this.recoverCopy());
     item("m-sync", () => this.openSync());
     // (The same as More > Insert > File: where a file is looked for first.)
     item("m-import", () => void insertFile(this));
@@ -4098,6 +4104,8 @@ export class App implements AppContext {
       this.unkept = null;
       this.keptAt = Date.now();
       void this.keepInLibrary(text);
+      // (And a recovery copy: the last few states, to go back to - File › Recover an earlier copy.)
+      if (this.projectId) void keepRecoveryCopy(this.projectId, text);
     }, 15_000);
     // Its newest state is the autosave (a page closed mid-save left the library a step behind).
     const text = JSON.stringify(this.store.doc);
@@ -4105,6 +4113,30 @@ export class App implements AppContext {
     if ((this.projectKept || this.store.features.length) && (await projectText(id)) !== text) {
       this.projectKept = true;
       await keepProject(id, this.store.doc.name, text);
+    }
+  }
+
+  /** File › Recover an earlier copy: the last autosaved states of this project; the one picked opens in a new tab. */
+  private async recoverCopy(): Promise<void> {
+    const id = this.projectId;
+    const copies = id ? await recoveryCopies(id) : [];
+    if (!copies.length) return this.ui.toast("No earlier copies yet: they are kept by the autosave every few minutes (App settings › Project)");
+    const when = (t: number) => new Date(t).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const pick = await this.ui.ask("Recover an earlier copy", "The copy picked opens in a new tab; this project stays as it is.", [
+      ...copies.map((c) => ({ id: c.key, label: `${when(c.at)} · ${Math.max(1, Math.round(c.size / 1024))} KB` })),
+      { id: "", label: "Close" },
+    ]);
+    if (!pick) return;
+    const text = await recoveryText(pick);
+    if (!text) return this.ui.toast("That copy is gone", "error");
+    const c = copies.find((x) => x.key === pick)!;
+    const name = `${tr(this.store.doc.name)} (${when(c.at)})`;
+    try {
+      const doc = JSON.parse(text);
+      doc.name = name;
+      await this.openFileInTab(new File([JSON.stringify(doc)], `${name}.super`, { type: "application/json" }));
+    } catch {
+      this.ui.toast("That copy can't be read", "error");
     }
   }
 

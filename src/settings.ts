@@ -258,6 +258,8 @@ export interface Settings {
   curvatureRadius: number;
   showEdges: boolean;
   showHiddenEdges: boolean;
+  /** Shadows where faces meet (ambient occlusion) in the view: corners and grooves read better. Off: plain shading. */
+  ambientOcclusion: boolean;
   showPinned: boolean;
   /** Measure: snap points (ends, middles, centres) shown by the pointer and picked as points. */
   measureSnap: boolean;
@@ -616,6 +618,7 @@ const DEFAULTS: Settings = {
   curvatureRadius: 10,
   showEdges: true,
   showHiddenEdges: false,
+  ambientOcclusion: false,
   showPinned: true,
   measureSnap: true,
   degrees: "decimal",

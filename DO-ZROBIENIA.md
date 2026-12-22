@@ -26,6 +26,14 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
   - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
+## Z etapu 10 – większe (przeniesione 22.12)
+- L123 kilka widoków naraz z połączonymi kamerami (podział okna na 2–4 widoki).
+- L124 / P12 render ze śledzeniem promieni (np. biblioteka do śledzenia ścieżek na GPU w Studiu renderowania).
+- L129 więcej kursów w aplikacji (teraz jeden samouczek).
+- L126 zależności cechy (co z czego korzysta) – grupy kroków w Historii już są.
+- Okluzja otoczenia: wyłączona przy przekroju (nakładki przekroju potrzebują bufora szablonu); przezroczysta siatka
+  podłogi wychodzi z nią nieco jaśniej.
+
 ## Z etapu 9 – większe (przeniesione 22.12)
 - L84 wykres ruchu na ekranie (położenie i prędkość w czasie) – teraz jest ślad punktu na modelu i CSV.
 - L86 / P7 prawdziwa symulacja fizyczna (siły, tarcie, odbicia, przechylanie) – teraz tylko spadanie w dół aż do

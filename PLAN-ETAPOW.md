@@ -70,10 +70,15 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
   (DO-ZROBIENIA). Testy: assembly9 17/17, przeglądarka asm9 6/6; assemblytool, joints, jointsmore, motion
   i przeglądarka asm-render-16 (591–593) bez zmian.
 
-## Etap 10 – widok, render, praca
+## Etap 10 – widok, render, praca – ZROBIONY 22.12 (częściowo)
 - L121 okluzja otoczenia, L123 kilka widoków, P12 / L124 render ze śledzeniem promieni, L125 czas każdej cechy,
   L126 foldery osi czasu, L127 profile ustawień, L129 kursy, L18 odzyskiwanie z listą wersji, L16 pakiet rysunków,
   L128 zgłoś problem (tylko na żądanie użytkownika, nic nie wysyła samo).
+- **Zakończony 22.12**: Cieniowanie › Cienie w narożnikach (okluzja otoczenia), Więcej › Sprawdź › Czas kroków,
+  profile ustawień (Ustawienia aplikacji › Projekt), Plik › Przywróć wcześniejszą kopię (8 ostatnich stanów
+  z autozapisu, otwiera się w nowej karcie). L16 (PDF i DXF wszystkich arkuszy) i L128 (Więcej › Opinia) już były.
+  Nie zrobione: L123 kilka widoków naraz, L124 render ze śledzeniem promieni, L129 więcej kursów, L126 zależności
+  cechy (DO-ZROBIENIA). Testy: view10 9/9, przeglądarka view10 4/4.
 
 ## Etap 11 – pliki
 - .f3d część 5 (lampa, szyki w szkicu jako zmienne, tekst po krzywej, komponenty przesunięte, otwory po krawędziach…).
