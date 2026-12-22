@@ -1109,6 +1109,30 @@ export interface FillCavityFeature extends FeatureBase {
 }
 
 /**
+ * Boundary fill: the space the bodies picked close in all round (their faces cut space into cells; a cell no body
+ * fills and the outside does not reach) made a body of its own.
+ */
+export interface BoundaryFillFeature extends FeatureBase {
+  type: "boundaryFill";
+  bodies: string[];
+}
+
+/**
+ * Rib grid: thin walls in a grid on a flat face (the floor of a box, a lid's inside) - two sets of ribs `spacing`
+ * apart, crossing, turned by `angle`; as wide as the face goes and `height` tall from it.
+ */
+export interface RibGridFeature extends FeatureBase {
+  type: "ribGrid";
+  face: FaceRef;
+  spacing: number;
+  thickness: number;
+  height: number;
+  angle: number;
+  /** One set only (ribs one way, not crossing). */
+  oneWay?: boolean;
+}
+
+/**
  * A snap fit: a springy arm standing on a flat face with a hook at its end - or the slot in a wall that the hook
  * springs into (the hook's size, a clearance all round).
  */
@@ -1554,6 +1578,8 @@ export interface UcsFeature extends FeatureBase {
 export type Feature =
   | DomeFeature
   | CornerFeature
+  | BoundaryFillFeature
+  | RibGridFeature
   | PocketFeature
   | FillCavityFeature
   | BoundBodyFeature

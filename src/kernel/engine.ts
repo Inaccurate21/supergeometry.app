@@ -5038,6 +5038,17 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       bodies.set(f.face.body, made);
       return;
     }
+    case "boundaryFill": {
+      const ids = f.bodies.filter((id) => bodies.has(id));
+      if (!ids.length) throw new Error("The bodies that close the space in are gone");
+      bodies.set(f.id, boundaryFill(ids.map((id) => bodies.get(id)!)));
+      return;
+    }
+    case "ribGrid": {
+      const body = need(bodies, f.face.body);
+      bodies.set(f.face.body, ribGrid(body, f));
+      return;
+    }
     case "fillCavity": {
       const body = need(bodies, f.face.body);
       bodies.set(f.face.body, fillRecess(body, f.face));
@@ -7371,6 +7382,108 @@ function fillRecess(body: Shape3D, ref: FaceRef): Shape3D {
     }
   }
   throw new Error("That face is not in a recess that opens in a flat face - tap the floor or a wall of a pocket or a hole");
+}
+
+/**
+ * Boundary fill (BoundaryFillFeature): a box round the bodies split by all their faces; of the cells, those that do
+ * not reach the box's outside and that no body fills are the space closed in - joined into one body.
+ */
+function boundaryFill(shapes: Shape3D[]): Shape3D {
+  const oc = getOC();
+  const lo: Vec3 = [Infinity, Infinity, Infinity];
+  const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const s of shapes) {
+    const [a, b] = s.boundingBox.bounds as [Vec3, Vec3];
+    for (let k = 0; k < 3; k++) [lo[k], hi[k]] = [Math.min(lo[k], a[k]), Math.max(hi[k], b[k])];
+  }
+  const size = Math.max(1e-6, dist(lo, hi));
+  const pad = size * 0.1;
+  const A: Vec3 = [lo[0] - pad, lo[1] - pad, lo[2] - pad];
+  const B: Vec3 = [hi[0] + pad, hi[1] + pad, hi[2] + pad];
+  const box = makeBox(A, B) as Shape3D;
+  const args = new oc.NCollection_List_TopoDS_Shape();
+  const tools = new oc.NCollection_List_TopoDS_Shape();
+  const progress = new oc.Message_ProgressRange();
+  const algo = new oc.BRepAlgoAPI_Splitter();
+  let cells: Shape3D[] = [];
+  try {
+    args.Append(box.wrapped);
+    for (const s of shapes) tools.Append(s.wrapped);
+    algo.SetArguments(args);
+    algo.SetTools(tools);
+    algo.SetFuzzyValue(size * 1e-7);
+    algo.SetNonDestructive(true);
+    algo.Build(progress);
+    if (!algo.IsDone()) throw new Error("The space could not be worked out");
+    const made = algo.Shape();
+    try {
+      cells = subShapes(cast(made) as Shape3D, "SOLID").map((x) => cast(x) as Shape3D);
+    } finally {
+      made.delete();
+    }
+  } finally {
+    args.delete();
+    tools.delete();
+    progress.delete();
+    algo.delete();
+  }
+  const tol = size * 1e-6;
+  const solids = shapes.filter((s) => subShapes(s, "SOLID").length > 0);
+  const closedIn = cells.filter((cell) => {
+    const [a, b] = cell.boundingBox.bounds as [Vec3, Vec3];
+    // (Reaching the box's sides: the outside.)
+    for (let k = 0; k < 3; k++) if (a[k] <= A[k] + pad * 0.5 || b[k] >= B[k] - pad * 0.5) return false;
+    // A point in the cell (its middle, else one of a grid through it) - in no body.
+    const pts: Vec3[] = [scale(add(a, b), 0.5)];
+    for (let i = 1; i < 6; i++) for (let j = 1; j < 6; j++) for (let k = 1; k < 6; k++) pts.push([a[0] + ((b[0] - a[0]) * i) / 6, a[1] + ((b[1] - a[1]) * j) / 6, a[2] + ((b[2] - a[2]) * k) / 6]);
+    const inCell = insideOf(cell, pts);
+    const q = pts.find((_, i) => inCell[i]);
+    if (!q) return false;
+    return !solids.some((s) => insideOf(s, [q])[0]) && measureVolume(cell) > tol * tol * tol;
+  });
+  if (!closedIn.length) throw new Error("Nothing is closed in by these bodies all round - the space must be shut in on every side");
+  let out = closedIn[0];
+  for (const c of closedIn.slice(1)) out = fuzzyBoolean("fuse", out, c);
+  return out;
+}
+
+/**
+ * Rib grid (RibGridFeature): strips `thickness` wide, `spacing` apart through the face's middle, both ways (or one),
+ * turned by `angle`; kept where they are over the face, raised `height` from it, joined to the body.
+ */
+function ribGrid(body: Shape3D, f: Extract<Feature, { type: "ribGrid" }>): Shape3D {
+  if (!(f.spacing > 0) || !(f.thickness > 0) || !(f.height > 0)) throw new Error("The ribs' spacing, thickness and height must be more than 0");
+  if (f.thickness >= f.spacing) throw new Error("The ribs must be thinner than the space between them");
+  const face = resolveFace(body, f.face, (g) => g.geomType === "PLANE");
+  if (face.geomType !== "PLANE") throw new Error("A rib grid goes on a flat face");
+  const plane = planeOf(face);
+  const n = norm(face.normalAt().toTuple() as Vec3);
+  const [lo, hi] = face.boundingBox.bounds as [Vec3, Vec3];
+  // (On a copy: working out the middle used the face up.)
+  const c = faceMiddle(face.clone());
+  const u0 = norm(plane.xDir);
+  const v0 = cross(n, u0);
+  const a = ((f.angle ?? 0) * Math.PI) / 180;
+  const u = add(scale(u0, Math.cos(a)), scale(v0, Math.sin(a)));
+  const v = cross(n, u);
+  const reach = dist(lo, hi) / 2 + f.spacing;
+  const count = Math.ceil(reach / f.spacing);
+  if (count > 200) throw new Error("That many ribs would take too long - make the spacing bigger");
+  const t = f.thickness / 2;
+  const strips: Shape3D[] = [];
+  for (const [along, across] of f.oneWay ? [[u, v]] : [[u, v], [v, u]]) {
+    for (let k = -count; k <= count; k++) {
+      const o = add(c, scale(across, k * f.spacing));
+      const p = (x: number, y: number): Vec3 => add(add(o, scale(along, x)), scale(across, y));
+      strips.push(basicFaceExtrusion(makePolygon([p(-reach, -t), p(reach, -t), p(reach, t), p(-reach, t)]), new Vector(scale(n, f.height))) as Shape3D);
+    }
+  }
+  let grid = strips[0];
+  for (const s of strips.slice(1)) grid = grid.fuse(s) as Shape3D;
+  const over = basicFaceExtrusion(face.clone(), new Vector(scale(n, f.height))) as Shape3D;
+  const ribs = fuzzyBoolean("common", grid, over);
+  if (isEmpty(ribs)) throw new Error("No rib falls on the face - make the spacing smaller");
+  return staysClosed(body, fuzzyBoolean("fuse", body, ribs));
 }
 
 /** The smallest circle round points in a plane (Welzl's way, points taken in a shuffled order). */

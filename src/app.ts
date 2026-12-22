@@ -61,7 +61,7 @@ import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/she
 import { CutLayoutTool, MillTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
 import { PrintBedsTool } from "./tools/printBeds";
 import { faceToBed, SupportMarksTool } from "./tools/printFaces";
-import { BoundBodyOp, CornerOp } from "./tools/cornerOps";
+import { BoundaryFillOp, BoundBodyOp, CornerOp, RibGridOp } from "./tools/cornerOps";
 import { NO_COLOUR, placeMesh, slotsFor } from "./production/printBeds";
 import { installOwnBars, setBarSource } from "./ui/ownBars";
 import { lastCommand, remembering, repeatLast } from "./ui/repeat";
@@ -2358,6 +2358,10 @@ export class App implements AppContext {
         return this.setTool(new CornerOp(this, f.vertex, f, f.kind));
       case "boundBody":
         return this.setTool(new BoundBodyOp(this, f.bodies, f));
+      case "boundaryFill":
+        return this.setTool(new BoundaryFillOp(this, f.bodies, f));
+      case "ribGrid":
+        return this.setTool(new RibGridOp(this, f.face, f));
       case "scaleFace":
         return this.setTool(new ScaleFaceOp(this, f.face, { origin: f.face.center, normal: f.face.normal, xDir: f.u }, f));
       case "replaceFace":
@@ -2513,6 +2517,8 @@ export class App implements AppContext {
           },
           // A box or a cylinder round bodies: a blank, a case's block.
           { id: "boundBody", label: "Bounding Body", icon: "ffBox", sub: "a box or a cylinder round bodies", run: () => this.setTool(new BoundBodyOp(this, bodies())) },
+          // The space bodies shut in all round (walls, a floor, a lid), as a body.
+          { id: "boundaryFill", label: "Boundary Fill", icon: "fill", sub: "the space bodies shut in, as a body", run: () => this.setTool(new BoundaryFillOp(this, bodies())) },
           { id: "---create1", label: "", icon: "line" },
           { id: "pressPull", label: "Press Pull", icon: "offsetFace", sub: "a face: offset it · an edge: round it", run: wait("Press Pull (tap a face or an edge)", ["face", "edge"], () => {
             const s = this.selection[0];
@@ -2543,6 +2549,11 @@ export class App implements AppContext {
           // A pocket for a nut or a magnet pressed or slid in.
           { id: "pocket", label: "Insert Pocket", icon: "boss", row: "Enclosure", sub: "a pocket for a nut or a magnet", run: wait("Insert Pocket (tap a flat face where it goes)", ["face"], () => this.startOnFace("pocket")) },
           { id: "rib", label: "Rib", icon: "rib", row: "Enclosure", run: () => this.startRib() },
+          // Ribs crossing in a grid on a flat face: a box's floor, a lid's inside.
+          { id: "ribGrid", label: "Rib Grid", icon: "rib", row: "Enclosure", sub: "ribs in a grid on a flat face", run: wait("Rib Grid (tap a flat face)", ["face"], () => {
+            const s = this.selection.find((x) => x.kind === "face");
+            this.setTool(new RibGridOp(this, s?.kind === "face" ? faceRefOf(this, s) : null));
+          }) },
           // Sheet metal and frames: in a row of their own.
           { id: "flangeC", label: "Flange", icon: "foldUp", row: "Sheet & Frame", run: wait("Flange (tap a sheet's edges)", ["edge"], () => this.setTool(new FlangeOp(this, this.pickedEdges()))) },
           { id: "hemC", label: "Hem", icon: "foldDown", row: "Sheet & Frame", run: wait("Hem (tap a sheet's edges)", ["edge"], () => this.setTool(new FlangeOp(this, this.pickedEdges(), true))) },
@@ -5054,6 +5065,10 @@ function guideKeyOf(tool: Tool): string | null {
       return "fillCavity";
     case "boundBody":
       return "boundBody";
+    case "boundaryFill":
+      return "boundaryFill";
+    case "ribGrid":
+      return "ribGrid";
     case "thicken":
       return "thick";
     case "moveFace":

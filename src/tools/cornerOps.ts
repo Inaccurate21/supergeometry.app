@@ -1,7 +1,8 @@
 // Corner (L40): a corner where three straight edges meet, rounded or cut off - with an arrow along each edge to
-// drag how far. Bounding Body (L43): a box or a cylinder round bodies, as a body of its own.
+// drag how far. Bounding Body (L43): a box or a cylinder round bodies, as a body of its own. Boundary Fill (L42):
+// the space bodies shut in, as a body. Rib Grid (L45): crossing ribs on a flat face.
 
-import type { BoundBodyFeature, CornerFeature, Vec3 } from "../doc/types";
+import type { BoundaryFillFeature, BoundBodyFeature, CornerFeature, FaceRef, RibGridFeature, Vec3 } from "../doc/types";
 import { add, dot, niceStep, norm, roundSig, scale, stepFrom, sub } from "../geom";
 import type { PanelItem } from "../ui/ui";
 import { fmtLen } from "../units";
@@ -9,6 +10,7 @@ import type { ToolPointer } from "../view/input";
 import { DragTyping } from "./dragTyping";
 import { FeatureOp, type Slot } from "./featureOp";
 import { axisDrag, Handle } from "./handles";
+import { facesSlot } from "./slots";
 import type { AppContext, Sel } from "./tool";
 
 type Corner = { body: string; at: Vec3 };
@@ -288,5 +290,67 @@ export class BoundBodyOp extends FeatureOp<BoundBodyFeature> {
       });
     items.push(this.num("Margin", "margin", "length", { inBox: true }));
     return items;
+  }
+}
+
+/** Boundary Fill: the space the bodies picked shut in all round, as a body of its own. */
+export class BoundaryFillOp extends FeatureOp<BoundaryFillFeature> {
+  readonly id = "boundaryFill";
+
+  constructor(app: AppContext, bodies: string[], existing?: BoundaryFillFeature) {
+    super(app, { ...app.store.newIdentity("boundaryFill"), type: "boundaryFill", bodies }, existing);
+    this.slots = [bodiesSlot("Bodies", () => this.feature.bodies, (b) => ((this.feature.bodies = b), this.render()))];
+  }
+
+  protected hint(): string {
+    return this.feature.bodies.length ? "The space they shut in on every side becomes a body. Tap more bodies (walls, a lid) to close it." : "Tap the bodies that shut a space in (walls, floor, lid, surfaces).";
+  }
+
+  protected items(): PanelItem[] {
+    return [];
+  }
+}
+
+/** Rib Grid: ribs crossing in a grid on a flat face (a box's floor, a lid's inside). */
+export class RibGridOp extends FeatureOp<RibGridFeature> {
+  readonly id = "ribGrid";
+
+  constructor(app: AppContext, face: FaceRef | null, existing?: RibGridFeature) {
+    // A start: a sixth of the face across between ribs.
+    const across = face?.area ? Math.sqrt(face.area) : 60;
+    const spacing = existing ? existing.spacing : roundSig(Math.max(1, across / 6));
+    super(app, { ...app.store.newIdentity("ribGrid"), type: "ribGrid", face: face ?? { body: "", center: [0, 0, 0], normal: [0, 0, 1], area: 0 }, spacing, thickness: roundSig(Math.max(0.4, spacing / 10)), height: roundSig(Math.max(1, spacing / 2)), angle: 0 }, existing);
+    const one = facesSlot(app, "Face", () => (this.feature.face.body ? [this.feature.face] : []), (f) => {
+      const last = f.at(-1);
+      if (last) this.feature.face = last;
+    });
+    this.slots = [{ ...one, multi: false, presets: [], describe: () => (this.feature.face.body ? "1 face" : "Tap a flat face") }];
+  }
+
+  protected hint(): string {
+    return this.feature.face.body ? "Ribs in a grid on the face: set how far apart, how thick and how tall." : "Tap the flat face the ribs stand on (a box's floor, a lid's inside).";
+  }
+
+  protected items(): PanelItem[] {
+    const f = this.feature;
+    return [
+      this.num("Spacing", "spacing", "length", { min: 0.01, inBox: true }),
+      this.num("Thickness", "thickness", "length", { min: 0.01 }),
+      this.num("Height", "height", "length", { min: 0.01 }),
+      this.num("Turn", "angle", "angle"),
+      {
+        type: "choice",
+        label: "Ribs",
+        options: [
+          { id: "grid", label: "Both ways" },
+          { id: "one", label: "One way" },
+        ],
+        value: f.oneWay ? "one" : "grid",
+        onChange: (id: string) => {
+          f.oneWay = id === "one" || undefined;
+          this.update();
+        },
+      },
+    ];
   }
 }
