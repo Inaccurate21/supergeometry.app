@@ -1,4 +1,5 @@
 import { cleanDraft } from "../draft2d/types";
+import { cleanBeds, cleanSlots } from "../production/printBeds";
 import { entityPolylines } from "../sketch/curves";
 import { arrangement, pointInRegion, regionRef } from "../sketch/regions";
 import { pointInPoly } from "../sketch/curves";
@@ -657,6 +658,7 @@ export function renameBodies(d: ProjectDoc, renamed: ReadonlyMap<string, string>
   d.drawings = d.drawings?.map(drawn);
   if (d.drawing) d.drawing = drawn(d.drawing);
   d.pins = d.pins?.map((p) => (p.of ? { ...p, of: p.of.map(face) } : p));
+  d.printBeds = d.printBeds?.map((b) => ({ ...b, bodies: b.bodies.map(re), spots: reKeys(b.spots)! }));
 }
 
 export function parseProject(text: string): ProjectDoc {
@@ -768,6 +770,11 @@ export function migrate(raw: unknown): ProjectDoc {
   }
   if (out.render !== undefined) out.render = cleanRender(out.render);
   if (!out.render) delete out.render;
+  // Print beds and filament slots from a file: kept to what they are, anything else dropped.
+  if (out.printBeds !== undefined) out.printBeds = cleanBeds(out.printBeds);
+  if (!out.printBeds) delete out.printBeds;
+  if (out.filamentSlots !== undefined) out.filamentSlots = cleanSlots(out.filamentSlots);
+  if (!out.filamentSlots) delete out.filamentSlots;
   // One step, once: a step saved several times over (a tool's Done run again after it had closed put the same step
   // in again) is kept where it first stands - the others built nothing and only crowded History.
   const seen = new Set<string>();

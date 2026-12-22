@@ -59,6 +59,8 @@ import { bodyCenter, faceTapEdge, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, Extrud
 import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
 import { CutLayoutTool, MillTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
+import { PrintBedsTool } from "./tools/printBeds";
+import { NO_COLOUR, placeMesh, slotsFor } from "./production/printBeds";
 import { installOwnBars, setBarSource } from "./ui/ownBars";
 import { lastCommand, remembering, repeatLast } from "./ui/repeat";
 import { newNames } from "./doc/batchRename";
@@ -647,6 +649,7 @@ export class App implements AppContext {
     file("Render", "Photographs of the model: shots from many sides at once, light, looks, a gallery, a turntable", () => this.setTool(new RenderTool(this)));
     const one = bodiesOf(this.selection).length === 1 ? bodiesOf(this.selection)[0] : this.view.bodyList.length === 1 ? this.view.bodyList[0].id : "";
     if (one) file("Orientation", "Which way up, and does it fit the bed", () => this.setTool(new PrintOrientTool(this, one)));
+    file("Print Beds", "The bodies laid out on the printer's beds, each colour its filament slot", () => this.setTool(new PrintBedsTool(this)));
     box.append(head, check, row);
     back.append(box);
     back.addEventListener("pointerdown", (e) => e.target === back && close());
@@ -2545,6 +2548,7 @@ export class App implements AppContext {
           { id: "texture", label: "Surface Texture", icon: "surfaceTexture", row: "Production", sub: "fuzzy skin or bumps from an image, in the print file", run: wait("Surface Texture (tap the part)", ["face", "body"], () => showTexture(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "infill", label: "Infill (gyroid, honeycomb)", icon: "grid", row: "Production", sub: "a hollow inside a shell, crossed by a lattice, in the print file", run: wait("Infill (tap the part)", ["face", "body"], () => showInfill(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "printOrient", label: "Print Orientation", icon: "rotateAxis", row: "Production", sub: "least support, fits the bed", run: wait("Print Orientation (tap the part)", ["face", "body"], () => this.setTool(new PrintOrientTool(this, bodiesOf(this.selection)[0] ?? ""))) },
+          { id: "printBeds", label: "Print Beds", icon: "grid", row: "Production", sub: "bodies laid out on one or more beds, each colour its filament slot", run: () => this.setTool(new PrintBedsTool(this)) },
         ],
       },
       {
@@ -4785,6 +4789,14 @@ export class App implements AppContext {
     return this.export3mf("slicer");
   }
 
+  printBed(bedId: string, how: "download" | "slicer"): void {
+    void this.export3mf(how, bedId);
+  }
+
+  bodyColours(): Record<string, string> | undefined {
+    return this.shownColors();
+  }
+
   /** The app files went to (Android app): forgotten, so the next one asks again. */
   forgetSlicer(): void {
     const last = lastSlicer();
@@ -4793,16 +4805,24 @@ export class App implements AppContext {
   }
 
   /** 3MF for slicers: the meshes, with the exact STEP model packed inside. */
-  private async export3mf(how: Delivery = "download"): Promise<void> {
-    const ids = chosenBodies(this);
-    const bodies = (this.result?.bodies ?? []).filter((b) => (ids.length ? ids.includes(b.id) : !this.view.isHidden(b.id)));
-    if (!bodies.length) return this.ui.toast("Nothing to export");
+  async export3mf(how: Delivery = "download", bedId?: string): Promise<void> {
+    // A bed's 3MF: its bodies, each where the bed's layout put it, standing on Z 0.
+    const bed = bedId ? this.store.doc.printBeds?.find((b) => b.id === bedId) : undefined;
+    if (bedId && !bed) return this.ui.toast("That bed is not there", "error");
+    const ids = bed ? bed.bodies.filter((id) => bed.spots[id]) : chosenBodies(this);
+    const bodies = (this.result?.bodies ?? []).filter((b) => (bed || ids.length ? ids.includes(b.id) : !this.view.isHidden(b.id)));
+    if (!bodies.length) return this.ui.toast(bed ? `${bed.name}: nothing laid on it yet - Arrange first` : "Nothing to export");
     try {
       this.ui.setStatus("Exporting 3MF…");
       const step = await this.kernel.export(this.store.doc.features, "step", bodies.map((b) => b.id), this.shownColors(), this.shownNames());
       // A fine mesh, as for STL (the view's is coarse: round faces came out faceted in the slicer).
       const fine = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", bodies.map((b) => b.id))).text()) as { id: string; positions: number[]; indices: number[] }[];
       const names = this.store.doc.names ?? {};
+      const colours = this.shownColors();
+      // Each colour its filament slot (as set in Print Beds, else in the order they come) - written when there is more
+      // than one colour, or a slot was set by hand.
+      const slots = slotsFor(bodies.map((b) => colours?.[b.id]), this.store.doc.filamentSlots);
+      const useSlots = slots.size > 1 || !!this.store.doc.filamentSlots;
       const blob = await exportThreeMF(
         bodies.map((b) => {
           const m0 = fine.find((x) => x.id === b.id);
@@ -4810,12 +4830,19 @@ export class App implements AppContext {
           const tx = this.store.doc.textures?.[b.id];
           const fl = this.store.doc.infills?.[b.id];
           const m = m0 && (tx || fl) ? printReady(m0, tx, 1, fl) : m0;
-          return { name: names[b.id] ?? b.name, positions: m ? new Float32Array(m.positions) : b.positions, indices: m ? new Uint32Array(m.indices) : b.indices, color: this.shownColors()?.[b.id] };
+          const pos = m ? new Float32Array(m.positions) : b.positions;
+          return {
+            name: names[b.id] ?? b.name,
+            positions: bed ? placeMesh(pos, bed.spots[b.id]) : pos,
+            indices: m ? new Uint32Array(m.indices) : b.indices,
+            color: colours?.[b.id],
+            ...(useSlots ? { slot: slots.get(colours?.[b.id] ?? NO_COLOUR) } : {}),
+          };
         }),
-        this.store.doc.name,
+        bed ? `${this.store.doc.name} - ${bed.name}` : this.store.doc.name,
         step,
       );
-      await this.deliver(blob, `${this.exportName(bodies.map((b) => b.id))}.3mf`, how);
+      await this.deliver(blob, bed ? `${projectFileName(this.store.doc.name, bed.name)}.3mf` : `${this.exportName(bodies.map((b) => b.id))}.3mf`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
     } finally {

@@ -65,6 +65,10 @@ export interface AppContext {
   saveSelectionSet?(): Promise<void>;
   /** The picked bodies exported: STEP or STL. */
   exportPicked?(format: "step" | "stl"): void;
+  /** A print bed's bodies, where its layout put them, as a 3MF: saved, or sent to the slicer. */
+  printBed?(bedId: string, how: "download" | "slicer"): void;
+  /** Each body's colour as it is shown ("#rrggbb", by body id; missing: the default grey). */
+  bodyColours?(): Record<string, string> | undefined;
   /** Pinned measurements with their labels inside a box drawn on the view: picked. */
   pinsInBox?(a: { x: number; y: number }, b: { x: number; y: number }, add: boolean): number;
   /** The row of view tools at the bottom (Section View, Measure, Variables, Isolate). */

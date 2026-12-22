@@ -86,7 +86,7 @@ export const BANDS: { id: string; label: string; icon: IconName; tools: string[]
   { id: "an-tools", label: "Utilities", icon: "calculator", tools: ["calculator", "variables", "varList", "selFilter", "scripts"] },
   { id: "dr-docs", label: "Documents", icon: "drawing", tools: ["bimDrawings", "drawings", "draft2d", "bimSheet", "section"] },
   { id: "dr-look", label: "Look", icon: "eye", tools: ["bimMaterials", "renderM", "texture", "isolate"] },
-  { id: "pr-print", label: "3D Printing", icon: "rotateAxis", tools: ["printOrient", "printSplit", "supports", "infill", "texture"] },
+  { id: "pr-print", label: "3D Printing", icon: "rotateAxis", tools: ["printOrient", "printBeds", "printSplit", "supports", "infill", "texture"] },
   { id: "pr-cut", label: "Cutting & Milling", icon: "sheet", tools: ["cutLayout", "mill", "boxJoint", "livingHinge"] },
   { id: "pr-out", label: "Output", icon: "share", tools: ["printShare", "share", "saveAs"] },
 ];

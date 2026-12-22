@@ -8,13 +8,16 @@ export interface MeshBody {
   indices: Uint32Array;
   /** "#rrggbb" */
   color?: string;
+  /** The filament slot it prints with (the slicer's extruder, 1, 2, …); missing: the slicer's first. */
+  slot?: number;
 }
 
 // (Control characters left out, as in the drawing's SVG: a name with one pasted in made a file that is not XML.)
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "").replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
 const num = (v: number) => (Math.round(v * 1e5) / 1e5).toString();
 
-function modelXml(bodies: MeshBody[], title: string): string {
+/** The 3MF's model, and how many triangles each body came to (the slicers' settings count them). */
+function modelXml(bodies: MeshBody[], title: string, counts: number[] = []): string {
   const colors = [...new Set(bodies.map((b) => b.color).filter((c): c is string => !!c))];
   const out: string[] = [];
   out.push('<?xml version="1.0" encoding="UTF-8"?>');
@@ -47,11 +50,14 @@ function modelXml(bodies: MeshBody[], title: string): string {
     }
     out.push("</vertices><triangles>");
     const ix = b.indices;
+    let n = 0;
     for (let t = 0; t < ix.length; t += 3) {
       const [a, c, d] = [remap[ix[t]], remap[ix[t + 1]], remap[ix[t + 2]]];
       if (a === c || c === d || a === d) continue; // collapsed by the shared corners
       out.push(`<triangle v1="${a}" v2="${c}" v3="${d}"/>`);
+      n++;
     }
+    counts[k] = n;
     out.push("</triangles></mesh></object>");
   });
   out.push("</resources><build>");
@@ -65,7 +71,30 @@ const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8"?>
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
 <Default Extension="step" ContentType="application/step"/>
+<Default Extension="config" ContentType="text/xml"/>
 </Types>`;
+
+/**
+ * Each body's filament slot, in the two settings files slicers read beside the model (the 3MF core has no word for
+ * it): one names each object's extruder and the run of its triangles, the other each object's extruder.
+ */
+function slotConfigs(bodies: MeshBody[], counts: number[]): { name: string; text: string }[] {
+  if (!bodies.some((b) => b.slot)) return [];
+  const a = ['<?xml version="1.0" encoding="UTF-8"?>', "<config>"];
+  const b = ['<?xml version="1.0" encoding="UTF-8"?>', "<config>"];
+  bodies.forEach((m, k) => {
+    const id = k + 2;
+    const slot = Math.max(1, Math.round(m.slot ?? 1));
+    a.push(` <object id="${id}" instances_count="1">`, `  <metadata type="object" key="name" value="${esc(m.name)}"/>`, `  <metadata type="object" key="extruder" value="${slot}"/>`, `  <volume firstid="0" lastid="${Math.max(0, (counts[k] ?? 1) - 1)}">`, `   <metadata type="volume" key="name" value="${esc(m.name)}"/>`, "  </volume>", " </object>");
+    b.push(` <object id="${id}">`, `  <metadata key="name" value="${esc(m.name)}"/>`, `  <metadata key="extruder" value="${slot}"/>`, " </object>");
+  });
+  a.push("</config>");
+  b.push("</config>");
+  return [
+    { name: "Metadata/Slic3r_PE_model.config", text: a.join("\n") },
+    { name: "Metadata/model_settings.config", text: b.join("\n") },
+  ];
+}
 
 const RELS = `<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -75,10 +104,13 @@ const RELS = `<?xml version="1.0" encoding="UTF-8"?>
 
 export async function exportThreeMF(bodies: MeshBody[], title: string, step: Blob): Promise<Blob> {
   const enc = new TextEncoder();
+  const counts: number[] = [];
+  const model = modelXml(bodies, title, counts);
   return zip([
     { name: "[Content_Types].xml", data: enc.encode(CONTENT_TYPES) },
     { name: "_rels/.rels", data: enc.encode(RELS) },
-    { name: "3D/3dmodel.model", data: enc.encode(modelXml(bodies, title)) },
+    { name: "3D/3dmodel.model", data: enc.encode(model) },
+    ...slotConfigs(bodies, counts).map((f) => ({ name: f.name, data: enc.encode(f.text) })),
     { name: "Attachments/model.step", data: new Uint8Array(await step.arrayBuffer()) },
   ]);
 }

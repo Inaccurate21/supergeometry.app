@@ -1698,6 +1698,10 @@ export interface ProjectDoc {
   faceLooks?: FaceLook[];
   /** Render: shots and looks (render/setup.ts). */
   render?: RenderSetup;
+  /** 3D printing: the printer's beds, each its bodies and where they lie on it (production/printBeds.ts). */
+  printBeds?: import("../production/printBeds").PrintBed[];
+  /** 3D printing: the filament slot set by hand for a colour ("#rrggbb", or "none" for no colour of its own). */
+  filamentSlots?: Record<string, number>;
   /** BIM: the material of each body (a material id, by body id). */
   materials?: Record<string, string>;
   /** BIM: the project's own materials (beside the library's). */
