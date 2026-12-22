@@ -8644,5 +8644,7 @@
  "colour, fade, material": "kolor, przezroczystość, materiał",
  "as {0}": "jak {0}",
  "Look of {0} taken: pick bodies, then Paste Look": "Skopiowano wygląd: {0}. Zaznacz bryły i wybierz Wklej wygląd",
- "Look of {0} laid on the bodies picked: {1}": "Wygląd z {0} nadany zaznaczonym bryłom: {1}"
+ "Look of {0} laid on the bodies picked: {1}": "Wygląd z {0} nadany zaznaczonym bryłom: {1}",
+ "Scale bar": "Podziałka",
+ "(at the centre)": "(w środku widoku)"
 }

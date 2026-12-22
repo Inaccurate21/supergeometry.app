@@ -2,6 +2,7 @@ import { forgetSynced, syncNow, syncState, type SyncHost } from "./sync/sync";
 import { readLink, showSync } from "./ui/syncWindow";
 import { penAct, penButtonSettings, type PenPlace, type PenTap } from "./penButton";
 import { AutoSizes } from "./ui/autoSizes";
+import { installScaleBar } from "./view/scaleBar";
 import { attachLoupe } from "./ui/loupe";
 import { eachFileName, exportBodies, exportName, fileNameOf, projectFileName, projectNameOf } from "./doc/exportName";
 import { nameProblem, renameVariable } from "./doc/renameVariable";
@@ -230,6 +231,7 @@ export class App implements AppContext {
       sketchTags: () => (this.tool instanceof SketchTool ? this.tool.autoSizeTags() : null),
       pickedBodies: () => [...new Set(this.selection.flatMap((x) => ((x as { body?: string }).body ? [(x as { body: string }).body] : [])))],
     });
+    installScaleBar({ canvas, frameHooks: this.view.frameHooks, mmPerPx: () => this.view.cam.worldPerPixel(this.view.height), ortho: () => this.view.cam.ortho });
     setCalculatorToast((t) => this.ui.toast(t));
     onCalculator((on) => document.querySelector('[data-left="calculator"]')?.classList.toggle("on", on));
     // The bars made yours: any tool, setting or menu command on them, bars of your own (src/ui/ownBars.ts).

@@ -280,6 +280,46 @@ await item(120, "Bryła › Kopiuj wygląd, Wklej wygląd – kolor i przezroczy
   return `first body ${l0.colors[a.id]}, fade ${l0.opacity[a.id] ?? "—"}; Kopiuj wygląd („${m1}”), Wklej wygląd on the second („${m2}”): it is ${l1.colors[b.id]}, fade ${l1.opacity[b.id] ?? "—"}; Ctrl+Z: back to ${l2.colors[b.id] ?? "grey"}`;
 }, { sketch: false });
 
+// L122: scale bar --------------------------------------------------------------------------------------------------
+/** The bar as shown, and how many pixels its length is on the screen at the view's centre (read from the camera). */
+const scale = () => P().evaluate(() => {
+  const el = document.querySelector('[data-test="scale-bar"]');
+  if (!el || el.hidden) return null;
+  const v = window.sg.app.view;
+  const cam = v.cam.camera;
+  const t = v.cam.target.clone();
+  const right = t.clone().sub(cam.position).cross(cam.up).normalize();
+  const mm = Number(el.dataset.mm);
+  const a = t.clone().project(cam);
+  const b = t.clone().addScaledVector(right, mm).project(cam);
+  const r = v.canvas.getBoundingClientRect();
+  const seen = Math.hypot(((b.x - a.x) / 2) * r.width, ((b.y - a.y) / 2) * r.height);
+  return { text: el.innerText.replace(/\s+/g, " ").trim(), px: el.querySelector(".scale-bar-line").getBoundingClientRect().width, seen, mm };
+});
+await item(122, "Ustawienia › Wygląd › Podziałka – długość paska zgadza się z modelem, po zbliżeniu też", async () => {
+  await click(P(), P().locator('button.right-btn[data-right="settings"]').first());
+  await sleep(400);
+  await click(P(), P().locator("#popover .pop-nav:visible", { hasText: /^\s*Wygląd/ }).first());
+  await sleep(400);
+  const row = P().locator("#popover .pop-row:visible", { hasText: /^\s*Podziałka/ }).first();
+  check(await row.count(), "no Podziałka row");
+  await click(P(), row);
+  await sleep(500);
+  await click(P(), P().locator('button.right-btn[data-right="settings"]').first());
+  await sleep(500);
+  const a = await scale();
+  check(a, "no scale bar shown");
+  const box = await P().locator("#view").boundingBox();
+  await P().mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let i = 0; i < 6; i++) { await P().mouse.wheel(0, -240); await sleep(120); }
+  await sleep(900);
+  const b = await scale();
+  await P().screenshot({ path: `${SHOTS}/L122-podzialka.png` });
+  const ok = (s) => s && /^(1|2|5)0*(\.0*)?\s*mm|^0\.0*(1|2|5)\s*mm/.test(s.text) && Math.abs(s.px - s.seen) <= Math.max(3, s.px * 0.04);
+  check(ok(a) && ok(b) && a.mm !== b.mm, `before ${JSON.stringify(a)}, after zooming in ${JSON.stringify(b)}`);
+  return `on: „${a.text}”, ${a.px.toFixed(0)} px (that length on the screen: ${a.seen.toFixed(0)} px); zoomed in: „${b.text}”, ${b.px.toFixed(0)} px (${b.seen.toFixed(0)} px)`;
+}, { sketch: false });
+
 const failed = t.finish([]);
 writeFileSync(join(SHOTS, ONLY.length ? `compare-01-only-${ONLY.join("-")}-results.json` : "compare-01-results.json"), JSON.stringify({ results, blocked: [...new Set(blocked)] }, null, 1));
 if (D) await D.browser.close();

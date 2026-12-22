@@ -215,6 +215,8 @@ export interface Settings {
   gridStep: number;
   showGrid: boolean;
   showAxes: boolean;
+  /** A ruler of a round length in the corner of the view (as on a map). */
+  showScaleBar: boolean;
   /** The origin planes (XY, XZ, YZ) shown all the time (the Browser's Origin), each on or off. */
   showOriginPlanes: boolean;
   originPlanes: Record<string, boolean>;
@@ -567,6 +569,7 @@ const DEFAULTS: Settings = {
   gridStep: 1,
   showGrid: true,
   showAxes: true,
+  showScaleBar: false,
   showOriginPlanes: false,
   originPlanes: { XY: true, XZ: true, YZ: true },
   animateCamera: true,

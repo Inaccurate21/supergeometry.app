@@ -179,6 +179,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
       toggleRow("Orthographic", s.ortho, (v) => settings.set("ortho", v)),
       toggleRow("Show grid", s.showGrid, (v) => settings.set("showGrid", v)),
       toggleRow("Show world axes", s.showAxes, (v) => settings.set("showAxes", v)),
+      toggleRow("Scale bar", s.showScaleBar, (v) => settings.set("showScaleBar", v)),
     );
   }), undefined, stash);
 

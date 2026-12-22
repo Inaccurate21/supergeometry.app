@@ -13897,3 +13897,25 @@ body.d2-on #toast {
   color: var(--muted, var(--text));
   padding: 4px 2px 6px;
 }
+
+/* Scale bar (Settings › Appearance › Scale bar): a ruler of a round length, bottom right of the view. */
+.scale-bar {
+  position: fixed;
+  right: 16px;
+  bottom: 72px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  pointer-events: none;
+  font: 11px/1.2 system-ui, sans-serif;
+  color: var(--text);
+  text-shadow: 0 0 3px var(--bg, #000);
+}
+.scale-bar[hidden] { display: none; }
+.scale-bar-line {
+  height: 6px;
+  border: 2px solid currentColor;
+  border-top: none;
+}
