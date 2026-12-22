@@ -90,10 +90,14 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
   z plikiem…. Testy: files11 (29/29), przeglądarka files11 (5/5). Reszta (L2–L8, FBX, MJCF/SDF, .e57, .f3d cz. 5)
   w DO-ZROBIENIA.
 
-## Etap 12 – duże i sieciowe
+## Etap 12 – duże i sieciowe – ZROBIONY 22.12 (częściowo)
 - P10 obliczenia na komputerze w LAN, P13 serwer MCP / asystent z kluczem użytkownika, P14 wtyczki WASM, L119 paczki części.
 - P4 dodatek do Fusiona (eksport biblioteki) – na końcu, wymaga Fusiona do prób.
 - Na później (pomysł właściciela): analiza przepływu powietrza.
+- Zakończony 22.12: Więcej › Dodatki – paczki (.zip z pack.json, pojedynczy .js albo .super) z poleceniami
+  (skrypty w osobnym wątku, bez dostępu do strony i sieci; jedno Cofnij) i częściami (wstawiane jak projekt),
+  zapamiętane na urządzeniu, do usunięcia. Testy: addons (14/14), przeglądarka addons12 (4/4). P10, P13, P4,
+  wtyczki-importery WASM i wspólny katalog paczek w DO-ZROBIENIA.
 
 ## Równolegle, bez osobnego etapu
 - Kolejka testów 2 (telefon i dotyk), testy przeglądarkowe 101/371/372 do dostosowania, 119 do zbadania.

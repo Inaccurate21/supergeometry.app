@@ -29,7 +29,7 @@ import { appKey, customKeys, KeyRunner, strokeOf, type KeyCommand } from "./ui/k
 import { setKeySource, showKeys } from "./ui/keysWindow";
 import { flyOf } from "./view/fly";
 import { showInputsIfAsked } from "./ui/inputsReadout";
-import type { EdgeFeature, EdgeRef, ExtrudeFeature, FaceRef, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Vec2, Vec3 } from "./doc/types";
+import type { EdgeFeature, EdgeRef, ExtrudeFeature, FaceRef, ExtrudeSource, Feature, FillToPlaneFeature, ThickenFeature, FreeformEditFeature, FreeformFeature, ImageFeature, LoftFeature, PathRef, PinDef, PinOf, PlaneDef, PlaneFeature, ProjectDoc, SelectionSet, RevolveFeature, ShellFeature, SketchEntity, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Units, Variable, Vec2, Vec3 } from "./doc/types";
 import { bodyColor, emptyDoc, newViewName } from "./doc/types";
 import { editedStep, reopenWhyNot, retypeMove } from "./doc/freeformEdits";
 import { DragTyping } from "./tools/dragTyping";
@@ -3002,6 +3002,7 @@ export class App implements AppContext {
           // A picture as a photograph; the project as it was at named points.
           { id: "renderM", label: "Render", icon: "eye", sub: "photographs: shots, gallery, turntable", beta: true, run: () => this.setTool(new RenderTool(this)) },
           { id: "scripts", label: "Scripts", icon: "menu", sub: "a few lines that make steps (macros)", beta: true, run: () => this.scripts() },
+          { id: "addons", label: "Add-ons", icon: "insert", sub: "packs of commands and parts, from a file", run: () => void this.addons() },
           { id: "versionsM", label: "Versions", icon: "file", sub: "the project kept under a name, to come back to", run: () => void this.versions() },
           { id: "configsM", label: "Configurations", icon: "variable", sub: "versions of the part: a table of values, export all", run: () => this.openConfigurations() },
         ],
@@ -3341,6 +3342,7 @@ export class App implements AppContext {
     app("versions", "Versions", undefined, () => void this.versions());
     app("render", "Render", undefined, () => this.setTool(new RenderTool(this)));
     app("scripts", "Scripts", undefined, () => this.scripts());
+    app("addons", "Add-ons", undefined, () => void this.addons());
     app("search", "Search commands", "Ctrl+F", () => this.searchCommands());
     app("all", "Select all", "Ctrl+A", () => this.tool.selectAll?.());
     app("through", "Select Through", "Ctrl+Shift+S", () => this.view.setSelectThrough(!this.view.selectThrough));
@@ -4180,18 +4182,55 @@ export class App implements AppContext {
         }
         return out;
       },
-      apply: (features, variables) => {
-        this.setTool(null);
-        this.store.commit((d) => {
-          d.variables ??= [];
-          for (const v of variables) {
-            const at = d.variables.findIndex((x) => x.name === v.name);
-            if (at >= 0) d.variables[at] = v;
-            else d.variables.push(v);
-          }
-          d.features.push(...structuredClone(features));
-        });
+      apply: (features, variables) => this.applyScript(features, variables),
+    });
+  }
+
+  /** What a script made: its steps and variables, added together (one Undo). */
+  private applyScript(features: Feature[], variables: Variable[]): void {
+    this.setTool(null);
+    this.store.commit((d) => {
+      d.variables ??= [];
+      for (const v of variables) {
+        const at = d.variables.findIndex((x) => x.name === v.name);
+        if (at >= 0) d.variables[at] = v;
+        else d.variables.push(v);
+      }
+      d.features.push(...structuredClone(features));
+    });
+  }
+
+  /** The script's view of this project: its bodies and the variables' values. */
+  private scriptValues(): Record<string, number> {
+    const vars = this.store.doc.variables ?? [];
+    const out: Record<string, number> = {};
+    for (const v of vars) {
+      const n = valueAt(v.name, 1, vars);
+      if (n !== null) out[v.name] = n;
+    }
+    return out;
+  }
+
+  /** More › Add-ons (ui/addonsWindow.ts): packs of commands (scripts, in a sandbox) and parts (projects). */
+  async addons(): Promise<void> {
+    const { openAddons } = await import("./ui/addonsWindow");
+    const { pickFile, insertProject } = await import("./io/insert");
+    const { runInWorker } = await import("./ui/scriptsWindow");
+    const { scriptContext } = await import("./scripting/script");
+    await openAddons({
+      ui: this.ui,
+      pick: pickFile,
+      run: async (_p, c) => {
+        try {
+          const r = await runInWorker(c.code, scriptContext(this.store.doc, this.view.bodyList.map((b) => ({ id: b.id, name: b.name })), this.scriptValues()));
+          if (!r.features.length && !r.variables.length) return this.ui.toast(tr("{0} made nothing").replace("{0}", c.name));
+          this.applyScript(r.features, r.variables);
+          this.ui.toast(tr("{0}: {1} steps added").replace("{0}", c.name).replace("{1}", String(r.features.length)));
+        } catch (e) {
+          this.ui.toast(`${c.name}: ${tr((e as Error).message)}`, "error");
+        }
       },
+      insert: (_p, part) => insertProject(this, parseProject(part.project), `${part.name}.super`),
     });
   }
 

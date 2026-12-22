@@ -261,7 +261,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L116 | Siłowniki pneumatyczne, profile aluminiowe, elementy z katalogów | MC, FC | ~ | mamy części znormalizowane |
 | L117 | Konstrukcje drewniane (meble, szafki, ramy z bali) | MC | ~ | zrobione 22.12: szafka z płyt z listą formatek; bez szuflad i ram z bali |
 | L118 | Ramy: zaślepka, blacha montażowa, cięcie rury pod rurę z szablonem DXF | SC | ~ | mamy ramy i wycięcie |
-| L119 | Paczki części do instalacji / biblioteka społeczności | FC, MC | ~ | = P12 (wtyczki) |
+| L119 | Paczki części do instalacji / biblioteka społeczności | FC, MC | ~ | Więcej › Dodatki: paczki poleceń i części z pliku; wspólnego katalogu w sieci brak |
 
 ### K. Wygląd, widok, render
 | # | Funkcja | Kto | My | Uwagi |
@@ -280,7 +280,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L127 | Profile ustawień (zapisz/wczytaj zestaw) | SC | **✓** | zrobione 22.12: Ustawienia aplikacji › Projekt › Profile ustawień |
 | L128 | Zgłoś problem z aplikacji | SH, SC | **✓** | jest: Więcej › Opinia – otwiera stronę zgłoszenia, wysyła tylko użytkownik |
 | L129 | Kursy w aplikacji (kilka minut każdy) | SH | ~ | mamy jeden samouczek (śruba i nakrętka); więcej kursów brak |
-| – | Serwer MCP / asystent AI, obliczenia w LAN, wtyczki WASM | wszyscy / KE / SC, SH | ✗ | = P11, P8, P12 |
+| – | Serwer MCP / asystent AI, obliczenia w LAN, wtyczki WASM | wszyscy / KE / SC, SH | ~ | wtyczki: polecenia-skrypty w piaskownicy (Dodatki); MCP, LAN – DO-ZROBIENIA |
 
 ## 5. Kolejność wdrażania (moja propozycja)
 1. Najpierw rzeczy małe i pewne: L21, L35, L26, L46, L47, L120, L122, L67, L44, L41, L89.
@@ -306,6 +306,7 @@ Etap 8 planu (powierzchnie i konstrukcja): L59–L66, L68, L69; L51 (gięcie bry
 Etap 9 planu (złożenia i ruch): L80–L83, L85, L90, L91; częściowo L84, L86 (P7), L87; L88 bez zmian.
 Etap 10 planu (widok, praca): L18, L121, L125, L127; L16 i L128 okazały się już u nas; L123, L124 przeniesione do DO-ZROBIENIA.
 Etap 11 planu (pliki): L14, L101; częściowo L9 (bez .e57), L10 (URDF), L11 (VRML); L2–L8, FBX, MJCF/SDF w DO-ZROBIENIA.
+Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i części (L119) – Więcej › Dodatki; P10, P13, P4 w DO-ZROBIENIA.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|

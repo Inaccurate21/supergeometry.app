@@ -26,6 +26,17 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
   - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
+## Z etapu 12 – większe (przeniesione 22.12)
+- P10 obliczenia na komputerze w LAN: odbiornik (Go) musiałby mieć własne jądro geometrii (OCCT natywnie) i ten sam
+  format zadań co silnik w przeglądarce – osobny duży projekt; najpierw zmierzyć, które zadania są za wolne.
+- P13 serwer MCP / asystent z kluczem użytkownika: wymaga wysyłania modelu do zewnętrznej usługi (tylko po
+  włączeniu przez użytkownika); dziś jest przycisk asystenta przeglądarkowego (rozszerzenie czyta stronę).
+  Do zrobienia: serwer MCP w odbiorniku (stdio) z poleceniami „zbuduj krok”, „zmierz”, „eksportuj”.
+- P14 dalej: importery jako moduły WASM (paczka z plikiem .wasm i opisem formatu), podpis paczki.
+- L119 dalej: wspólny katalog paczek w sieci (lista z adresu, pobranie po zgodzie).
+- P4 dodatek do programu źródłowego plików .f3d (eksport biblioteki) – wymaga tego programu do prób.
+- Analiza przepływu powietrza (pomysł właściciela).
+
 ## Z etapu 11 – większe (przeniesione 22.12)
 - L2–L4 Parasolid XT (.x_t/.x_b) i pliki, które go zawierają (.sldprt, .prt, .par, JT, .shapr): brak otwartego
   czytnika Parasolid w przeglądarce – trzeba by napisać własny parser formatu tekstowego XT (duża praca).
@@ -305,12 +316,12 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - [x] **P6** „Wyślij do slicera” (Android: udostępnij plik 3MF do aplikacji slicera; komputer: pobranie z otwarciem) (etap 1, 22.12 – opis w „Wdrożone” niżej).
 - [ ] **P7** Symulacja fizyczna „na próbę” (ciała sztywne, silnik, guma, zderzenia).
 - [x] **P8** Zaokrąglenie/fazka wierzchołka (narożnika) z uchwytami odsunięcia. Zrobione 22.12 (etap 2, Narożnik).
-- [ ] **P9** Okno porównania drugiego pliku obok modelu, z pomiarem.
+- [x] **P9** Okno porównania drugiego pliku obok modelu, z pomiarem (etap 11, 22.12: Plik › Porównaj z plikiem…).
 - [ ] **P10** Obliczenia ciężkie na komputerze w sieci LAN (telefon/tablet rysuje, komputer liczy).
-- [ ] **P11** Eksport URDF; eksport FBX/VRML.
+- [x] **P11** Eksport URDF; eksport FBX/VRML (etap 11, 22.12: URDF i VRML; FBX w „Z etapu 11”).
 - [ ] **P12** Render ze śledzeniem promieni w studiu renderów.
 - [ ] **P13** Serwer MCP / agent AI z własnym kluczem użytkownika (wysyła dane tylko po włączeniu przez użytkownika).
-- [ ] **P14** Wtyczki (polecenia, importery) zamknięte w WASM.
+- [ ] **P14** Wtyczki (polecenia, importery) zamknięte w WASM. Częściowo (etap 12, 22.12): polecenia jako skrypty w piaskownicy w paczkach (Więcej › Dodatki); importery i moduły WASM – „Z etapu 12”.
 
 ## Propozycje 2026-12-18 z testów opcji narzędzi (partie 4–5 drugiej kolejki) - do decyzji właściciela
 - **Sprężyna naciągowa daje wadliwą bryłę** (poz. 244): kontrola silnika: niepoprawna, 2 otwarte krawędzie (sprawdzone też wprost w silniku: Ø 12, drut 1,5, 6 i 10 zwojów). Ściskana i skrętna są poprawne. Zaczepy są przeciągane innym sposobem (`sweepRound` w `src/kernel/engine.ts`, z zaokrąglaniem narożników ścieżki) – prawdopodobnie końce drutu nie są zamknięte. Test `tests/springgen.test.ts` sprawdza tylko wymiary – warto dopisać sprawdzenie poprawności.

@@ -14173,3 +14173,11 @@ body.d2-on #toast {
   font-weight: 600;
   opacity: 0.8;
 }
+
+/* More › Add-ons: installed packs, each with its commands and parts. */
+.addons-install { width: 100%; margin: 4px 0 8px; }
+.addons-pack { border-top: 1px solid var(--border, rgba(255,255,255,0.12)); padding: 6px 0; }
+.addons-pack-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.addons-row { display: block; width: 100%; text-align: left; padding: 6px 8px; border-radius: 6px; background: transparent; color: inherit; border: none; cursor: pointer; }
+.addons-row:hover { background: var(--hover, rgba(255,255,255,0.08)); }
+.cloud-btns { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
