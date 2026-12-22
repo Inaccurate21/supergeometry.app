@@ -971,6 +971,8 @@ export class SelectTool implements Tool {
         return [
           ...head,
           ...(isFreeform ? [] : [{ id: "moveVertex", label: "Move Vertex", icon: "point" as const, shortcut: "M", active: true, disabled: !pivot, run: () => pivot && this.app.setTool(new MoveFaceOp(this.app, { vertex: { body: s.body, at: pivot } })) }]),
+          // The corner rounded or cut off (three straight edges meeting there).
+          ...(isFreeform || !this.app.startCorner ? [] : [{ id: "corner", label: "Corner", icon: "fillet" as const, disabled: !pivot, run: () => this.app.startCorner?.() }]),
           // 3D Sketch from the corners picked: the line starts at one; three or more on one plane are the outline
           // through them at once (SketchTool.throughCorners).
           {

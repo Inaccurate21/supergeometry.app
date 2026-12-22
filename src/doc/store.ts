@@ -59,6 +59,8 @@ export const LABELS: Record<FeatureType, string> = {
   freeform: "Freeform",
   scaleFace: "Scale Face",
   dome: "Dome",
+  corner: "Corner",
+  boundBody: "Bounding Body",
   replaceFace: "Replace Face",
   repair: "Repair",
   fillToPlane: "Fill to Plane",

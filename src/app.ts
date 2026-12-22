@@ -61,6 +61,7 @@ import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/she
 import { CutLayoutTool, MillTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
 import { PrintBedsTool } from "./tools/printBeds";
 import { faceToBed, SupportMarksTool } from "./tools/printFaces";
+import { BoundBodyOp, CornerOp } from "./tools/cornerOps";
 import { NO_COLOUR, placeMesh, slotsFor } from "./production/printBeds";
 import { installOwnBars, setBarSource } from "./ui/ownBars";
 import { lastCommand, remembering, repeatLast } from "./ui/repeat";
@@ -828,6 +829,13 @@ export class App implements AppContext {
   }
 
   /** Thread the selected round face (a shank or a hole). */
+  /** Corner: the corner picked (a vertex), rounded to start with. */
+  startCorner(kind: "round" | "chamfer" = "round"): void {
+    const s = this.selection.find((x) => x.kind === "vertex");
+    const at = s?.kind === "vertex" ? this.view.vertexOf(s.body, s.vertex) : undefined;
+    this.setTool(new CornerOp(this, s?.kind === "vertex" && at ? { body: s.body, at } : null, undefined, kind));
+  }
+
   startThread(): void {
     // (The pick made last: with an edge picked, then a round face, the line is the face's - its first pick, the
     // edge, was taken, and Thread said to tap a round face.)
@@ -2342,6 +2350,10 @@ export class App implements AppContext {
       }
       case "dome":
         return this.setTool(new DomeOp(this, f.face, f));
+      case "corner":
+        return this.setTool(new CornerOp(this, f.vertex, f, f.kind));
+      case "boundBody":
+        return this.setTool(new BoundBodyOp(this, f.bodies, f));
       case "scaleFace":
         return this.setTool(new ScaleFaceOp(this, f.face, { origin: f.face.center, normal: f.face.normal, xDir: f.u }, f));
       case "replaceFace":
@@ -2495,6 +2507,8 @@ export class App implements AppContext {
             sub: "box, cylinder, cone, sphere, torus, coil",
             children: PRIMITIVES.map((p) => ({ id: `prim-${p.kind}`, label: p.label, icon: p.icon as ToolItem["icon"], run: () => openPrimitive(this, p.kind, this.pickedFlatFace()) })),
           },
+          // A box or a cylinder round bodies: a blank, a case's block.
+          { id: "boundBody", label: "Bounding Body", icon: "ffBox", sub: "a box or a cylinder round bodies", run: () => this.setTool(new BoundBodyOp(this, bodies())) },
           { id: "---create1", label: "", icon: "line" },
           { id: "pressPull", label: "Press Pull", icon: "offsetFace", sub: "a face: offset it · an edge: round it", run: wait("Press Pull (tap a face or an edge)", ["face", "edge"], () => {
             const s = this.selection[0];
@@ -2563,6 +2577,8 @@ export class App implements AppContext {
         children: [
           { id: "fillet", label: "Fillet", icon: "fillet", run: wait("Fillet", ["edge", "face"], () => this.setTool(new EdgeOp(this, "fillet", this.pickedEdges()))) },
           { id: "chamfer", label: "Chamfer", icon: "chamfer", run: wait("Chamfer", ["edge", "face"], () => this.setTool(new EdgeOp(this, "chamfer", this.pickedEdges()))) },
+          // A corner where three straight edges meet, rounded or cut off, an arrow along each edge to drag.
+          { id: "corner", label: "Corner", icon: "fillet", sub: "a corner rounded or cut off", run: wait("Corner (tap a corner)", ["vertex"], () => this.startCorner()) },
           { id: "shell", label: "Shell", icon: "shell", run: wait("Shell", ["face", "body"], () => {
             const s = this.selection[0];
             const faces = this.selection.flatMap((x) => (x.kind === "face" ? [faceRefOf(this, x)!] : []));
@@ -5019,6 +5035,10 @@ function guideKeyOf(tool: Tool): string | null {
       return "scale";
     case "dome":
       return "dome";
+    case "corner":
+      return "corner";
+    case "boundBody":
+      return "boundBody";
     case "thicken":
       return "thick";
     case "moveFace":

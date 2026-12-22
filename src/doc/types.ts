@@ -872,6 +872,33 @@ export interface DomeFeature extends FeatureBase {
   height: number;
 }
 
+/**
+ * Corner: a corner where three straight edges meet, rounded or cut off.
+ * - round: each of its three faces rounded off at the corner as an arc `size` along its edges (tangent to them), a
+ *   piece of a ball between the arcs;
+ * - chamfer: cut flat through the points `size` along each edge - or, for an edge in `sizes`, that edge's own distance.
+ */
+export interface CornerFeature extends FeatureBase {
+  type: "corner";
+  vertex: { body: string; at: Vec3 };
+  kind: "round" | "chamfer";
+  size: number;
+  /** Chamfer: a distance of its own along an edge, the edge told by its way out of the corner. */
+  sizes?: { dir: Vec3; d: number }[];
+}
+
+/**
+ * Bounding body: a new body round bodies - a box (along the axes) or a cylinder (round the axis picked, the smallest
+ * circle round them), `margin` bigger all round. For a blank to cut from, a case, a mould's block.
+ */
+export interface BoundBodyFeature extends FeatureBase {
+  type: "boundBody";
+  bodies: string[];
+  shape: "box" | "cylinder";
+  axis: "x" | "y" | "z";
+  margin: number;
+}
+
 /** Move a flat face onto another plane / flat face (the neighbours follow). */
 export interface ReplaceFaceFeature extends FeatureBase {
   type: "replaceFace";
@@ -1495,6 +1522,8 @@ export interface UcsFeature extends FeatureBase {
 
 export type Feature =
   | DomeFeature
+  | CornerFeature
+  | BoundBodyFeature
   | StdPartFeature
   | BoltFeature
   | GearFeature

@@ -68,6 +68,8 @@ export interface AppContext {
   /** A print bed's bodies, where its layout put them, as a 3MF: saved, or sent to the slicer. */
   printBed?(bedId: string, how: "download" | "slicer"): void;
   /** Faces' own looks shown again, with a tool's colours on faces over them (none: as the project has them). */
+  /** Corner (round or cut off) on the corner picked. */
+  startCorner?(kind?: "round" | "chamfer"): void;
   showFaceLooks?(extra?: { body: string; face: number; color: string }[]): void;
   /** Each body's colour as it is shown ("#rrggbb", by body id; missing: the default grey). */
   bodyColours?(): Record<string, string> | undefined;

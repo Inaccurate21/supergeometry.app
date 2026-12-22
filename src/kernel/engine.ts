@@ -4758,6 +4758,17 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       bodies.set(f.face.body, out);
       return;
     }
+    case "corner": {
+      const body = need(bodies, f.vertex.body);
+      bodies.set(f.vertex.body, vertexCorner(body, f));
+      return;
+    }
+    case "boundBody": {
+      const ids = f.bodies.filter((id) => bodies.has(id));
+      if (!ids.length) throw new Error("The bodies to go round are gone");
+      bodies.set(f.id, boundBody(ids.map((id) => bodies.get(id)!), f));
+      return;
+    }
     case "scaleFace": {
       const body = need(bodies, f.face.body);
       bodies.set(f.face.body, staysClosed(body, scaleFace(body, resolveFace(body, f.face), f.u, f.factors)));
@@ -7240,6 +7251,138 @@ function clipMovedCorners(loop: Vec3[], isMoved: boolean[]): { tris: number[][];
     return { tris, rest: [] };
   }
   return { tris, rest: idx };
+}
+
+/**
+ * Corner (CornerFeature): the corner where three straight edges meet, rounded or cut off. Cut off: the corner's
+ * tetrahedron, through the points along its edges, taken away. Rounded (one distance d along all three): the ball
+ * that touches each edge at the point d along it - its centre c is where (c - v)·e = d for each edge e, so it is as
+ * far from all three points - is kept of that tetrahedron, the rest taken away; on each face that leaves an arc
+ * tangent to the face's two edges, as a rounded corner of the face would be.
+ */
+function vertexCorner(body: Shape3D, f: Extract<Feature, { type: "corner" }>): Shape3D {
+  if (!(f.size > 0) || (f.sizes ?? []).some((x) => !(x.d > 0))) throw new Error("The corner's size must be more than 0");
+  const size = sizeOf(body) || 1;
+  const tol = size * 1e-6;
+  const at = f.vertex.at;
+  const ends = (e: Edge): Vec3[] => [e.startPoint.toTuple() as Vec3, e.endPoint.toTuple() as Vec3];
+  const edges = body.edges.filter((e) => ends(e).some((p) => dist(p, at) < tol));
+  if (!edges.length) throw new Error("That corner is no longer there");
+  if (edges.length !== 3) throw new Error(`A corner here is where three edges meet (${edges.length} meet at this one)`);
+  if (edges.some((e) => e.geomType !== "LINE")) throw new Error("A corner here is where three straight edges meet");
+  const v = edges.map((e) => ends(e).find((p) => dist(p, at) < tol)!)[0];
+  const out = edges.map((e) => {
+    const far = ends(e).find((p) => dist(p, at) >= tol) ?? ends(e)[1];
+    return { dir: norm(sub(far, v)), length: dist(far, v) };
+  });
+  const ds = out.map((o) => {
+    const own = f.kind === "chamfer" ? f.sizes?.find((x) => dot(norm(x.dir), o.dir) > 0.999) : undefined;
+    return own?.d ?? f.size;
+  });
+  for (const [k, o] of out.entries()) if (ds[k] >= o.length - tol) throw new Error(`The corner is too big: an edge from it is ${+o.length.toFixed(3)} long`);
+  const det = dot(out[0].dir, cross(out[1].dir, out[2].dir));
+  if (Math.abs(det) < 1e-6) throw new Error("The three edges lie in one plane: there is no corner to round");
+  const pts = out.map((o, k) => add(v, scale(o.dir, ds[k])));
+  // Into the body from the corner: the edges' middle way. A corner that goes in (a notch) has nothing to take away.
+  const inward = norm(add(add(out[0].dir, out[1].dir), out[2].dir));
+  const probe = add(v, scale(inward, Math.min(...ds) * 0.05));
+  if (!insideOf(body, [probe])[0]) throw new Error("This corner goes into the body - only a corner that sticks out can be rounded or cut off");
+  // (The tip a little outside the body, so nothing is left of it in the cut.)
+  const tip = sub(v, scale(inward, Math.min(...ds) * 0.5));
+  const tet = makeSolid([
+    makePolygon([tip, pts[0], pts[1]]),
+    makePolygon([tip, pts[1], pts[2]]),
+    makePolygon([tip, pts[2], pts[0]]),
+    makePolygon([pts[0], pts[2], pts[1]]),
+  ]) as Shape3D;
+  let tool: Shape3D = tet;
+  if (f.kind === "round") {
+    // c = v + x with x·e_i = d for each edge: x is d·(the dual basis summed).
+    const [a, b, c] = out.map((o) => o.dir);
+    const inv = 1 / det;
+    const d = f.size;
+    const x = scale(add(add(cross(b, c), cross(c, a)), cross(a, b)), d * inv);
+    const centre = add(v, x);
+    const r = Math.sqrt(Math.max(0, dot(x, x) - d * d));
+    if (!(r > tol)) throw new Error("The corner could not be rounded");
+    const ball = makeSphere(r).translate(centre) as Shape3D;
+    tool = fuzzyBoolean("cut", tet, ball);
+  }
+  const cut = fuzzyBoolean("cut", body, tool);
+  if (isEmpty(cut)) throw new Error("The corner took the whole body");
+  return staysClosed(body, cut);
+}
+
+/** The smallest circle round points in a plane (Welzl's way, points taken in a shuffled order). */
+export function smallestCircle(pts: [number, number][]): { c: [number, number]; r: number } {
+  const p = pts.slice();
+  // (A fixed shuffle: the same body gives the same circle.)
+  let seed = 7;
+  for (let i = p.length - 1; i > 0; i--) {
+    seed = (seed * 16807) % 2147483647;
+    const j = seed % (i + 1);
+    [p[i], p[j]] = [p[j], p[i]];
+  }
+  const inC = (q: [number, number], c: { c: [number, number]; r: number }) => Math.hypot(q[0] - c.c[0], q[1] - c.c[1]) <= c.r * (1 + 1e-12) + 1e-12;
+  const two = (a: [number, number], b: [number, number]) => ({ c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as [number, number], r: Math.hypot(a[0] - b[0], a[1] - b[1]) / 2 });
+  const three = (a: [number, number], b: [number, number], c: [number, number]) => {
+    const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+    if (Math.abs(d) < 1e-12) {
+      const pairs = [two(a, b), two(b, c), two(a, c)].sort((x, y) => y.r - x.r);
+      return pairs[0];
+    }
+    const sq = (q: [number, number]) => q[0] * q[0] + q[1] * q[1];
+    const ux = (sq(a) * (b[1] - c[1]) + sq(b) * (c[1] - a[1]) + sq(c) * (a[1] - b[1])) / d;
+    const uy = (sq(a) * (c[0] - b[0]) + sq(b) * (a[0] - c[0]) + sq(c) * (b[0] - a[0])) / d;
+    return { c: [ux, uy] as [number, number], r: Math.hypot(a[0] - ux, a[1] - uy) };
+  };
+  let c = { c: [0, 0] as [number, number], r: -1 };
+  for (let i = 0; i < p.length; i++) {
+    if (c.r >= 0 && inC(p[i], c)) continue;
+    c = { c: p[i], r: 0 };
+    for (let j = 0; j < i; j++) {
+      if (inC(p[j], c)) continue;
+      c = two(p[i], p[j]);
+      for (let k = 0; k < j; k++) if (!inC(p[k], c)) c = three(p[i], p[j], p[k]);
+    }
+  }
+  return c;
+}
+
+/** Bounding body (BoundBodyFeature): a box along the axes, or the smallest cylinder round the axis picked. */
+function boundBody(shapes: Shape3D[], f: Extract<Feature, { type: "boundBody" }>): Shape3D {
+  const m = Number.isFinite(f.margin) ? f.margin : 0;
+  const lo: Vec3 = [Infinity, Infinity, Infinity];
+  const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+  // The box measured exactly (the kernel's own box is padded); points from a fine mesh, and the faces' own ends.
+  const pts: Vec3[] = [];
+  for (const s of shapes) {
+    const tolerance = Math.max(1e-3, sizeOf(s) * 2e-4);
+    const mesh = s.mesh({ tolerance, angularTolerance: 0.05 });
+    for (let i = 0; i < mesh.vertices.length; i += 3) pts.push([mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2]]);
+  }
+  for (const q of pts) for (let k = 0; k < 3; k++) [lo[k], hi[k]] = [Math.min(lo[k], q[k]), Math.max(hi[k], q[k])];
+  if (!pts.length) throw new Error("The bodies to go round have no size");
+  const ax = { x: 0, y: 1, z: 2 }[f.axis] ?? 2;
+  if (f.shape === "cylinder") {
+    const [u, w] = [0, 1, 2].filter((k) => k !== ax);
+    const circle = smallestCircle(pts.map((q) => [q[u], q[w]]));
+    // (Mesh points lie on the surface or just inside it on a round face: a hair more, so the cylinder is round them.)
+    const r = circle.r * (1 + 1e-4) + m;
+    const h = hi[ax] - lo[ax] + 2 * m;
+    if (!(r > 0) || !(h > 0)) throw new Error("The bounding body would have no size");
+    const base: Vec3 = [0, 0, 0];
+    base[u] = circle.c[0];
+    base[w] = circle.c[1];
+    base[ax] = lo[ax] - m;
+    const dir: Vec3 = [0, 0, 0];
+    dir[ax] = 1;
+    return makeCylinder(r, h, base, dir) as Shape3D;
+  }
+  const a: Vec3 = [lo[0] - m, lo[1] - m, lo[2] - m];
+  const b: Vec3 = [hi[0] + m, hi[1] + m, hi[2] + m];
+  if (!(b[0] - a[0] > 0 && b[1] - a[1] > 0 && b[2] - a[2] > 0)) throw new Error("The bounding body would have no size - a margin less than 0 bigger than the bodies");
+  return makeBox(a, b) as Shape3D;
 }
 
 function moveVertexByPlanes(body: Shape3D, at: Vec3, to: Vec3): Shape3D {
