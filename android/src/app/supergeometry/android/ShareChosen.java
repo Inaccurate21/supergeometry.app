@@ -17,7 +17,9 @@ public class ShareChosen extends BroadcastReceiver {
         // (Which way it took it: an app that only opens files was in the list by its "open" intent.)
         String action = Intent.ACTION_SEND;
         try {
-            Intent probe = new Intent(Intent.ACTION_SEND).setType("model/3mf").setPackage(chosen.getPackageName());
+            // (Of the kind of file sent: STEP or 3MF, as MainActivity noted it.)
+            String type = c.getSharedPreferences("sg-share", Context.MODE_PRIVATE).getString("type", "model/step");
+            Intent probe = new Intent(Intent.ACTION_SEND).setType(type).setPackage(chosen.getPackageName());
             if (c.getPackageManager().queryIntentActivities(probe, 0).isEmpty()) action = Intent.ACTION_VIEW;
         } catch (Exception e) {
             // (As sent.)

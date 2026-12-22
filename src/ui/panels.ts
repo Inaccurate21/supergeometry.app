@@ -153,10 +153,10 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         "Send to slicer: file",
         s.slicerFormat,
         [
+          ["step", "STEP"],
           ["3mf", "3MF"],
-          ["stl", "STL"],
         ],
-        (v) => settings.set("slicerFormat", v === "stl" ? "stl" : "3mf"),
+        (v) => settings.set("slicerFormat", v === "3mf" ? "3mf" : "step"),
       );
       host.append(slicerRow, toggleRow("Send to slicer: ask which app every time", s.slicerAsk, (v) => settings.set("slicerAsk", v)));
       {
@@ -170,7 +170,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
           host.append(row);
         }
       }
-      host.append(el("div", "pop-note", "3MF keeps each body's colour and the exact model; STL is the plainest. In the Android app the file goes to the slicer app you pick (remembered for next time); in a browser it is shared, or downloaded to open in the slicer."));
+      host.append(el("div", "pop-note", "STEP is the exact model (round faces stay round - the slicer makes them as fine as it prints); 3MF is a print file with each body's colour and filament slot, and the supports marked. In the Android app the file goes to the slicer app you pick (remembered for next time); in a browser it is shared, or downloaded to open in the slicer."));
       // Not locked, the size follows the zoom while this is open: the row, the box and the note say the squares'
       // size as it is now. They said the size it was when the window opened.
       if (!s.gridLocked) {

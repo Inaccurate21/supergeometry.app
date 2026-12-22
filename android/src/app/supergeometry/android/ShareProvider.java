@@ -59,6 +59,7 @@ public class ShareProvider extends ContentProvider {
     public String getType(Uri uri) {
         String n = uri.getLastPathSegment() == null ? "" : uri.getLastPathSegment().toLowerCase();
         if (n.endsWith(".3mf")) return "model/3mf";
+        if (n.endsWith(".step") || n.endsWith(".stp")) return "model/step";
         if (n.endsWith(".stl")) return "model/stl";
         return "application/octet-stream";
     }

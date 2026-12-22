@@ -4517,7 +4517,7 @@ export class App implements AppContext {
   private async deliver(blob: Blob, name: string, how: Delivery): Promise<void> {
     if (how === "download") return download(blob, name);
     if (how === "slicer") {
-      const ext = name.split(".").pop()!.toLowerCase() === "stl" ? "stl" : "3mf";
+      const ext = name.split(".").pop()!.toLowerCase() === "3mf" ? "3mf" : "step";
       const sent = await sendFile(blob, name, ext, { ask: settings.value.slicerAsk, download });
       const last = lastSlicer();
       if (sent === "app") this.ui.toast(last ? `Sent to the slicer app ${last.label}: ${name}` : `Sent to the slicer: ${name}`);
@@ -4784,12 +4784,13 @@ export class App implements AppContext {
   }
 
   /**
-   * Send to slicer: the picked bodies (else isolated, else all on show) as a 3MF or STL (Settings › Print), handed to
+   * Send to slicer: the picked bodies (else isolated, else all on show) as STEP - the exact model, what the owner
+   * wants - or 3MF (Settings › Print; no STL), handed to
    * the slicer - in the Android app the app chosen last time, else the list of apps; in a browser shared or
    * downloaded (see io/slicer.ts).
    */
   async sendToSlicer(): Promise<void> {
-    if (settings.value.slicerFormat === "stl") return this.export("stl", "slicer");
+    if (settings.value.slicerFormat !== "3mf") return this.export("step", "slicer");
     return this.export3mf("slicer");
   }
 

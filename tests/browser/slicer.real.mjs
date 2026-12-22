@@ -1,8 +1,10 @@
 /**
  * Send to slicer, as a hand does it: our own small .f3d file (three bodies) brought in by File → Insert file, then
- * - File → Send to slicer: in a browser with no share sheet for 3MF the file is downloaded - a 3MF named after the
- *   project, its three bodies inside - and the message says to open it in the slicer;
- * - the gear › Units & grid › Send to slicer: file › STL, then More › Print / Share › Send to slicer: an STL;
+ * - File → Send to slicer: STEP as set at first (the exact model - asked for 22.12: STEP, or 3MF, never STL); in a
+ *   browser with no share sheet the file is downloaded - a STEP named after the project, its three solids in it -
+ *   and the message says to open it in the slicer;
+ * - the gear › Units & grid › Send to slicer: file - STEP and 3MF offered, no STL; 3MF chosen, then More › Print /
+ *   Share › Send to slicer: a 3MF with the three bodies;
  * - in the Android app (its bridge stood in for by a script before the page's own, recording what it is handed -
  *   the app's own part is android/…/MainActivity.java): the file goes to the list of apps first, then, the app
  *   picked remembered, straight to it.
@@ -42,29 +44,31 @@ t.use(page);
 await start(page);
 await insert(page);
 
-await t.step(1, "File → Send to slicer (no share sheet): a 3MF downloaded, named after the project, its three bodies in it; said to open it in the slicer", async () => {
+await t.step(1, "File → Send to slicer (no share sheet): a STEP downloaded, named after the project, its three solids in it; said to open it in the slicer", async () => {
   const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), fileMenuSend(page)]);
   const name = dl.suggestedFilename();
   const path = join(SHOTS, `_slicer-${name}`);
   await dl.saveAs(path);
-  const z = unzipSync(new Uint8Array(readFileSync(path)));
-  const model = strFromU8(z["3D/3dmodel.model"] ?? new Uint8Array());
-  const objects = (model.match(/<object /g) ?? []).length;
-  check(/\.3mf$/.test(name), `name ${name}`);
-  check(objects === 3, `objects in the 3MF: ${objects}`);
+  const text = readFileSync(path, "latin1");
+  const solids = (text.match(/MANIFOLD_SOLID_BREP/g) ?? []).length;
+  check(/\.step$/.test(name), `name ${name}`);
+  check(/^ISO-10303-21;/.test(text), "not a STEP file");
+  check(solids === 3, `solids in the STEP: ${solids}`);
   await sleep(500);
   const s = await said(page);
   check(/otwórz go w slicerze/.test(s), `said: ${s}`);
-  return `${name}: ${objects} bodies; "${s}"`;
+  return `${name}: ${solids} solids; "${s}"`;
 });
 
-await t.step(2, "Gear › Units & grid › Send to slicer: file › STL; More › Print / Share › Send to slicer: an STL", async () => {
+await t.step(2, "Gear › Units & grid › Send to slicer: file - STEP and 3MF, no STL; 3MF; More › Print / Share › Send to slicer: a 3MF", async () => {
   await click(page, page.locator('button.right-btn[data-right="settings"]').first());
   await sleep(400);
   await click(page, page.locator("#popover .pop-nav:visible", { hasText: /^\s*Jednostki i siatka/ }).first());
   await sleep(400);
   const row = page.locator("#popover .seg-setting:visible", { hasText: /^\s*Wyślij do slicera: plik/ }).first();
-  await click(page, row.locator("button.seg-btn", { hasText: /^\s*STL\s*$/ }).first());
+  const offered = (await row.locator("button.seg-btn").allInnerTexts()).map((x) => x.trim());
+  check(offered.join() === "STEP,3MF", `offered: ${offered}`);
+  await click(page, row.locator("button.seg-btn", { hasText: /^\s*3MF\s*$/ }).first());
   await sleep(300);
   await click(page, page.locator('button.right-btn[data-right="settings"]').first());
   await sleep(300);
@@ -78,12 +82,12 @@ await t.step(2, "Gear › Units & grid › Send to slicer: file › STL; More �
   const name = dl.suggestedFilename();
   const path = join(SHOTS, `_slicer-${name}`);
   await dl.saveAs(path);
-  const bytes = readFileSync(path);
-  const tris = bytes.length > 84 ? bytes.readUInt32LE(80) : 0;
-  check(/\.stl$/.test(name), `name ${name}`);
-  check(tris > 100 && bytes.length === 84 + 50 * tris, `STL: ${tris} triangles, ${bytes.length} bytes`);
-  check(/STL/.test(label), `the button says: ${label}`);
-  return `${name}: ${tris} triangles; button "${label}"`;
+  const model = strFromU8(unzipSync(new Uint8Array(readFileSync(path)))["3D/3dmodel.model"] ?? new Uint8Array());
+  const objects = (model.match(/<object /g) ?? []).length;
+  check(/\.3mf$/.test(name), `name ${name}`);
+  check(objects === 3, `objects in the 3MF: ${objects}`);
+  check(/3MF/.test(label), `the button says: ${label}`);
+  return `offered ${offered.join(" / ")}; ${name}: ${objects} bodies; button "${label}"`;
 });
 const errors1 = errors;
 await browser.close();
@@ -116,7 +120,7 @@ t.use(page);
 await start(page);
 await insert(page);
 
-await t.step(3, "Android app: File → Send to slicer → the list of apps; again → straight to the app picked, said by name", async () => {
+await t.step(3, "Android app: File → Send to slicer → a STEP to the list of apps; again → straight to the app picked, said by name", async () => {
   await fileMenuSend(page);
   await page.waitForFunction(() => window.__sent.length >= 1, null, { timeout: 60000 });
   await sleep(500);
@@ -125,11 +129,28 @@ await t.step(3, "Android app: File → Send to slicer → the list of apps; agai
   await sleep(500);
   const sent = await page.evaluate(() => window.__sent);
   const s = await said(page);
-  check(sent[0].pkg === "" && sent[0].mime === "model/3mf" && /\.3mf$/.test(sent[0].name) && sent[0].size > 1000, `first: ${JSON.stringify(sent[0])}`);
+  check(sent[0].pkg === "" && sent[0].mime === "model/step" && /\.step$/.test(sent[0].name) && sent[0].size > 1000, `first: ${JSON.stringify(sent[0])}`);
   check(sent[1].pkg === "com.example.slicer", `second: ${JSON.stringify(sent[1])}`);
   check(/Wysłano do aplikacji Przykładowy slicer/.test(s), `said: ${s}`);
   return `${JSON.stringify(sent)}; "${s}"`;
 });
-const failed = t.finish([...errors1, ...errors]);
+const errors2 = errors;
+await browser.close();
+
+// Settings kept from before, with STL chosen for sending: STEP now (STL is not offered any more).
+({ browser, page, errors } = await open({ storage: { "supergeometry.settings.v1": JSON.stringify({ slicerFormat: "stl" }) } }));
+t.use(page);
+await start(page);
+await t.step(4, "Settings kept with STL for sending: the gear shows STEP chosen", async () => {
+  await click(page, page.locator('button.right-btn[data-right="settings"]').first());
+  await sleep(400);
+  await click(page, page.locator("#popover .pop-nav:visible", { hasText: /^\s*Jednostki i siatka/ }).first());
+  await sleep(400);
+  const row = page.locator("#popover .seg-setting:visible", { hasText: /^\s*Wyślij do slicera: plik/ }).first();
+  const lit = (await row.locator("button.seg-btn.on").allInnerTexts()).map((x) => x.trim());
+  check(lit.join() === "STEP", `lit: ${lit}`);
+  return `lit: ${lit}`;
+});
+const failed = t.finish([...errors1, ...errors2, ...errors]);
 await browser.close();
 process.exit(failed ? 1 : 0);

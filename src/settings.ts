@@ -49,7 +49,8 @@ export interface Settings {
   /** Automatic sizes (src/ui/autoSizes.ts): on the bodies (overall X/Y/Z, round faces), in a sketch (each curve's size no dimension holds). */
   autoSizesModel: boolean;
   /** Send to slicer: the file it sends. */
-  slicerFormat: "3mf" | "stl";
+  /** Send to slicer: the exact model (STEP) or the print file with colours and slots (3MF). STL is not offered. */
+  slicerFormat: "step" | "3mf";
   /** Send to slicer (Android app): ask which app every time, not straight to the one chosen last. */
   slicerAsk: boolean;
   autoSizesSketch: boolean;
@@ -465,7 +466,7 @@ const DEFAULTS: Settings = {
   pickOsnap: true,
   clarifySeeThrough: true,
   autoSizesModel: false,
-  slicerFormat: "3mf",
+  slicerFormat: "step",
   slicerAsk: false,
   autoSizesSketch: false,
   autoSizesPicked: false,
@@ -617,6 +618,8 @@ const DEFAULTS: Settings = {
 
 /** The settings that are one of a few words, and those words. */
 const CHOICES: Partial<Record<keyof Settings, readonly string[]>> = {
+  // (STL was offered once: one saved as STL is STEP now, as asked.)
+  slicerFormat: ["step", "3mf"],
   shader: ["shaded", "wireframe", "xray"],
   analysis: ["none", "zebra", "curvature", "overhang", "draft", "thickness"],
   zebraDirection: ["vertical", "horizontal"],

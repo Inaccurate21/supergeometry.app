@@ -8754,7 +8754,6 @@
  "Send to slicer: ask which app every time": "Wyślij do slicera: pytaj o aplikację za każdym razem",
  "Send to slicer goes straight to: {0}": "Wyślij do slicera idzie prosto do: {0}",
  "Forget": "Zapomnij",
- "3MF keeps each body's colour and the exact model; STL is the plainest. In the Android app the file goes to the slicer app you pick (remembered for next time); in a browser it is shared, or downloaded to open in the slicer.": "3MF zachowuje kolor każdej bryły i dokładny model; STL jest najprostszy. W aplikacji na Androida plik trafia do wybranej aplikacji slicera (zapamiętanej na następny raz); w przeglądarce jest udostępniany albo pobierany do otwarcia w slicerze.",
  "the file could not be handed to another app": "nie udało się przekazać pliku innej aplikacji",
  "Sent to the slicer app {0}: {1}": "Wysłano do aplikacji {0}: {1}",
  "Sent to the slicer: {0}": "Wysłano do slicera: {0}",
@@ -8806,5 +8805,6 @@
  "Supports here": "Podpory tu",
  "No supports here": "Bez podpór tu",
  "Take the mark off": "Zdejmij znacznik",
- "Take every mark off": "Zdejmij wszystkie znaczniki"
+ "Take every mark off": "Zdejmij wszystkie znaczniki",
+ "STEP is the exact model (round faces stay round - the slicer makes them as fine as it prints); 3MF is a print file with each body's colour and filament slot, and the supports marked. In the Android app the file goes to the slicer app you pick (remembered for next time); in a browser it is shared, or downloaded to open in the slicer.": "STEP to dokładny model (okrągłe ściany zostają okrągłe – slicer dzieli je tak drobno, jak drukuje); 3MF to plik do druku z kolorem i slotem filamentu każdej bryły oraz znacznikami podpór. W aplikacji na Androida plik trafia do wybranej aplikacji slicera (zapamiętanej na następny raz); w przeglądarce jest udostępniany albo pobierany do otwarcia w slicerze."
 }

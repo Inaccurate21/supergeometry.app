@@ -669,6 +669,7 @@ public class MainActivity extends Activity {
                     }
                 }
                 // The list: apps that take it sent, and those that only open it (most slicers), this app left out.
+                getSharedPreferences("sg-share", MODE_PRIVATE).edit().putString("type", type).apply();
                 Intent pick = new Intent(MainActivity.this, ShareChosen.class);
                 android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(MainActivity.this, 0, pick,
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_MUTABLE);

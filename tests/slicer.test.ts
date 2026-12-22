@@ -27,10 +27,10 @@ const noDownload = () => {
 }
 {
   const { b, calls } = bridge('{"pkg":"com.example.slicer","label":"Slicer"}');
-  const how = await sendFile(blob, "Box.stl", "stl", { ask: false, download: noDownload, bridge: b });
-  check("one chosen before: straight to it (model/stl)", how === "app" && calls[0].pkg === "com.example.slicer" && calls[0].mime === "model/stl", JSON.stringify([how, calls]));
+  const how = await sendFile(blob, "Box.step", "step", { ask: false, download: noDownload, bridge: b });
+  check("one chosen before: straight to it (a STEP, model/step)", how === "app" && calls[0].pkg === "com.example.slicer" && calls[0].mime === "model/step", JSON.stringify([how, calls]));
   check("…and its name for the message", lastSlicer(b)?.label === "Slicer");
-  const asked = await sendFile(blob, "Box.stl", "stl", { ask: true, download: noDownload, bridge: b });
+  const asked = await sendFile(blob, "Box.step", "step", { ask: true, download: noDownload, bridge: b });
   check("ask every time: the list even so", asked === "list" && calls[1].pkg === "", JSON.stringify(calls[1]));
 }
 {

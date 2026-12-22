@@ -1,4 +1,4 @@
-// Send to slicer: the bodies as a print file (3MF or STL), handed straight to the program that prints them.
+// Send to slicer: the bodies as a file for the slicer (the exact model as STEP, or a 3MF), handed straight to the program that prints them.
 // - In the Android app: to the app picked from the system's list (remembered: the next file goes straight there).
 // - In a browser that shares files (Chrome on Windows, Safari, Edge…): the system's share sheet.
 // - Else: downloaded, named after the project - a browser can't start a program on the computer by itself.
@@ -10,10 +10,10 @@ export interface ShareBridge {
   forgetShareTarget(): void;
 }
 
-export type SlicerFormat = "3mf" | "stl";
+export type SlicerFormat = "step" | "3mf";
 export type SentHow = "app" | "list" | "share" | "download" | "cancelled";
 
-export const SLICER_MIME: Record<SlicerFormat, string> = { "3mf": "model/3mf", stl: "model/stl" };
+export const SLICER_MIME: Record<SlicerFormat, string> = { step: "model/step", "3mf": "model/3mf" };
 
 export const shareBridge = (): ShareBridge | null => {
   const b = (globalThis as { SGAndroid?: Partial<ShareBridge> }).SGAndroid;
