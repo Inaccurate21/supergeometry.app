@@ -253,3 +253,146 @@ export function splineArea(s: SplineSpec, c = 0): number {
   const h = s.b / 2 + c;
   return Math.PI * r * r + s.n * (stripArea(R, h) - stripArea(r, h));
 }
+
+type P2 = [number, number];
+
+/** The shoelace area of a closed polygon (positive: anticlockwise). */
+export function polyArea(pts: P2[]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[(i + 1) % pts.length];
+    a += x0 * y1 - x1 * y0;
+  }
+  return a / 2;
+}
+
+/** Whether a closed polygon crosses itself (segments that are not neighbours meeting). */
+export function selfCrossing(pts: P2[]): boolean {
+  const n = pts.length;
+  const cross = (a: P2, b: P2, c: P2) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const c = pts[j];
+      const d = pts[(j + 1) % n];
+      if (Math.max(a[0], b[0]) < Math.min(c[0], d[0]) || Math.max(c[0], d[0]) < Math.min(a[0], b[0]) || Math.max(a[1], b[1]) < Math.min(c[1], d[1]) || Math.max(c[1], d[1]) < Math.min(a[1], b[1])) continue;
+      const d1 = cross(a, b, c);
+      const d2 = cross(a, b, d);
+      const d3 = cross(c, d, a);
+      const d4 = cross(c, d, b);
+      if (d1 * d2 < 0 && d3 * d4 < 0) return true;
+    }
+  }
+  return false;
+}
+
+export interface CycloSpec {
+  /** Ring pins, their circle's radius, a pin's radius, the eccentricity. The disc has pins - 1 lobes. */
+  N: number;
+  R: number;
+  rp: number;
+  e: number;
+}
+
+/** The cycloidal disc's outline (centred on its own middle), `per` points a lobe. */
+export function cycloidOutline(s: CycloSpec, per = 36): P2[] {
+  const { N, R, rp, e } = s;
+  const count = (N - 1) * per;
+  return Array.from({ length: count }, (_, i) => {
+    const t = (2 * Math.PI * i) / count;
+    const psi = Math.atan2(Math.sin((1 - N) * t), R / (e * N) - Math.cos((1 - N) * t));
+    const x = R * Math.cos(t) - rp * Math.cos(t + psi) - e * Math.cos(N * t);
+    const y = -R * Math.sin(t) + rp * Math.sin(t + psi) + e * Math.sin(N * t);
+    return [x, -y] as P2;
+  });
+}
+
+export function cycloFault(s: CycloSpec & { thick: number; bore: number; holes: number; outPin: number; outR: number; wall: number }): string | null {
+  if (!(s.N >= 4) || s.N > 60) return "From 4 to 60 ring pins";
+  if (!(s.rp > 0) || !(s.R > 0) || !(s.e > 0)) return "The sizes must be more than 0";
+  if (s.e * s.N >= s.R) return "The eccentricity is too big for the pin circle";
+  if (2 * s.rp >= 2 * s.R * Math.sin(Math.PI / s.N)) return "The ring pins are too thick: they run into each other";
+  if (!(s.thick > 0) || !(s.wall > 0)) return "The thickness and the wall must be more than 0";
+  const out = cycloidOutline(s, 24);
+  if (selfCrossing(out)) return "The pins are too thick for this eccentricity: the disc's outline crosses itself - make them thinner or the eccentricity smaller";
+  const inner = Math.min(...out.map(([x, y]) => Math.hypot(x, y)));
+  if (s.bore > 0 && s.bore / 2 > inner - 1) return "The bore is too big for the disc";
+  if (s.holes > 0) {
+    const hr = s.outPin / 2 + s.e;
+    if (s.outR - hr < s.bore / 2 + 0.8 || s.outR + hr > inner - 0.8) return "The output holes don't fit between the bore and the lobes";
+    if (s.holes > 1 && 2 * hr >= 2 * s.outR * Math.sin(Math.PI / s.holes) - 0.8) return "Too many output holes for their size";
+  }
+  return null;
+}
+
+export interface LanternSpec {
+  /** Pins of the lantern pinion, teeth of the gear, the circular pitch, a pin's diameter, clearance. */
+  n: number;
+  z: number;
+  p: number;
+  dp: number;
+  c: number;
+}
+
+export function lanternSizes(s: LanternSpec): { Rp: number; Rg: number; C: number; Ra: number } {
+  const Rp = (s.n * s.p) / (2 * Math.PI);
+  const Rg = (s.z * s.p) / (2 * Math.PI);
+  return { Rp, Rg, C: Rp + Rg, Ra: Rg + Math.min(0.42 * s.p, 0.5 * Rp) };
+}
+
+export function lanternFault(s: LanternSpec): string | null {
+  if (!(s.n >= 5) || s.n > 40) return "A lantern pinion has from 5 to 40 pins";
+  if (!(s.z >= 8) || s.z > 150) return "The gear has from 8 to 150 teeth";
+  if (!(s.p > 0)) return "The pitch must be more than 0";
+  if (!(s.dp > 0) || s.dp >= 0.7 * s.p) return "The pins must be thinner than 0.7 of the pitch";
+  if (!(s.c >= 0)) return "The clearance can't be less than 0";
+  return null;
+}
+
+/**
+ * The gear that meshes with a lantern pinion: its blank (out to Ra) less everywhere a pin (grown by the clearance)
+ * passes as the two turn - for each direction from the gear's middle, the nearest point a pin reaches. In the gear's
+ * frame, the pinion's middle at (C, 0); at rest a gap between pins faces the gear.
+ */
+export function lanternGearOutline(s: LanternSpec, per = 0): P2[] {
+  const { Rp, C, Ra } = lanternSizes(s);
+  const rho = s.dp / 2 + s.c;
+  const k = per || (s.z > 40 ? 48 : 90);
+  const steps = 2400;
+  const span = Math.min(Math.PI / 2, 3 * ((2 * Math.PI) / s.z) + Math.asin(Math.min(1, (Rp + rho) / C)));
+  const pitchAngle = (2 * Math.PI) / s.z;
+  const one: number[] = [];
+  for (let i = 0; i < k; i++) {
+    const th = (pitchAngle * i) / k - pitchAngle / 2;
+    let r = Ra;
+    for (let q = 0; q <= steps; q++) {
+      const beta = -span + (2 * span * q) / steps;
+      const phi = beta - th;
+      const psi = Math.PI + Math.PI / s.n - (s.z / s.n) * phi;
+      const ux = Math.cos(beta);
+      const uy = Math.sin(beta);
+      for (let j = 0; j < s.n; j++) {
+        const a = psi + (2 * Math.PI * j) / s.n;
+        const cx = C + Rp * Math.cos(a);
+        const cy = Rp * Math.sin(a);
+        const along = cx * ux + cy * uy;
+        if (along <= 0) continue;
+        const off2 = cx * cx + cy * cy - along * along;
+        if (off2 >= rho * rho) continue;
+        const entry = along - Math.sqrt(rho * rho - off2);
+        if (entry < r) r = Math.max(0, entry);
+      }
+    }
+    one.push(r);
+  }
+  const pts: P2[] = [];
+  for (let t = 0; t < s.z; t++)
+    for (let i = 0; i < k; i++) {
+      const th = pitchAngle * t + (pitchAngle * i) / k - pitchAngle / 2;
+      pts.push([one[i] * Math.cos(th), one[i] * Math.sin(th)]);
+    }
+  return pts;
+}

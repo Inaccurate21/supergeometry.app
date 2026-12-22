@@ -10,7 +10,7 @@ import { beltLength, knurlTeeth, pulleySizes } from "../kernel/generators";
 import { CHAINS, chainLinks, chainOf, sprocketSizes } from "../kernel/sprocket";
 import { springFault, springPlan } from "../kernel/spring";
 import { fittingEnds, fittingFault, type FittingSpec } from "../kernel/fitting";
-import { bearingFault, bearingPlan, binFault, binSizes, fitBar, fitFault, fitHoles, GRID, plateFault, POCKET_H, splineFault, SPLINES } from "../kernel/printGen";
+import { bearingFault, bearingPlan, cycloFault, lanternFault, lanternSizes, binFault, binSizes, fitBar, fitFault, fitHoles, GRID, plateFault, POCKET_H, splineFault, SPLINES } from "../kernel/printGen";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
 import { planeSlot } from "./slots";
@@ -27,10 +27,13 @@ const FIRST: Record<GeneratorFeature["kind"], Partial<GeneratorFeature>> = {
   baseplate: { cellsX: 3, cellsY: 3, floor: 0, magnets: false },
   fitTest: { diameter: 8, count: 6, clearance: 0.05, step: 0.05, thick: 5, length: 12, square: false },
   bearing: { bore: 8, diameter: 30, width: 10, clearance: 0.3, count: 0 },
+  cycloDrive: { count: 12, diameter: 60, pin: 6, ecc: 1.5, thick: 6, bore: 16, outCount: 6, outPin: 5, outR: 16, wall: 4, clearance: 0.15 },
+  lantern: { count: 8, teeth: 24, pitch: 8, pin: 3, width: 8, thick: 2, bore: 0, clearance: 0.2 },
+  crown: { count: 8, teeth: 24, pitch: 8, pin: 3, width: 8, thick: 4, depth: 3, bore: 0, clearance: 0.2 },
   spline: { splineSize: "6×23×26", teeth: 6, minorD: 23, majorD: 26, keyW: 6, clearance: 0.2, length: 40, hubD: 40, hubL: 20 },
 };
 const last: Partial<Record<GeneratorFeature["kind"], Partial<GeneratorFeature>>> = {};
-const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring", fitting: "Pipe Fitting", bin: "Grid Bin", baseplate: "Grid Baseplate", fitTest: "Fit Test", bearing: "Printed Bearing", spline: "Spline Shaft" };
+const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring", fitting: "Pipe Fitting", bin: "Grid Bin", baseplate: "Grid Baseplate", fitTest: "Fit Test", bearing: "Printed Bearing", spline: "Spline Shaft", cycloDrive: "Cycloidal Drive", lantern: "Lantern Gear", crown: "Crown Wheel" };
 
 export class GeneratorOp extends FeatureOp<GeneratorFeature> {
   readonly id = "generator";
@@ -68,6 +71,12 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
           ? "A bin for the 42 mm grid, its middle at the plane's origin: its feet sit in a baseplate's pockets, and with the lip bins stack. Width and depth in cells, height in 7 mm units."
         : k === "baseplate"
           ? "A baseplate for the 42 mm grid, its middle at the plane's origin: a pocket for each cell that bins' feet sit in. Open underneath, or with a floor (for magnets)."
+        : k === "cycloDrive"
+          ? "A cycloidal drive's disc (one lobe fewer than the pins) and the housing with its ring of pins, flat on the plane. An eccentric in the disc's bore turns it; pins through the output holes take the slow turn off."
+        : k === "lantern"
+          ? "A lantern pinion (pins between two discs) and the gear that meshes with it, its teeth cut where the pins pass. The gear's middle at the plane's origin, the pinion beside it along X."
+        : k === "crown"
+          ? "A crown wheel (pegs standing on a disc) and a lantern pinion lying across it, at right angles: the pins pass between the pegs."
         : k === "bearing"
           ? "A ball bearing printed in one go, already together: two rings and the balls between them, a little clearance all round. Print it flat; turn it by hand to free the balls."
         : k === "spline"
@@ -183,6 +192,39 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
         this.num("Floor (0: open)", "floor", "length", { min: 0, onInput: on }),
         { type: "toggle", label: "Magnets in the floor", value: f.magnets ?? false, onChange: (v) => ((f.magnets = v), again()) },
         { type: "chips", label: "Sizes", chips: [], empty: bad ?? `${GRID * spec.nx} × ${GRID * spec.ny} × ${+(spec.floor + POCKET_H).toFixed(2)} mm` },
+      ];
+    }
+    if (f.kind === "cycloDrive") {
+      const spec = { N: f.count ?? 12, R: (f.diameter ?? 60) / 2, rp: (f.pin ?? 6) / 2, e: f.ecc ?? 1.5, thick: f.thick ?? 6, bore: f.bore ?? 16, holes: f.outCount ?? 6, outPin: f.outPin ?? 5, outR: f.outR ?? 16, wall: f.wall ?? 4 };
+      const bad = cycloFault(spec);
+      return [
+        this.num("Ring pins", "count", "int", { min: 4, onInput: on }),
+        this.num("Pin circle Ø", "diameter", "length", { min: 2, onInput: on }),
+        this.num("Pin Ø", "pin", "length", { min: 0.2, onInput: on }),
+        this.num("Eccentricity", "ecc", "length", { min: 0.05, onInput: on }),
+        this.num("Thickness", "thick", "length", { min: 0.4, onInput: on }),
+        this.num("Bore (0: none)", "bore", "length", { min: 0, onInput: on }),
+        this.num("Output holes (0: none)", "outCount", "int", { min: 0, onInput: on }),
+        ...(spec.holes > 0 ? [this.num("Output pin Ø", "outPin", "length", { min: 0.2, onInput: on }), this.num("Output pins' circle radius", "outR", "length", { min: 0.5, onInput: on })] : []),
+        this.num("Housing wall", "wall", "length", { min: 0.4, onInput: on }),
+        this.num("Clearance", "clearance", "length", { min: 0, onInput: on }),
+        { type: "chips", label: "Sizes", chips: [], empty: bad ?? `${spec.N - 1}:1` },
+      ];
+    }
+    if (f.kind === "lantern" || f.kind === "crown") {
+      const spec = { n: f.count ?? 8, z: f.teeth ?? 24, p: f.pitch ?? 8, dp: f.pin ?? 3, c: f.clearance ?? 0.2 };
+      const bad = lanternFault(spec);
+      const sz = lanternSizes(spec);
+      return [
+        this.num(f.kind === "crown" ? "Pegs" : "Teeth", "teeth", "int", { min: 8, onInput: on }),
+        this.num("Pinion's pins", "count", "int", { min: 5, onInput: on }),
+        this.num("Pitch (along the pitch circle)", "pitch", "length", { min: 0.5, onInput: on }),
+        this.num("Pin Ø", "pin", "length", { min: 0.2, onInput: on }),
+        this.num("Pinion width (between its discs)", "width", "length", { min: 0.5, onInput: on }),
+        ...(f.kind === "crown" ? [this.num("Peg height", "depth", "length", { min: 0.2, onInput: on }), this.num("Disc thickness", "thick", "length", { min: 0.4, onInput: on })] : [this.num("Disc thickness", "thick", "length", { min: 1.2, onInput: on })]),
+        this.num("Bore (0: none)", "bore", "length", { min: 0, onInput: on }),
+        this.num("Clearance", "clearance", "length", { min: 0, onInput: on }),
+        { type: "chips", label: "Sizes", chips: [], empty: bad ?? `${spec.z}:${spec.n}, pitch Ø ${+(2 * sz.Rg).toFixed(2)} / ${+(2 * sz.Rp).toFixed(2)}` },
       ];
     }
     if (f.kind === "bearing") {

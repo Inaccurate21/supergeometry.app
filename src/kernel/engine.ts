@@ -86,7 +86,7 @@ import { hingeSlots } from "./livingHinge";
 import { chainLinks, chainOf, chainPath, sprocketOutline, sprocketSizes } from "./sprocket";
 import { springPlan } from "./spring";
 import { fittingEnds, type FittingSpec } from "./fitting";
-import { bearingFault, bearingPlan, splineFault, SPLINES, BIN_R, binFault, binSizes, fitBar, fitFault, fitHoles, FOOT, GRID, LIP, MAGNET, PLATE_R, plateFault, POCKET, POCKET_H, roundedLoft, roundedPrism } from "./printGen";
+import { bearingFault, bearingPlan, cycloFault, cycloidOutline, lanternFault, lanternGearOutline, lanternSizes, splineFault, SPLINES, BIN_R, binFault, binSizes, fitBar, fitFault, fitHoles, FOOT, GRID, LIP, MAGNET, PLATE_R, plateFault, POCKET, POCKET_H, roundedLoft, roundedPrism } from "./printGen";
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
@@ -5746,6 +5746,101 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             ? `Torsion spring: ${+plan.rate.toFixed(2)} N·mm per degree (spring steel), legs ${+(((spec.turns % 1) * 360) || 360).toFixed(0)}° apart round the coil.`
             : `${kind === "compression" ? "Compression" : "Extension"} spring: free length ${+plan.free.toFixed(2)} mm, rate ${+plan.rate.toFixed(3)} N/mm (spring steel)${plan.solid ? `, ${+plan.solid.toFixed(2)} mm pressed solid` : ""}.`,
         );
+        return;
+      }
+      if (f.kind === "cycloDrive") {
+        const play = Number(f.clearance ?? 0.15);
+        if (!(play >= 0)) throw new Error("The clearance can't be less than 0");
+        const spec = { N: Math.round(f.count ?? 12), R: Number(f.diameter ?? 60) / 2, rp: Number(f.pin ?? 6) / 2, e: Number(f.ecc ?? 1.5), thick: Number(f.thick ?? 6), bore: Number(f.bore ?? 16), holes: Math.round(f.outCount ?? 6), outPin: Number(f.outPin ?? 5), outR: Number(f.outR ?? 16), wall: Number(f.wall ?? 4) };
+        const bad = cycloFault(spec);
+        if (bad) throw new Error(bad);
+        const e = spec.e;
+        // The disc, its middle moved by the eccentricity along X (where it is when the input's angle is 0).
+        // (The lobes drawn for pins grown by the clearance: the disc runs with that play.)
+        let disc = prism(cycloidOutline({ ...spec, rp: spec.rp + play }).map(([u, v]) => [u + e, v] as P2), 0, spec.thick);
+        const cuts: Shape3D[] = [];
+        if (spec.bore > 0) cuts.push(round(spec.bore / 2, -1, spec.thick + 1, e, 0));
+        for (let i = 0; i < spec.holes; i++) {
+          const a = (2 * Math.PI * i) / spec.holes;
+          cuts.push(round(spec.outPin / 2 + e, -1, spec.thick + 1, e + spec.outR * Math.cos(a), spec.outR * Math.sin(a)));
+        }
+        if (cuts.length) disc = fuzzyBoolean("cut", disc, makeCompound(cuts) as unknown as Shape3D) as Shape3D;
+        // The housing: a ring round the pin circle with the pins standing half out of it.
+        const Ro = spec.R + spec.rp + spec.wall;
+        let housing = fuzzyBoolean("cut", round(Ro, 0, spec.thick), round(spec.R, -1, spec.thick + 1)) as Shape3D;
+        const pins = Array.from({ length: spec.N }, (_, i) => {
+          const a = (2 * Math.PI * i) / spec.N;
+          return round(spec.rp, 0, spec.thick, spec.R * Math.cos(a), spec.R * Math.sin(a));
+        });
+        for (const pn of pins) housing = fuzzyBoolean("fuse", housing, pn) as Shape3D;
+        bodies.set(f.id, disc);
+        bodies.set(`${f.id}:2`, housing);
+        editNotes.push(`${spec.N - 1} lobes on ${spec.N} pins: ${spec.N - 1}:1 (the output turns the other way). An eccentric of ${+e.toFixed(2)} drives the disc in its bore${spec.holes ? `; output pins Ø ${+spec.outPin.toFixed(2)} on a Ø ${+(2 * spec.outR).toFixed(2)} circle` : ""}.`);
+        return;
+      }
+      if (f.kind === "lantern" || f.kind === "crown") {
+        const spec = { n: Math.round(f.count ?? 8), z: Math.round(f.teeth ?? 24), p: Number(f.pitch ?? 8), dp: Number(f.pin ?? 3), c: Number(f.clearance ?? 0.2) };
+        const bad = lanternFault(spec);
+        if (bad) throw new Error(bad);
+        const { Rp, Rg, C } = lanternSizes(spec);
+        const width = Number(f.width ?? 8);
+        const tf = Math.max(1.2, Number(f.thick ?? 2));
+        const bore = Number(f.bore ?? 0);
+        if (!(width > 0)) throw new Error("The width must be more than 0");
+        // The lantern pinion: two discs, the pins between them, a hub along its axis (axis: from `base` along `dir`).
+        // (One disc only, at the far end, for the crown: a disc at the near end would run into the pegs and the wheel.)
+        const pinion = (base: Vec3, dir: Vec3, e1: Vec3, e2: Vec3, turn: number, hubMax: number, oneDisc = false) => {
+          const L = width + 2 * tf;
+          const Rd = Rp + spec.dp / 2 + 1.5;
+          // (The hub stays clear of what meshes with the pins: the gear's tips, the pegs' tops.)
+          const rh = Math.min(Rp - spec.dp / 2 - 0.8, hubMax);
+          const at = (r: number, a: number, w: number) => add(add(base, scale(dir, w)), add(scale(e1, r * Math.cos(a)), scale(e2, r * Math.sin(a))));
+          if (bore > 0 && bore / 2 > rh - 0.8) throw new Error("The bore is too big for the lantern pinion");
+          let part = makeCylinder(Rd, tf, at(0, 0, width + tf), dir) as Shape3D;
+          if (!oneDisc) part = fuzzyBoolean("fuse", part, makeCylinder(Rd, tf, at(0, 0, 0), dir) as Shape3D) as Shape3D;
+          const w0 = oneDisc ? 0 : tf;
+          if (rh > 0.8) part = fuzzyBoolean("fuse", part, makeCylinder(rh, L - w0, at(0, 0, w0), dir) as Shape3D) as Shape3D;
+          for (let j = 0; j < spec.n; j++) part = fuzzyBoolean("fuse", part, makeCylinder(spec.dp / 2, width + tf - w0 + 0.01, at(Rp, turn + (2 * Math.PI * j) / spec.n, w0), dir) as Shape3D) as Shape3D;
+          if (bore > 0) part = fuzzyBoolean("cut", part, makeCylinder(bore / 2, L + 2, at(0, 0, -1), dir) as Shape3D) as Shape3D;
+          return part;
+        };
+        if (f.kind === "lantern") {
+          let gear = prism(lanternGearOutline(spec), 0, width);
+          if (bore > 0) {
+            if (bore / 2 > Rg - spec.dp - 1.5) throw new Error("The bore is too big for the gear");
+            gear = fuzzyBoolean("cut", gear, round(bore / 2, -1, width + 1)) as Shape3D;
+          }
+          bodies.set(f.id, gear);
+          // (Its pins on the gear's plane, between the discs; at rest a gap between two pins faces the gear.)
+          bodies.set(`${f.id}:2`, pinion(P(C, 0, -tf), n, x0, y0, Math.PI + Math.PI / spec.n, C - lanternSizes(spec).Ra - 0.5));
+          editNotes.push(`${spec.z}:${spec.n}, centres ${+C.toFixed(2)} mm apart; pitch Ø ${+(2 * Rg).toFixed(2)} and ${+(2 * Rp).toFixed(2)}.`);
+          return;
+        }
+        // Crown wheel: pegs standing on a disc's face on the pitch circle; the lantern pinion lies across it, its axis
+        // along X over the pegs, its lowest pins between them.
+        const h = Number(f.depth ?? spec.p * 0.6);
+        const t = Number(f.thick ?? 4);
+        if (!(h > 0) || !(t > 0)) throw new Error("The pegs' height and the disc must be more than 0");
+        const Rc = Rg;
+        const dpeg = spec.dp;
+        if (dpeg / 2 + spec.dp / 2 + spec.c >= Rp * Math.sin(Math.PI / spec.n)) throw new Error("The pins and pegs are too thick for the pitch");
+        if (width / 2 < dpeg / 2 + 1.3) throw new Error("The pinion is too narrow for the pegs: make it wider");
+        let crown = round(Rc + dpeg / 2 + 1, 0, t);
+        const pegs = Array.from({ length: spec.z }, (_, i) => {
+          const a = (2 * Math.PI * i) / spec.z;
+          return round(dpeg / 2, t - 0.01, t + h, Rc * Math.cos(a), Rc * Math.sin(a));
+        });
+        crown = fuzzyBoolean("fuse", crown, makeCompound(pegs) as unknown as Shape3D) as Shape3D;
+        if (bore > 0) crown = fuzzyBoolean("cut", crown, round(bore / 2, -1, t + h + 1)) as Shape3D;
+        const zc = t + h / 2 + Rp * Math.cos(Math.PI / spec.n);
+        // Pinion axis along X through (Rc, 0, zc), its pins parallel to it; a gap between two pins at the bottom.
+        const lp = pinion(P(Rc - width / 2 - tf, 0, zc), x0, y0, scale(n, -1), Math.PI / 2 + Math.PI / spec.n, zc - (t + h) - 0.5, true);
+        // (Pegs taller than the gap above the lowest pins would hit the next ones.)
+        const hit = fuzzyBoolean("common", crown, lp) as Shape3D;
+        if (!isEmpty(hit) && measureVolume(hit) > 1e-6) throw new Error("The pinion would hit the pegs: make the pegs lower or the pinion wider");
+        bodies.set(f.id, crown);
+        bodies.set(`${f.id}:2`, lp);
+        editNotes.push(`${spec.z}:${spec.n}, the pinion's axis ${+zc.toFixed(2)} mm over the plane, across the pegs' circle (Ø ${+(2 * Rc).toFixed(2)}).`);
         return;
       }
       if (f.kind === "bearing") {

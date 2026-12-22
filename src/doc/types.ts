@@ -1299,7 +1299,17 @@ export interface GearFeature extends FeatureBase {
  */
 export interface GeneratorFeature extends FeatureBase {
   type: "generator";
-  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring" | "fitting" | "bin" | "baseplate" | "fitTest" | "bearing" | "spline";
+  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring" | "fitting" | "bin" | "baseplate" | "fitTest" | "bearing" | "spline" | "cycloDrive" | "lantern" | "crown";
+  /** Cycloidal drive (kernel/printGen.ts): `count` ring pins on a circle `diameter` across, each `pin` across, the
+   *  eccentricity `ecc`; the disc `thick`, its `bore`, `outCount` output holes for pins `outPin` across on a circle
+   *  `outR` from the middle; the housing's `wall`. Lantern pinion (`count` pins `pin` across) and its gear (`teeth`)
+   *  at a circular `pitch`, `width` wide, `clearance`; crown wheel: `teeth` pegs `depth` tall on a disc `thick`, and
+   *  the lantern pinion across it. */
+  ecc?: number;
+  outCount?: number;
+  outPin?: number;
+  outR?: number;
+  wall?: number;
   /** Printed ball bearing: `bore`, outside `diameter`, `width`, the `clearance` round the balls, balls `count` (0: as
    *  many as fit). Spline shaft and hub (ISO 14 light series `splineSize`, or own: `teeth`, `minorD`, `majorD`,
    *  `keyW`): the shaft `length` long, a hub `hubD` across and `hubL` long (0: none) beside it, `clearance` in it. */
