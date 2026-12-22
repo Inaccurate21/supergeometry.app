@@ -108,4 +108,15 @@ type GC = { body: string; valid: boolean; solids: number; badFaces: number[]; ba
   const onHole = flat.filter((l) => l.every((p) => near(Math.hypot(p[0] - 8, p[1]), 3, 1e-3)));
   check("a plate: only on its hole's wall, unless flat faces are asked for", flat.length > 0 && onHole.length === flat.length && flatToo.length > flat.length, `${onHole.length} of ${flat.length}; ${flatToo.length}`);
 }
+{
+  // One face's two iso lines through a tapped point (Project › Face curves): on the bar's round side, at (65, 0, 10),
+  // one runs up the bar (x = 65, y = 0), the other round it at that height.
+  const radii = await query<{ body: string; face: number; kind: string }[]>(steps, "radii", { bodies: [ids.bar] });
+  const side = radii.find((r) => r.body === ids.bar && /Cylinder/.test(r.kind));
+  const iso = side ? await query<{ u: Vec3[][]; v: Vec3[][] } | null>(steps, "isoAt", { body: ids.bar, face: side.face, at: [65, 0, 10] }) : null;
+  const all = iso ? [...iso.u, ...iso.v] : [];
+  const up = all.find((l) => l.every((p) => near(p[0], 65, 1e-3) && near(p[1], 0, 1e-3)));
+  const round = all.find((l) => l.every((p) => near(p[2], 10, 1e-3) && near(Math.hypot(p[0] - 60, p[1]), 5, 1e-3)));
+  check("face curves through a point: one up the bar, one round it at that height", !!up && !!round && Math.abs(Math.max(...up.map((p) => p[2])) - Math.min(...up.map((p) => p[2])) - 20) < 1e-3, JSON.stringify(all.map((l) => [l[0], l[l.length - 1]])));
+}
 done();
