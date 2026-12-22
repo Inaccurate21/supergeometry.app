@@ -6,7 +6,7 @@ import { Box3, BufferGeometry, DoubleSide, Line, LineBasicMaterial, LineDashedMa
 import type { EdgeLink, EdgeRef, ExtrudeSource, FaceRef, Feature, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, SketchText, Vec2, Vec3 } from "../doc/types";
 import { genOf } from "../doc/types";
 import { add as add3, dot, GROUND, niceStep as niceStepOf, originOnPlane, patternSpacing, planeY, roundSig, scale as scale3, startSize, sub as sub3, toPlane, toWorld } from "../geom";
-import { addForUser, addStrict, collapsedByBend, collapsedCopies, constraintError, constraintName, copiedConstraints, cornersRenamed, LINKED, lockedCentres, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeFromHeldCorner, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds } from "../sketch/constraints";
+import { addForUser, addStrict, collapsedByBend, collapsedCopies, constraintError, constraintName, copiedConstraints, cornersRenamed, LINKED, lockedCentres, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeFromHeldCorner, sizeStrict, sizeOf as sizeOfFn, solve, solveFine, swapLineEnds, touchingEnds } from "../sketch/constraints";
 import { isExpression } from "../ui/ui";
 import { caretToEnd, selectAll, textField, type TextField } from "../ui/textField";
 import { nearestSnap } from "../sketch/snapPick";
@@ -8321,8 +8321,22 @@ export class SketchTool implements Tool {
 
     let e = this.entities.find((x) => x.id === id);
     if (!e) return;
-    const set = (patch: Partial<SketchEntity>) => {
-      this.commit(this.entities.map((x) => (x.id === id ? ({ ...x, ...patch } as SketchEntity) : x)));
+    // A shape turned, or given another number of sides: a line joined to a corner stays on that corner. (Put in as
+    // it was, the joint was let go of until the next change, which then pulled the shape somewhere else.)
+    const reshape = (patch: { sides?: number; rotation?: number }) => {
+      const next = this.entities.map((x) => (x.id === id ? ({ ...x, ...patch } as SketchEntity) : x));
+      const now = next.find((x) => x.id === id)!;
+      const there = (c: SketchConstraint) => (c.pts ?? []).every((q) => q.e !== id || !!pointOf(now, q.p));
+      const cs = this.constraints.filter(there);
+      const gone = this.constraints.length - cs.length;
+      const turned = (x: SketchEntity | undefined) => patch.rotation === undefined || (!!x && "rotation" in x && Math.abs(Math.sin((x.rotation ?? 0) - patch.rotation!)) < 1e-6);
+      if (cs.some((c) => refsOf(c).includes(id))) {
+        const held = solveFine(next, cs, { fixed: new Set([id]) });
+        const res = held.ok ? held : solveFine(next, cs);
+        if (!res.ok || !turned(res.entities.find((x) => x.id === id))) return this.refused();
+        this.commit(res.entities, cs);
+      } else this.commit(next, cs);
+      if (gone) this.app.ui.toast("A corner something was joined to is gone with that number of sides: it is no longer joined there");
       e = this.entities.find((x) => x.id === id) ?? e;
     };
     const items: PanelItem[] = [];
@@ -8379,7 +8393,7 @@ export class SketchTool implements Tool {
         items.push(
           dimField("Width", "w"),
           dimField("Height", "h"),
-          { type: "number", label: "Angle", value: (e.rotation * 180) / Math.PI, kind: "angle", onInput: (v) => set({ rotation: (v * Math.PI) / 180 }) },
+          { type: "number", label: "Angle", value: (e.rotation * 180) / Math.PI, kind: "angle", onInput: (v) => reshape({ rotation: (v * Math.PI) / 180 }) },
         );
         break;
       case "circle":
@@ -8393,11 +8407,11 @@ export class SketchTool implements Tool {
           label: "Angle",
           value: Math.round(((((e.rotation * 180) / Math.PI) % 180) + 180) % 180 * 1e6) / 1e6,
           kind: "angle",
-          onInput: (v) => set({ rotation: (v * Math.PI) / 180 }),
+          onInput: (v) => reshape({ rotation: (v * Math.PI) / 180 }),
         });
         break;
       case "polygon":
-        items.push(dimField("Radius", "radius"), { type: "number", label: "Sides", value: e.sides, kind: "int", min: 3, onInput: (v) => set({ sides: Math.max(3, Math.min(64, v)) }) });
+        items.push(dimField("Radius", "radius"), { type: "number", label: "Sides", value: e.sides, kind: "int", min: 3, onInput: (v) => reshape({ sides: Math.max(3, Math.min(64, Math.round(v))) }) });
         break;
       case "arc":
         items.push(dimField("Radius", "radius"));

@@ -1359,4 +1359,37 @@ for (const id of ["rect-diagonal", "rect-3pt"]) {
   check("a copy of a counted pattern deleted: left out from then on, whatever the count", four === "0,90,180,270" && left === "0,90,270" && six === "0,60,180,240,300" && two === "0,180" && again === "0,90,270", { four, left, six, two, again });
 }
 
+// A line joined to a corner of a hexagon, or of a rectangle: the sides or the angle typed, it is still on that corner.
+// (It was left where it was, and the next change of anything pulled the two together somewhere else.)
+{
+  const joined = async (shape: any, p: string, at: number[], pick: number[]) => {
+    const A = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: [shape, { id: "l", kind: "line", a: at, b: [60, 50] }], constraints: [{ id: "c", type: "coincident", pts: [{ e: "l", p: "a" }, { e: shape.id, p }] }] }]);
+    A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+    await A.settle();
+    A.toolItem("select").run();
+    A.click(-400, -400);
+    A.click(pick[0], pick[1], 2);
+    const corner = () => C.pointOf(sketchOf(A).entities.find((e: any) => e.id === shape.id), p);
+    const end = () => sketchOf(A).entities.find((e: any) => e.id === "l").a;
+    return { A, corner, end };
+  };
+  const hex = { id: "h", kind: "polygon", center: [0, 0], radius: 10, sides: 6, angle: 0 };
+  const k = C.pointsOf(hex as any);
+  const mid = [(k[4].at[0] + k[5].at[0]) / 2, (k[4].at[1] + k[5].at[1]) / 2];
+  const H = await joined(hex, "k1", k[2].at, mid);
+  H.A.type("Sides", 8);
+  await H.A.settle();
+  const c8 = H.corner(), e8 = H.end();
+  check("a line on a hexagon's corner, 8 sides typed: on the same corner of the octagon", !!c8 && Math.hypot(c8[0] - e8[0], c8[1] - e8[1]) < 1e-6 && Math.abs(Math.hypot(...(e8 as [number, number])) - 10) < 1e-6, { c8, e8 });
+  const G = await joined(hex, "k5", k[6].at, mid);
+  G.A.type("Sides", 4);
+  await G.A.settle();
+  check("... on its sixth corner, 4 sides typed: the corner is gone, and that is said", sketchOf(G.A).entities[0].sides === 4 && !(sketchOf(G.A).constraints ?? []).length && G.A.log.toasts.some((t: string) => /no longer joined/.test(t)), [sketchOf(G.A).constraints, G.A.log.toasts]);
+  const R = await joined({ id: "r", kind: "rect", center: [0, 0], w: 20, h: 10, rotation: 0 }, "k2", C.pointOf({ id: "r", kind: "rect", center: [0, 0], w: 20, h: 10, rotation: 0 } as any, "k2")!, [0, -5]);
+  R.A.type("Angle", 30);
+  await R.A.settle();
+  const cr = R.corner()!, er = R.end();
+  check("a line on a rectangle's corner, 30 degrees typed: still on it", Math.abs(sketchOf(R.A).entities[0].rotation - Math.PI / 6) < 1e-9 && Math.hypot(cr[0] - er[0], cr[1] - er[1]) < 1e-6, { cr, er });
+}
+
 done();
