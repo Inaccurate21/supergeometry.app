@@ -9,7 +9,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import jsQR from "jsqr";
 import { open, start, suite, click, sleep, check, SHOTS, URL } from "./lib.mjs";
-import { menu } from "./toolkit.mjs";
+import { menu, typeValue } from "./toolkit.mjs";
 
 const ONLY = (process.env.SG_ONLY ?? "").split(",").filter(Boolean).map(Number);
 const t = suite("compare-01");
@@ -448,6 +448,56 @@ await item(89, "Więcej › Sprawdź › Identyczne bryły – dwie takie same k
   const sel = await P().evaluate(() => window.sg.app.selection.map((s) => s.body));
   check(sel.length === 2 && groups[0].ids.split(",").every((id) => sel.includes(id)), `picked ${sel}`);
   return `boxes 20×10×5, 10×20×5 (the same, turned) and 20×10×6: one group „${groups[0]?.text}”; tapped: both picked`;
+}, { sketch: false });
+
+// L44: dome on a face ------------------------------------------------------------------------------------------------
+await item(44, "Modyfikuj › Kopuła – na górze walca ⌀20 wysokość 10: pół kuli; −4: wgłębienie", async () => {
+  await menu(P(), "Utwórz", "Bryły podstawowe", "Walec");
+  await sleep(400);
+  await field("Średnica", 20);
+  await field("Wysokość", 10);
+  await click(P(), P().locator(".dialog:visible button", { hasText: /^\s*(Utwórz|OK)\s*$/ }).first());
+  await P().evaluate(() => window.sg.idle(30000));
+  await click(P(), P().locator("button.right-btn:visible", { hasText: "Dopasuj" }).first()).catch(() => {});
+  await sleep(900);
+  const volNow = () => P().evaluate(async () => (await window.sg.health())[0]?.volume);
+  const v0 = await volNow();
+  const topAt = () => P().evaluate(() => {
+    const v = window.sg.app.view;
+    const p = v.cam.camera.position.clone().set(0, 0, 10).project(v.cam.camera);
+    const r = v.canvas.getBoundingClientRect();
+    return { x: Math.round(r.left + ((p.x + 1) / 2) * r.width), y: Math.round(r.top + ((1 - p.y) / 2) * r.height) };
+  });
+  const make = async (h) => {
+    const n0 = (await P().evaluate(() => window.sg.app.store.doc.features.length));
+    await menu(P(), "Modyfikuj", "Kopuła");
+    await sleep(500);
+    const at = await topAt();
+    await P().mouse.click(at.x, at.y);
+    await sleep(900);
+    // (The height typed as a person does: the box under the card, then Enter to make it.)
+    await typeValue(P(), h, "Wysokość");
+    if ((await P().evaluate(() => window.sg.app.store.doc.features.length)) === n0) await P().keyboard.press("Enter");
+    await P().evaluate(() => window.sg.idle(30000));
+    await sleep(900);
+    if ((await P().evaluate(() => window.sg.app.tool?.id)) !== "select") await P().keyboard.press("Escape");
+    await sleep(300);
+    const f = await P().evaluate(() => window.sg.app.store.doc.features.at(-1));
+    const errors = await P().evaluate(() => window.sg.app.engineErrors?.map?.((e) => e.message) ?? []);
+    return { f, made: (await P().evaluate(() => window.sg.app.store.doc.features.length)) === n0 + 1, v: await volNow(), errors };
+  };
+  const a = await make(10);
+  const half = (2 / 3) * Math.PI * 1000;
+  check(a.made && a.f.type === "dome" && a.f.height === 10 && Math.abs(a.v - v0 - half) < half * 0.01, `step ${JSON.stringify(a.f)}; added ${(a.v - v0).toFixed(1)} of ${half.toFixed(1)}; errors ${JSON.stringify(a.errors)}`);
+  await P().keyboard.press("Control+z");
+  await P().evaluate(() => window.sg.idle(30000));
+  await sleep(800);
+  const back = await volNow();
+  check(Math.abs(back - v0) < 0.5, `undo: ${back} (was ${v0})`);
+  const b = await make(-4);
+  const dish = (2 / 3) * Math.PI * 100 * 4;
+  check(b.made && b.f.height === -4 && Math.abs(v0 - b.v - dish) < dish * 0.01, `dish: ${JSON.stringify(b.f)}; taken ${(v0 - b.v).toFixed(1)} of ${dish.toFixed(1)}`);
+  return `shaft ⌀20 × 10; Kopuła, top tapped, 10 typed: +${(a.v - v0).toFixed(1)} mm³ (half a ball ${half.toFixed(1)}); Ctrl+Z back; −4: ${(v0 - b.v).toFixed(1)} mm³ taken (${dish.toFixed(1)})`;
 }, { sketch: false });
 
 const failed = t.finish([]);

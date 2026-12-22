@@ -55,7 +55,7 @@ import { OffsetEdgeOp } from "./tools/offsetEdge";
 import { faceFreeformTool } from "./tools/faceFreeform";
 import { HoleOp } from "./tools/holeOp";
 import { BossOp, LipOp, RibOp, SnapOp } from "./tools/enclosureOps";
-import { bodyCenter, faceTapEdge, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
+import { bodyCenter, faceTapEdge, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, DomeOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
 import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
 import { CutLayoutTool, MillTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
@@ -2330,6 +2330,8 @@ export class App implements AppContext {
         if (f.op.kind === "scale" || f.op.kind === "scaleXYZ") return this.setTool(new ScaleOp(this, f.op.kind === "scaleXYZ", f.bodies, f as TransformFeature));
         return this.setTool(new TransformOp(this, f.op.kind, f.bodies, f as TransformFeature));
       }
+      case "dome":
+        return this.setTool(new DomeOp(this, f.face, f));
       case "scaleFace":
         return this.setTool(new ScaleFaceOp(this, f.face, { origin: f.face.center, normal: f.face.normal, xDir: f.u }, f));
       case "replaceFace":
@@ -2561,6 +2563,11 @@ export class App implements AppContext {
             const body = bodiesOf(this.selection)[0];
             const faces = this.selection.flatMap((x) => (x.kind === "face" && x.body === body ? [faceRefOf(this, x)!] : []));
             if (body) this.setTool(new ThickenOp(this, body, faces));
+          }) },
+          // A flat face's outline raised into a dome (a lid, a button, a knob's top) - or pressed in as a dish.
+          { id: "dome", label: "Dome", icon: "ffSphere", sub: "a flat face raised round, or pressed in", run: wait("Dome (tap a flat face)", ["face"], () => {
+            const s = this.selection.find((x) => x.kind === "face");
+            this.setTool(new DomeOp(this, s?.kind === "face" ? faceRefOf(this, s) : null));
           }) },
           { id: "offsetEdge", label: "Offset Edge", icon: "offsetEdge", run: () => {
             const s = this.selection.find((x) => x.kind === "edge");
@@ -4931,6 +4938,8 @@ function guideKeyOf(tool: Tool): string | null {
       return "proje";
     case "scaleFace":
       return "scale";
+    case "dome":
+      return "dome";
     case "thicken":
       return "thick";
     case "moveFace":

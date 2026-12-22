@@ -8675,5 +8675,13 @@
  "the same part drawn more than once": "ta sama część narysowana więcej niż raz",
  "No two bodies are the same.": "Żadne dwie bryły nie są takie same.",
  "Pick them": "Zaznacz je",
- "The same volume, area and inertia: the same part, however placed or turned. Tap a group to pick its bodies.": "Ta sama objętość, pole i bezwładność: ta sama część, jakkolwiek ustawiona czy obrócona. Kliknij grupę, by zaznaczyć jej bryły."
+ "The same volume, area and inertia: the same part, however placed or turned. Tap a group to pick its bodies.": "Ta sama objętość, pole i bezwładność: ta sama część, jakkolwiek ustawiona czy obrócona. Kliknij grupę, by zaznaczyć jej bryły.",
+ "Dome": "Kopuła",
+ "a flat face raised round, or pressed in": "płaska ściana wypukła w kopułę albo wklęsła",
+ "Dome (tap a flat face)": "Kopuła (stuknij płaską ścianę)",
+ "Type the dome's height - less than 0 presses a dish in.": "Wpisz wysokość kopuły – mniej niż 0 wciska wgłębienie.",
+ "Tap a flat face to raise a dome on.": "Stuknij płaską ścianę, na której ma stanąć kopuła.",
+ "A dome goes on a flat face": "Kopuła staje na płaskiej ścianie",
+ "The dome's height must be more or less than 0": "Wysokość kopuły musi być większa albo mniejsza od 0",
+ "The dish took the whole body": "Wgłębienie zabrało całą bryłę"
 }

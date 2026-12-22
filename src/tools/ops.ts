@@ -5,7 +5,7 @@ import type { ThreadFeature } from "../doc/types";
 import { fillEdgeKey } from "../doc/types";
 import { defaultPitch, sizesFor, threadLabel, threadSize } from "../kernel/threads";
 import type { ThinSide } from "../doc/types";
-import type { AxisFeature, AxisKind, AxisRef, ConnectFeature, EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, FaceRef, FillFeature, FillToPlaneFeature, ThickenFeature, ImageFeature, LoftFeature, MoveFaceFeature, PathRef, PlaneDef, PlaneFeature, ReplaceFaceFeature, RevolveFeature, ScaleFaceFeature, ShellFeature, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Vec2, Vec3 } from "../doc/types";
+import type { AxisFeature, AxisKind, AxisRef, ConnectFeature, EdgeFeature, EdgeRef, ExtrudeFeature, ExtrudeSource, FaceRef, FillFeature, DomeFeature, FillToPlaneFeature, ThickenFeature, ImageFeature, LoftFeature, MoveFaceFeature, PathRef, PlaneDef, PlaneFeature, ReplaceFaceFeature, RevolveFeature, ScaleFaceFeature, ShellFeature, SketchFeature, SplitFeature, SweepFeature, TransformFeature, Vec2, Vec3 } from "../doc/types";
 import { FRONT, GROUND, RIGHT, add, cross, dist, dot, len, norm, niceStep, patternSpacing, roundSig, scale, startSize, stepFrom, sub, xDirFor } from "../geom";
 import { applyH, homography } from "../sketch/sketchExtras";
 import type { PanelItem, ToolItem } from "../ui/ui";
@@ -4802,6 +4802,32 @@ export class FillOp extends FeatureOp<FillFeature> {
  * Fill to Plane: an open surface (a freeform sheet) becomes a solid by
  * filling down to a plane - an origin plane, a construction plane or a flat face.
  */
+/** Dome: a flat face's outline raised into a dome (or, negative, pressed in as a dish). */
+export class DomeOp extends FeatureOp<DomeFeature> {
+  readonly id = "dome";
+
+  constructor(app: AppContext, face: FaceRef | null, existing?: DomeFeature) {
+    // A start height: a fifth of the face across, so it shows on a coin or a lid.
+    const start = existing || !face ? 5 : roundSig(Math.max(0.1, Math.sqrt(face.area ?? 25) / 5));
+    super(app, { ...app.store.newIdentity("dome"), type: "dome", face: face ?? { body: "", center: [0, 0, 0], normal: [0, 0, 1], area: 0 }, height: start }, existing);
+    if (!existing) this.startValue = { path: "height", value: start, left: 6 };
+    // One face: the last one tapped (after it, typing goes to the height).
+    const one = facesSlot(app, "Face", () => (this.feature.face.body ? [this.feature.face] : []), (f) => {
+      const last = f.at(-1);
+      if (last) this.feature.face = last;
+    });
+    this.slots = [{ ...one, multi: false, presets: [], describe: () => (this.feature.face.body ? "1 face" : "Tap a flat face") }];
+  }
+
+  protected hint(): string {
+    return this.feature.face.body ? "Type the dome's height - less than 0 presses a dish in." : "Tap a flat face to raise a dome on.";
+  }
+
+  protected items(): PanelItem[] {
+    return [this.num("Height", "height", "length", { inBox: true })];
+  }
+}
+
 export class FillToPlaneOp extends FeatureOp<FillToPlaneFeature> {
   readonly id = "fillToPlane";
   private plane: PlaneDef | null = null;

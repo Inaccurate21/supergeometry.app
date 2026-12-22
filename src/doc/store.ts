@@ -57,6 +57,7 @@ export const LABELS: Record<FeatureType, string> = {
   moveFace: "Move Face",
   freeform: "Freeform",
   scaleFace: "Scale Face",
+  dome: "Dome",
   replaceFace: "Replace Face",
   repair: "Repair",
   fillToPlane: "Fill to Plane",

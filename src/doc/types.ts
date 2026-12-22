@@ -862,6 +862,16 @@ export interface ScaleFaceFeature extends FeatureBase {
   factors: [number, number];
 }
 
+/**
+ * Dome: a flat face's outline raised into a dome `height` high (its sides round from upright at the edge to flat at the
+ * top, as a quarter of an ellipse); joined to the body - or, negative, pressed into it as a dish.
+ */
+export interface DomeFeature extends FeatureBase {
+  type: "dome";
+  face: FaceRef;
+  height: number;
+}
+
 /** Move a flat face onto another plane / flat face (the neighbours follow). */
 export interface ReplaceFaceFeature extends FeatureBase {
   type: "replaceFace";
@@ -1484,6 +1494,7 @@ export interface UcsFeature extends FeatureBase {
 }
 
 export type Feature =
+  | DomeFeature
   | StdPartFeature
   | BoltFeature
   | GearFeature

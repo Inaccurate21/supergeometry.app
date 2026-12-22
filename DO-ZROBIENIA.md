@@ -298,6 +298,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - L67 Płaszczyzna styczna (Konstrukcja › Płaszczyzna › Styczna): dotyka wałka, otworu lub kuli w klikniętym miejscu; punkt i kierunek liczone dokładnie z powierzchni, nie z siatki trójkątów. Testy: tests/tangentplane.test.ts (7/7), compare-01 L67.
 - L89 Identyczne bryły (Więcej › Sprawdź › Identyczne bryły): grupy brył o tej samej objętości, polu i momentach bezwładności – ta sama część, jakkolwiek ustawiona czy obrócona; kliknięcie grupy ją zaznacza. Testy: tests/samebodies.test.ts (3/3), compare-01 L89.
 - L41 Zaokrąglenie ↔ Fazowanie w trakcie (pierwsza pozycja karty: KRAWĘDŹ Zaokrąglenie/Fazowanie): zmiana rodzaju bez utraty zaznaczonych krawędzi (wcześniej tylko przeciągnięciem przez krawędź). Test: tools-02 nr 2041.
+- L44 Kopuła (Modyfikuj › Kopuła): płaska ściana dowolnego kształtu podniesiona w kopułę o zadanej wysokości (boki jak ćwiartka elipsy, na okrągłej ścianie o wysokości = promień dokładnie pół kuli); ujemna wysokość wciska wgłębienie. Testy: tests/dome.test.ts (5/5), compare-01 L44.
 
 ## Pomysł właściciela na później (22.12.2026): analiza przepływu powietrza (aerodynamika)
 - Obok analizy nacisku (siła na powierzchnię) dodać analizę strumienia powietrza opływającego bryłę: linie prądu, ciśnienie na ścianach kolorami, opór i siła nośna (np. dla profilu skrzydła z L26, śmigła, obudowy z wentylatorem).

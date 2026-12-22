@@ -4685,6 +4685,29 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       ctx.freeforms.set(f.id, { feature: f, m: AFFINE_ID });
       return;
 
+    case "dome": {
+      const body = need(bodies, f.face.body);
+      if (!(Math.abs(f.height) > 1e-6)) throw new Error("The dome's height must be more or less than 0");
+      const face = resolveFace(body, f.face);
+      if (face.geomType !== "PLANE") throw new Error("A dome goes on a flat face");
+      const n0 = norm(face.normalAt().toTuple() as Vec3);
+      const n = f.height > 0 ? n0 : scale(n0, -1);
+      const h = Math.abs(f.height);
+      const c = face.center.toTuple() as Vec3;
+      const outer = face.clone().outerWire();
+      // A quarter ellipse up its side: rings of the outline, smaller as they rise, to a point at the top.
+      const N = 8;
+      const rings: Wire[] = [outer.clone()];
+      for (let k = 1; k < N; k++) {
+        const t = ((k / N) * Math.PI) / 2;
+        rings.push(outer.clone().scale(Math.cos(t), c).translate(scale(n, h * Math.sin(t))) as Wire);
+      }
+      const dome = loft(rings, { ruled: false, endPoint: add(c, scale(n, h)) });
+      const out = f.height > 0 ? fuzzyBoolean("fuse", body, dome) : fuzzyBoolean("cut", body, dome);
+      if (isEmpty(out)) throw new Error("The dish took the whole body");
+      bodies.set(f.face.body, out);
+      return;
+    }
     case "scaleFace": {
       const body = need(bodies, f.face.body);
       bodies.set(f.face.body, staysClosed(body, scaleFace(body, resolveFace(body, f.face), f.u, f.factors)));
