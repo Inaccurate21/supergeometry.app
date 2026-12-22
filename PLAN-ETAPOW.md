@@ -1,0 +1,71 @@
+# Plan etapów (od 22.12.2026)
+
+Zasada: robię etapy po kolei. Po każdym etapie: testy (jednostkowe z jądrem + w przeglądarce prawdziwym wejściem),
+commit, krótki raport. Właściciel zatwierdza etap → następny. Wydanie tylko po osobnej zgodzie.
+Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
+
+## Etap 1 – druk 3D: slicer i stoły
+- P6 / L12 „Wyślij do slicera”: jedna lub kilka brył (zaznaczone albo wszystkie) jako 3MF:
+  - Android: udostępnienie pliku do wybranej aplikacji slicera (systemowe „Otwórz w…”), zapamiętanie ostatniej;
+  - komputer: pobranie pliku 3MF/STL od razu z nazwą projektu (przeglądarka nie może sama uruchomić programu –
+    powiem to w oknie), w PWA „Otwórz za pomocą”, gdzie system na to pozwala.
+  - Ustawienie: domyślny format (3MF/STL), jednostka, układ na stole (jak w projekcie / rozłożone).
+- P5 / L102 / L13: kilka stołów drukarki zapisanych w projekcie, pakowanie 0/45/90°, kolory → sloty filamentu w 3MF.
+- L105 ściana na stół, L104 wymuszenie/blokada podpór na ścianach (zapis w 3MF jako modyfikatory).
+
+## Etap 2 – bryły, część 1
+- L40 / P8 zaokrąglenie i fazka wierzchołka z uchwytami.
+- L42 wypełnienie przestrzeni między ścianami, L43 bryła otaczająca (prostopadłościan/walec).
+- L45 żebro siatkowe, L53 kieszeń na wkładkę (magnes, nakrętka), L55 wypełnij wnękę.
+
+## Etap 3 – generatory do druku
+- L115 pojemniki i podstawy w siatce 42 mm, L113 łożyska do druku, L114 wielowypusty,
+  L112 koła cykloidalne, koronowe, latarniowe, tarcze hipocykloidalne, L107 wzorzec pasowań do wydruku.
+
+## Etap 4 – analiza
+- L94 najmniejszy promień, L92 linie odbicia, L96 sprawdzenie symetrii, L93 krzywe izoparametryczne,
+  L97 ciągłość krawędzi kolorami, L99 stosy otworów, L95 dostępność frezu, L98 przegląd parametru, L100 sprawdź geometrię.
+
+## Etap 5 – szkic
+- L27 przekrój siatki (STL) jako szkic, L25 krzywa izoparametryczna do szkicu, L39 wiązanie wielokąta,
+  L19, L20, L22–L24, L28–L31, L34, L36, L38 (dokończenie pozycji częściowych), L37 szkic główny dla komponentów,
+  L32 notatki „pędzlem” na modelu (rysik).
+
+## Etap 6 – drewno, CNC, laser
+- L48 czop i gniazdo, L49 nacięcia do gięcia sklejki, L50 frez krawędzi, L52 panelizacja, L117 meble i szafki,
+  L111 plasterkowanie na warstwy, L110 laser na walcach i stożkach, L109 toczenie (CAM).
+
+## Etap 7 – blacha i tworzywa
+- L71 przetłoczenie, L73 wciskane elementy, L74 kołnierz po ścieżce, L75 perforacja, L76 rozpoznaj blachę,
+  L72, L77, L78, L79 (dokończenie).
+
+## Etap 8 – powierzchnie i geometria konstrukcyjna
+- L59 powierzchnia brzegowa, L61 dopasuj do krawędzi, L62 powierzchnia środkowa, L63 wygładzanie, L64 untrim,
+  L60, L65, L66, L68, L69 (dokończenie), L51 gięcie bryły (flex).
+
+## Etap 9 – złożenia i ruch
+- L80 grupa sztywna, L81 przegub „jak zbudowane”, L83 granice przegubu, L84 wykres ruchu i ślad punktu,
+  L85 zestawy kontaktów, L87 elastyczne podzespoły i pozy, L90 nadpisanie masy, L82, L88, L91 (dokończenie).
+- P7 / L86 symulacja fizyczna „na próbę”.
+
+## Etap 10 – widok, render, praca
+- L121 okluzja otoczenia, L123 kilka widoków, P12 / L124 render ze śledzeniem promieni, L125 czas każdej cechy,
+  L126 foldery osi czasu, L127 profile ustawień, L129 kursy, L18 odzyskiwanie z listą wersji, L16 pakiet rysunków,
+  L128 zgłoś problem (tylko na żądanie użytkownika, nic nie wysyła samo).
+
+## Etap 11 – pliki
+- .f3d część 5 (lampa, szyki w szkicu jako zmienne, tekst po krzywej, komponenty przesunięte, otwory po krawędziach…).
+- L2–L4 Parasolid XT (odczyt, potem zapis) i pliki, które go zawierają; L14 STL → STEP jednym poleceniem.
+- P11 / L10–L11 eksport URDF, FBX, VRML; L6 .3dm, L8 płytki, L9 chmury punktów; L5, L7 – po sprawdzeniu licencji.
+- P9 / L101 okno porównania drugiego pliku.
+
+## Etap 12 – duże i sieciowe
+- P10 obliczenia na komputerze w LAN, P13 serwer MCP / asystent z kluczem użytkownika, P14 wtyczki WASM, L119 paczki części.
+- P4 dodatek do Fusiona (eksport biblioteki) – na końcu, wymaga Fusiona do prób.
+- Na później (pomysł właściciela): analiza przepływu powietrza.
+
+## Równolegle, bez osobnego etapu
+- Kolejka testów 2 (telefon i dotyk), testy przeglądarkowe 101/371/372 do dostosowania, 119 do zbadania.
+- Netlify: po odblokowaniu kredytów (~24.12) – przypomnę.
+- Rzeczy, których świadomie nie robię: L15 podpis cyfrowy i L17 strona do udostępniania (wymagają serwera/kluczy) –
+  chyba że właściciel zechce.
