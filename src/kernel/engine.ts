@@ -76,7 +76,8 @@ import { meshInertia } from "./inertia";
 import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, plainArea as measureArea, quickVolume, quickVolumeSummed, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
 import { coneApexV, rotaryFace, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
-import { flangeParts, flatPattern } from "./sheetMetal";
+import { flangeParts, flatPattern, plateAtEdge, thicknessAt } from "./sheetMetal";
+import { beadParts, flangeSection, holeOutline, perforateCentres, perforateFault, pressFault, pressParts } from "./sheetPlus";
 import { chainLoops, pinSpots } from "../production/cutting";
 import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pulleySizes, supportSpots, twoCircleHull, type P2 } from "./generators";
 import { bevelSizes, centreDistance, gearFault, gearOutline, helicalTwist, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot, wormSizes } from "./gear";
@@ -6772,14 +6773,172 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const edges = f.edges.map((e) => resolveEdge(body, e));
       let out = body;
       const cuts: Shape3D[] = [];
-      for (const e of edges) {
-        const made = flangeParts(body, e, f);
+      // A corner closed: where two 90° flanges' edges meet, the first's leg runs on over the second's end (R + t), the
+      // second's stops the gap short of the first's leg (R − gap).
+      const ends = edges.map((e) => [e.startPoint.toTuple() as Vec3, e.endPoint.toTuple() as Vec3]);
+      const ext = edges.map(() => [0, 0] as [number, number]);
+      if (f.corner === "closed" && Math.abs(f.angle - 90) < 1e-6 && !((f.inset ?? 0) > 0)) {
+        const t0 = plateAtEdge(body, edges[0]).t;
+        const gap = Math.max(0, f.cornerGap ?? 0.2);
+        for (let i = 0; i < edges.length; i++)
+          for (let j = i + 1; j < edges.length; j++)
+            for (let ei = 0; ei < 2; ei++)
+              for (let ej = 0; ej < 2; ej++) {
+                if (len(sub(ends[i][ei], ends[j][ej])) > 1e-6) continue;
+                ext[i][ei] = Math.max(ext[i][ei], f.radius + t0);
+                ext[j][ej] = Math.max(ext[j][ej], Math.max(0, f.radius - gap));
+              }
+      }
+      for (const [k, e] of edges.entries()) {
+        const made = flangeParts(body, e, { ...f, extend: ext[k] });
         for (const part of made.add) out = fuzzyBoolean("fuse", out, part);
         cuts.push(...made.cut);
       }
       for (const c of cuts) out = fuzzyBoolean("cut", out, c);
       if (!shapeValid(out)) throw new Error("The flange could not be joined to the sheet (does it run into the sheet itself?)");
       bodies.set(id, out);
+      return;
+    }
+
+    case "bead": {
+      const body = need(bodies, f.face.body);
+      const face = resolveFace(body, f.face, (g) => g.geomType === "PLANE");
+      const pl = planeOf(face);
+      let n = norm(face.normalAt().toTuple() as Vec3);
+      let top = pl.origin;
+      const t = thicknessAt(body, face);
+      if (!Number.isFinite(t)) throw new Error("A bead goes on a sheet: no face lies opposite the one picked");
+      if (f.flip) {
+        top = sub(top, scale(n, t));
+        n = scale(n, -1);
+      }
+      if (!f.paths.length) throw new Error("Draw the bead's line in a sketch on the sheet, then pick it");
+      // Each path as one line of points (a chain of a sketch's lines and arcs; lines apart: each by itself).
+      const runs: Vec3[][] = [];
+      for (const path of f.paths) {
+        let wires: Wire[];
+        try {
+          wires = [pathWire(path, ctx)];
+        } catch (err) {
+          const sk = path.kind === "sketch" ? ctx.sketches.get(path.sketch) : undefined;
+          if (!sk || path.kind !== "sketch" || path.entities.length < 2) throw err;
+          wires = path.entities.map((e) => entitiesWire(sk.entities, [e], sk.plane));
+        }
+        for (const w of wires) {
+          const pts: Vec3[] = [];
+          for (const e of w.edges) for (const q of edgePoints(e)) if (!pts.length || len(sub(q, pts[pts.length - 1])) > 1e-6) pts.push(q);
+          runs.push(pts);
+        }
+      }
+      let out = body;
+      for (const pts of runs) {
+        const made = beadParts(pts, top, n, t, f.width, f.height, (a, b) => fuzzyBoolean("fuse", a, b), (a, b) => fuzzyBoolean("common", a, b));
+        out = fuzzyBoolean("cut", fuzzyBoolean("fuse", out, made.add), made.cut);
+      }
+      if (!shapeValid(out)) throw new Error("The bead could not be pressed into the sheet (too near its edge, or higher than the sheet allows?)");
+      bodies.set(f.face.body, out);
+      return;
+    }
+    case "pressIn": {
+      const body = need(bodies, f.face.body);
+      const face = resolveFace(body, f.face, (g) => g.geomType === "PLANE");
+      const n = norm(face.normalAt().toTuple() as Vec3);
+      const t = thicknessAt(body, face);
+      if (!Number.isFinite(t)) throw new Error("Press-in hardware goes in a sheet: no face lies opposite the one picked");
+      const fault = pressFault(f.kind, f.size, f.length, t);
+      if (fault) throw new Error(fault);
+      const on = planeOf(face).origin;
+      const at0 = placedAt(body, face, n, f);
+      const pts = [at0, ...(f.more ?? []).map((p) => sub(p, scale(n, dot(sub(p, on), n))))];
+      let out = body;
+      pts.forEach((at, i) => {
+        const made = pressParts(f.kind, f.size, f.length, at, n, t, (a, b) => fuzzyBoolean("fuse", a, b), (a, b) => fuzzyBoolean("cut", a, b));
+        out = fuzzyBoolean("cut", out, made.hole);
+        bodies.set(i ? `${f.id}:${i + 1}` : f.id, made.part);
+      });
+      bodies.set(f.face.body, out);
+      return;
+    }
+    case "perforate": {
+      const body = need(bodies, f.face.body);
+      const face = resolveFace(body, f.face, (g) => g.geomType === "PLANE");
+      const fault = perforateFault(f);
+      if (fault) throw new Error(fault);
+      const n = norm(face.normalAt().toTuple() as Vec3);
+      const t = thicknessAt(body, face);
+      if (!Number.isFinite(t)) throw new Error("A perforation goes through a sheet: no face lies opposite the one picked");
+      const o = planeOf(face).origin;
+      const X = norm(xDirFor(n));
+      const Y = cross(n, X);
+      const to2 = (p: Vec3): [number, number] => [dot(sub(p, o), X), dot(sub(p, o), Y)];
+      const to3 = (q: [number, number]): Vec3 => add(add(o, scale(X, q[0])), scale(Y, q[1]));
+      const loops = chainLoops(face.edges.map((e) => edgePoints(e).map(to2)));
+      const area = (l: [number, number][]) => Math.abs(l.reduce((a, p, i) => a + p[0] * l[(i + 1) % l.length][1] - l[(i + 1) % l.length][0] * p[1], 0) / 2);
+      loops.sort((a, b) => area(b) - area(a));
+      const centres = perforateCentres(loops, f);
+      if (!centres.length) throw new Error("No hole fits on the face with that margin");
+      if (centres.length > 5000) throw new Error(`That is ${centres.length} holes: at most 5000 (a bigger pitch)`);
+      const deep = t + 0.02;
+      const tools: Shape3D[] = centres.map((c) => {
+        const start = add(to3(c), scale(n, 0.01));
+        const ring = holeOutline(f, c);
+        if (!ring) return makeCylinder(f.size / 2, deep, start, scale(n, -1)) as Shape3D;
+        return basicFaceExtrusion(makeFace(assembleWire(ring.map((p, i) => makeLine(add(to3(p), scale(n, 0.01)), add(to3(ring[(i + 1) % ring.length]), scale(n, 0.01)))))), new Vector(scale(n, -deep))) as Shape3D;
+      });
+      const out = fuzzyBoolean("cut", body, makeCompound(tools) as unknown as Shape3D);
+      editNotes.push(`${centres.length} holes`);
+      bodies.set(f.face.body, out);
+      return;
+    }
+    case "pathFlange": {
+      if (!f.edges.length) throw new Error("Tap the sheet's edges the flange runs along");
+      const id = f.edges[0].body;
+      if (f.edges.some((e) => e.body !== id)) throw new Error("The edges must be of one sheet");
+      if (!(f.angle > 0 && f.angle <= 180)) throw new Error("The bend's angle must be more than 0° and at most 180°");
+      if (!(f.radius > 0)) throw new Error("The bend's radius must be more than 0");
+      const body = need(bodies, id);
+      const chain = endToEnd(f.edges.map((e) => resolveEdge(body, e)));
+      const spine = pathOf(chain);
+      const first = spine.edges[0];
+      if (first.geomType !== "LINE") throw new Error("The chain must start on a straight edge");
+      const { plate, side, t } = plateAtEdge(body, first);
+      const nP = norm(plate.normalAt().toTuple() as Vec3);
+      const sOut = norm(side.normalAt().toTuple() as Vec3);
+      const up = f.flip ? scale(nP, -1) : nP;
+      const p0 = first.startPoint.toTuple() as Vec3;
+      // The spine on the face the bend starts from (bent the other way: the far face).
+      const inner = f.flip ? sub(p0, scale(nP, t)) : p0;
+      const shift = f.flip ? scale(nP, -t) : ([0, 0, 0] as Vec3);
+      const sec = flangeSection(t, f.radius, f.angle, f.length);
+      const P = (q: [number, number]) => add(add(inner, scale(sOut, q[0])), scale(up, q[1]));
+      const ring = sec.outline.map(P);
+      const wire = assembleWire(ring.map((p, i) => makeLine(p, ring[(i + 1) % ring.length])));
+      const path = f.flip ? (spine.clone().translate(shift) as Wire) : spine;
+      let swept: Shape3D;
+      try {
+        swept = genericSweep(wire, path, { frenet: false, transitionMode: "right" }, false) as Shape3D;
+      } catch {
+        throw new Error("The flange could not be run along those edges");
+      }
+      let out = fuzzyBoolean("fuse", body, swept);
+      if (!shapeValid(out)) {
+        out = fuzzyBoolean("fuse", body, swept);
+        if (!shapeValid(out)) throw new Error("The flange could not be joined to the sheet (do the edges run round one face's rim?)");
+      }
+      bodies.set(id, out);
+      return;
+    }
+    case "rest": {
+      const body = need(bodies, f.body);
+      const tool = need(bodies, f.tool);
+      if (f.body === f.tool) throw new Error("Pick two different bodies: the one cut, and the part it is cut for");
+      if (!(f.clearance >= 0)) throw new Error("The clearance can't be less than 0");
+      const pieces = f.clearance > 1e-9 ? grownBy(tool, f.clearance) : [tool];
+      if (!pieces) throw new Error("The part could not be grown by that clearance (smaller?)");
+      let out = body;
+      for (const p of pieces) out = fuzzyBoolean("cut", out, p);
+      if (Math.abs(measureVolume(out)) > Math.abs(measureVolume(body)) - 1e-9) throw new Error("The part does not reach into the body: nothing to cut");
+      bodies.set(f.body, out);
       return;
     }
 

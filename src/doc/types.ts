@@ -1186,6 +1186,79 @@ export interface FlangeFeature extends FeatureBase {
   relief?: number;
   flip?: boolean;
   kFactor?: number;
+  /** Where two 90° flanges meet at a corner: left open, or closed - the first's leg run on over the second's end,
+   *  the second's stopping `cornerGap` short of it. */
+  corner?: "open" | "closed";
+  cornerGap?: number;
+}
+
+/**
+ * A bead pressed into a sheet along curves (a sketch's lines on it): the sheet raised in a rounded ridge `width`
+ * wide and `height` high on the face picked, hollow underneath (the sheet keeps its thickness), its ends round.
+ */
+export interface BeadFeature extends FeatureBase {
+  type: "bead";
+  face: FaceRef;
+  paths: PathRef[];
+  width: number;
+  height: number;
+  /** Pressed the other way (down out of the far face). */
+  flip?: boolean;
+}
+
+/**
+ * Press-in hardware in a sheet (self-clinching): a nut, a stud or a standoff of a size, at each point on the face;
+ * the sheet gets the mounting hole, the hardware a body each (`${id}`, `${id}:2`…).
+ */
+export interface PressInFeature extends FeatureBase, OnFace {
+  type: "pressIn";
+  kind: "nut" | "stud" | "standoff";
+  size: string;
+  /** Stud and standoff: how long (mm, past the sheet). */
+  length: number;
+  /** More points on the face, past `at`. */
+  more?: Vec3[];
+}
+
+/**
+ * Perforation: a face of a sheet cut through with holes in a grid - round, square, hexagonal or slots - `pitch` apart
+ * (in rows offset by half a pitch when staggered), none nearer the face's edges than `margin`.
+ */
+export interface PerforateFeature extends FeatureBase {
+  type: "perforate";
+  face: FaceRef;
+  shape: "round" | "square" | "hex" | "slot";
+  size: number;
+  /** A slot's length (its width is `size`). */
+  length?: number;
+  pitch: number;
+  stagger: boolean;
+  margin: number;
+  /** The grid turned (degrees). */
+  angle?: number;
+}
+
+/**
+ * A flange run along a chain of a sheet's edges (round its rim): one bend all along, the corners mitred where the
+ * edges meet.
+ */
+export interface PathFlangeFeature extends FeatureBase {
+  type: "pathFlange";
+  edges: EdgeRef[];
+  angle: number;
+  length: number;
+  radius: number;
+  flip?: boolean;
+}
+
+/**
+ * Rest: a body cut where another (kept) body sits in it, with a clearance all round - the recess for a part.
+ */
+export interface RestFeature extends FeatureBase {
+  type: "rest";
+  body: string;
+  tool: string;
+  clearance: number;
 }
 
 /**
@@ -1702,6 +1775,11 @@ export type Feature =
   | LivingHingeFeature
   | FrameFeature
   | FlangeFeature
+  | BeadFeature
+  | PressInFeature
+  | PerforateFeature
+  | PathFlangeFeature
+  | RestFeature
   | UcsFeature
   | SimplifyFeature
   | SurfaceFeature

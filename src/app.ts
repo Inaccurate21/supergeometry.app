@@ -58,7 +58,7 @@ import { HoleOp } from "./tools/holeOp";
 import { BossOp, FillCavityOp, LipOp, PocketOp, RibOp, SnapOp } from "./tools/enclosureOps";
 import { bodyCenter, faceTapEdge, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, DomeOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
-import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp } from "./tools/sheetOps";
+import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp, recognizeSheet } from "./tools/sheetOps";
 import { CutLayoutTool, MillTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
 import { PrintBedsTool } from "./tools/printBeds";
 import { faceToBed, SupportMarksTool } from "./tools/printFaces";
@@ -84,6 +84,7 @@ import { BoxJointOp } from "./tools/boxJointOp";
 import { LivingHingeOp } from "./tools/livingHingeOp";
 import { BodyCutOp, RouterEdgeOp } from "./tools/woodOps";
 import { LatheTool, RotaryLaserTool } from "./tools/cncTools";
+import { BeadOp, PathFlangeOp, PerforateOp, PressInOp, RestOp } from "./tools/sheetOps7";
 
 /** A body's print mesh as it goes into a file: thinned out as set (STL), then its texture on it, then its infill inside. */
 function printReady(m: { positions: number[]; indices: number[] }, tex: TextureSpec | undefined, keep = settings.value.stlKeep, fill?: InfillSpec): { positions: number[]; indices: number[] } {
@@ -925,19 +926,19 @@ export class App implements AppContext {
   }
 
   /** A hole, a boss or a snap fit: on the flat face picked, where it was tapped. */
-  private startOnFace(what: "hole" | "boss" | "snap" | "pocket"): void {
+  private startOnFace(what: "hole" | "boss" | "snap" | "pocket" | "pressIn"): void {
     // (The face picked last, as the line is for: see startThread.)
     const s = this.selection[this.selection.length - 1];
     const info = s?.kind === "face" ? this.view.body(s.body)?.faces[s.face] : undefined;
     const ref = s?.kind === "face" ? faceRefOf(this, s) : null;
     if (s?.kind !== "face" || !info?.plane || !ref) {
-      return void this.ui.toast(what === "pocket" ? "A pocket goes into a flat face: tap one where it goes" : what === "hole" ? "Holes go into flat faces: tap one where the screw goes" : what === "boss" ? "A boss stands on a flat face: tap one where the screw goes" : "A snap fit goes on a flat face: tap one where it stands");
+      return void this.ui.toast(what === "pressIn" ? "Press-in hardware goes into a flat face of a sheet: tap one where it goes" : what === "pocket" ? "A pocket goes into a flat face: tap one where it goes" : what === "hole" ? "Holes go into flat faces: tap one where the screw goes" : what === "boss" ? "A boss stands on a flat face: tap one where the screw goes" : "A snap fit goes on a flat face: tap one where it stands");
     }
     const tap = this.selectTool.tapPoint;
     const hit = tap ? this.view.pick(tap.x, tap.y, { edgeTolPx: 0 }) : null;
     const at = hit?.kind === "face" && hit.body === s.body && hit.face === s.face ? hit.point : info.center;
     this.setSelection([s]);
-    this.setTool(what === "pocket" ? new PocketOp(this, ref, at, tap?.tol) : what === "hole" ? new HoleOp(this, ref, at, tap?.tol) : what === "boss" ? new BossOp(this, ref, at, tap?.tol) : new SnapOp(this, ref, at, tap?.tol));
+    this.setTool(what === "pressIn" ? new PressInOp(this, ref, at, tap?.tol) : what === "pocket" ? new PocketOp(this, ref, at, tap?.tol) : what === "hole" ? new HoleOp(this, ref, at, tap?.tol) : what === "boss" ? new BossOp(this, ref, at, tap?.tol) : new SnapOp(this, ref, at, tap?.tol));
   }
 
   /** A lip (or its groove) along the flat faces picked: a rim. */
@@ -2343,6 +2344,16 @@ export class App implements AppContext {
         return this.setTool(new UcsOp(this, f, f));
       case "flange":
         return this.setTool(new FlangeOp(this, f.edges, false, f));
+      case "bead":
+        return this.setTool(new BeadOp(this, f.face, f));
+      case "pressIn":
+        return this.setTool(new PressInOp(this, f.face, f.at, undefined, f));
+      case "perforate":
+        return this.setTool(new PerforateOp(this, f.face, f));
+      case "pathFlange":
+        return this.setTool(new PathFlangeOp(this, f.edges, f));
+      case "rest":
+        return this.setTool(new RestOp(this, f.body, f.tool, f));
       case "mold":
         return this.setTool(new MoldOp(this, f.body, f));
       case "printSplit":
@@ -2606,6 +2617,21 @@ export class App implements AppContext {
           { id: "flangeC", label: "Flange", icon: "foldUp", row: "Sheet & Frame", run: wait("Flange (tap a sheet's edges)", ["edge"], () => this.setTool(new FlangeOp(this, this.pickedEdges()))) },
           { id: "hemC", label: "Hem", icon: "foldDown", row: "Sheet & Frame", run: wait("Hem (tap a sheet's edges)", ["edge"], () => this.setTool(new FlangeOp(this, this.pickedEdges(), true))) },
           { id: "flatC", label: "Flat Pattern", icon: "sheet", row: "Sheet & Frame", run: wait("Flat Pattern (tap the sheet)", ["face", "body"], () => void flatPatternOf(this, bodiesOf(this.selection)[0] ?? "")) },
+          { id: "pathFlange", label: "Flange Along Edges", icon: "foldUp", row: "Sheet & Frame", sub: "one flange round a chain of a sheet's edges, mitred at the corners", run: () => this.setTool(new PathFlangeOp(this, this.pickedEdges())) },
+          { id: "bead", label: "Bead", icon: "slot", row: "Sheet & Frame", sub: "a ridge pressed into a sheet along a sketch's lines", run: wait("Bead (tap the sheet's face)", ["face"], () => {
+            const s = this.selection.find((x) => x.kind === "face");
+            this.setTool(new BeadOp(this, s ? faceRefOf(this, s) : null));
+          }) },
+          { id: "pressIn", label: "Press-in Hardware", icon: "boss", row: "Sheet & Frame", sub: "nuts, studs and standoffs clinched into a sheet", run: wait("Press-in Hardware (tap the sheet where it goes)", ["face"], () => this.startOnFace("pressIn")) },
+          { id: "perforate", label: "Perforation", icon: "hole", row: "Sheet & Frame", sub: "a grid of holes through a sheet's face", run: wait("Perforation (tap the sheet's face)", ["face"], () => {
+            const s = this.selection.find((x) => x.kind === "face");
+            this.setTool(new PerforateOp(this, s ? faceRefOf(this, s) : null));
+          }) },
+          { id: "recognizeSheet", label: "Recognise Sheet", icon: "sheet", row: "Sheet & Frame", sub: "is a body one sheet with bends: its thickness, bends, flat and bend table", run: wait("Recognise Sheet (tap the body)", ["face", "body"], () => void recognizeSheet(this, bodiesOf(this.selection)[0] ?? "")) },
+          { id: "rest", label: "Rest", icon: "split", row: "Sheet & Frame", sub: "a body cut for a part sitting in it, with a clearance", run: () => {
+            const [a, b] = bodiesOf(this.selection);
+            this.setTool(new RestOp(this, a ?? "", b ?? ""));
+          } },
           { id: "frame", label: "Frame", icon: "pipe", row: "Sheet & Frame", sub: "profiles along sketch lines", run: () => this.startFrame() },
           { id: "cutList", label: "Cut List", icon: "ruler", row: "Sheet & Frame", run: () => void cutListOf(this) },
           { id: "stdPart", label: "Standard Part", icon: "hole", row: "Mechanical", sub: "screw, nut, washer, bearing, dowel", run: () => this.setTool(new StdPartOp(this, this.pickedPlane())) },

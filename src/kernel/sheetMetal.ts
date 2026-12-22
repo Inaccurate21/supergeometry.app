@@ -31,6 +31,8 @@ export interface FlangeSpec {
   relief?: number;
   /** Bent the other way (down off the face the edge is on). */
   flip?: boolean;
+  /** The leg run on past the edge's start and end by these (a corner closed with the next flange). */
+  extend?: [number, number];
 }
 
 /** The faces of the body the edge lies between. */
@@ -121,7 +123,9 @@ export function flangeParts(body: Shape3D, edge: Edge, f: FlangeSpec): { add: Sh
   if (f.length > 1e-9) {
     const th = (f.angle * Math.PI) / 180;
     const out = add(scale(s, Math.cos(th)), scale(up, Math.sin(th)));
-    const tip = end.clone().rotate(f.angle, centre, axis) as Face;
+    const [e0, e1] = f.extend ?? [0, 0];
+    const legEnd = e0 || e1 ? makePolygon([corner(inset - e0, 0), corner(L - inset + e1, 0), corner(L - inset + e1, t), corner(inset - e0, t)]) : end.clone();
+    const tip = legEnd.rotate(f.angle, centre, axis) as Face;
     parts.push(basicFaceExtrusion(tip, new Vector(scale(out, f.length))) as Shape3D);
   }
   const cut: Shape3D[] = [];

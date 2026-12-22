@@ -5,6 +5,7 @@ import type { EdgeRef, FlangeFeature, FrameFeature, MoldFeature, PathRef, Sketch
 import { bendRows, flatEntities, flatToDXF } from "../io/flatDxf";
 import { saveFile } from "../io/save";
 import type { FlatPattern } from "../kernel/sheetMetal";
+import { bendNumbers, bendTableCSV, SHEET_RULES, type BendRow } from "../kernel/sheetPlus";
 import type { CutRow } from "../kernel/frame";
 import { uid } from "../sketch/edit";
 import type { PanelItem } from "../ui/ui";
@@ -69,7 +70,25 @@ export class FlangeOp extends FeatureOp<FlangeFeature> {
     const f = this.feature;
     const keep = () => (last = { angle: f.angle, length: f.length, radius: f.radius, kFactor: f.kFactor, inset: f.inset, relief: f.relief });
     const on = (v: number) => (keep(), this.update(), void v);
+    const rule = SHEET_RULES.find((x) => Math.abs(x.radius - f.radius) < 1e-9 && Math.abs(x.k - (f.kFactor ?? 0.44)) < 1e-9);
     return [
+      {
+        type: "choice",
+        label: "Material rule",
+        list: true,
+        options: [...SHEET_RULES.map((x) => ({ id: x.name, label: `${x.name} (R${x.radius}, K ${x.k})` })), { id: "", label: "Own" }],
+        value: rule?.name ?? "",
+        onChange: (id) => {
+          const x = SHEET_RULES.find((y) => y.name === id);
+          if (x) {
+            f.radius = x.radius;
+            f.kFactor = x.k;
+            keep();
+          }
+          this.render();
+          this.update();
+        },
+      },
       this.num("Length (past the bend)", "length", "length", { min: 0, onInput: on }),
       this.num("Angle", "angle", "angle", { onInput: on }),
       this.num("Bend radius (inside)", "radius", "length", { min: 0.01, onInput: on }),
@@ -84,6 +103,21 @@ export class FlangeOp extends FeatureOp<FlangeFeature> {
         onChange: (id) => ((f.flip = id === "down" || undefined), this.render(), this.update()),
       },
       this.num("Shorter at each end", "inset", "length", { min: 0, onInput: on }),
+      ...(f.edges.length > 1 && Math.abs(f.angle - 90) < 1e-9 && !((f.inset ?? 0) > 0)
+        ? [
+            {
+              type: "choice",
+              label: "Corners",
+              options: [
+                { id: "open", label: "Open" },
+                { id: "closed", label: "Closed" },
+              ],
+              value: f.corner ?? "open",
+              onChange: (id: string) => ((f.corner = id === "closed" ? "closed" : undefined), (f.cornerGap = id === "closed" ? (f.cornerGap ?? 0.2) : undefined), this.render(), this.update()),
+            } as PanelItem,
+            ...(f.corner === "closed" ? [this.num("Corner gap", "cornerGap", "length", { min: 0, onInput: on })] : []),
+          ]
+        : []),
       this.num("Relief width", "relief", "length", { min: 0, onInput: on }),
       this.num("K-factor", "kFactor", "number", { min: 0, onInput: on }),
     ];
@@ -111,12 +145,14 @@ export async function flatPatternOf(app: AppContext, body: string, k?: number): 
     [
       { id: "dxf", label: "Save DXF", primary: true },
       { id: "sketch", label: "To Sketch" },
+      ...(flat.bends.length ? [{ id: "csv", label: "Bend Table (CSV)" }] : []),
       { id: "k", label: "K-factor…" },
       { id: "close", label: "Close" },
     ],
     preview(flat),
   );
   if (choice === "dxf") saveFile(new Blob([flatToDXF(flat, name)], { type: "application/dxf" }), `${name} - flat.dxf`);
+  else if (choice === "csv") saveFile(new Blob([bendTableCSV(bendTable(flat), flat.thickness, flat.k)], { type: "text/csv" }), `${name} - bends.csv`);
   else if (choice === "sketch") {
     // Beside everything there is (to its right on the ground plane).
     let right = 0;
@@ -133,6 +169,32 @@ export async function flatPatternOf(app: AppContext, body: string, k?: number): 
     if (got && !(v >= 0 && v <= 1)) app.ui.toast("The K-factor goes from 0 to 1", "error");
     if (v >= 0 && v <= 1) return flatPatternOf(app, body, v);
   }
+}
+
+/** The bend table of a flat pattern: each bend's angle, radius, length, allowance and deduction. */
+export function bendTable(flat: FlatPattern): BendRow[] {
+  return flat.bends.map((b, i) => ({ n: i + 1, angle: b.angle, radius: b.radius, length: Math.hypot(b.b[0] - b.a[0], b.b[1] - b.a[1]), up: b.up, ...bendNumbers(b.angle, b.radius, flat.thickness, flat.k) }));
+}
+
+/** Recognise Sheet: is the body one sheet of one thickness with bends - and what are they (then laid flat). */
+export async function recognizeSheet(app: AppContext, body: string): Promise<void> {
+  let flat: FlatPattern;
+  try {
+    flat = await app.kernel.query<FlatPattern>([...app.store.features], "flat", { body });
+  } catch (err) {
+    return void app.ui.ask("Recognise Sheet", `Not a sheet: ${err instanceof Error ? err.message : String(err)}`, [{ id: "close", label: "Close", primary: true }]);
+  }
+  const r = (v: number) => (Math.round(v * 100) / 100).toString();
+  const radii = [...new Set(flat.bends.map((b) => r(b.radius)))];
+  const text = `A sheet ${r(flat.thickness)} mm thick, ${flat.bends.length} bend(s)${radii.length ? `, inside radius ${radii.join(", ")} mm` : ""}; flat ${r(flat.size[0])} × ${r(flat.size[1])} mm.`;
+  const choice = await app.ui.ask("Recognise Sheet", text, [
+    { id: "flat", label: "Flat Pattern", primary: true },
+    ...(flat.bends.length ? [{ id: "csv", label: "Bend Table (CSV)" }] : []),
+    { id: "close", label: "Close" },
+  ]);
+  const name = app.view.body(body)?.name ?? app.store.doc.name;
+  if (choice === "flat") return flatPatternOf(app, body);
+  if (choice === "csv") saveFile(new Blob([bendTableCSV(bendTable(flat), flat.thickness, flat.k)], { type: "text/csv" }), `${name} - bends.csv`);
 }
 
 /** A drawing of the flat with its bend lines, and the bend table under it. */
