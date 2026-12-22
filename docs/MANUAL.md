@@ -664,12 +664,14 @@ sketch. A sketch stays in view until every region of it is used.
   on** is for a shelf or a hook that is never emptied: plastic gives slowly, so
   about a third is left. It is an estimate. Knocks, heat, screws and a bad print
   are not in it: do not go by it where someone could get hurt.
-- **Variables** are named sizes like `wall = 3`. The Variables button (under
-  Measure) switches them on: a tag shows where each one acts on the model -
+- **Variables** are named sizes like `wall = 3`. Variables, under More, opens
+  them: a tag shows where each one acts on the model -
   ↔ a length, ∠ an angle, # a number - and follows it as the model moves.
   Tap a tag to type its value or a formula, or drag the value: the model
   follows as you go, and lines show what it's made from and what uses it.
-  The line has New Variable and the whole list; tap Variables again to switch off.
+  The line has New Variable and All Variables: a row for each, with its name, its
+  value and a bin. Everything that uses a changed one follows; what used a deleted
+  one keeps its size. Show on model hides the tags.
   A variable that is a plain number has a slider there: drag it and the model
   follows, one step to undo.
   Type them into any field (`wall * 2`) or pick them from the **ƒx** menu

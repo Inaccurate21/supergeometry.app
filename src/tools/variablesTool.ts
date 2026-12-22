@@ -1,8 +1,8 @@
-// Variables switched on (like Section View): the tags show in the view, and a
-// card with New Variable and the whole list. Tapping the view leaves the card;
-// the tags stay until Variables is tapped again (or switched off in the card).
+// The variables open: the tags show in the view, and a card with New Variable and
+// the whole list. Tapping the view leaves the card; the tags stay until they are
+// switched off in the card (or in Settings).
 
-import { createVariable, editVariables, renameVariables } from "../io/insert";
+import { createVariable, editVariables } from "../io/insert";
 import { mergingCommits } from "../doc/store";
 import { el } from "../ui/ui";
 import type { AppContext, Tool } from "./tool";
@@ -72,7 +72,7 @@ export class VariablesTool implements Tool {
 
   enter(): void {
     this.app.ui.setTools([{ id: "exit", label: "Done", icon: "exit", shortcut: "Esc", run: () => this.leave() }]);
-    // The view tools stay, this one lit and pulsing (tap it again to close it).
+    // The view tools stay, this one lit and pulsing.
     this.app.ui.setBottom(this.app.bottomTools());
     this.showCard();
   }
@@ -86,9 +86,8 @@ export class VariablesTool implements Tool {
       items: [
         { type: "button", label: "New Variable", icon: "variableNew", primary: !n, onClick: () => void createVariable(this.app).then(() => this.showCard()) },
         ...(n ? [{ type: "button" as const, label: `All Variables (${n})`, icon: "variable" as const, onClick: () => void editVariables(this.app).then(() => this.showCard()) }] : []),
-        ...(n ? [{ type: "button" as const, label: "Rename", icon: "variable" as const, onClick: () => void renameVariables(this.app).then(() => this.showCard()) }] : []),
         // On / off a tap each way: the tags on the model go and come back, the card stays.
-        { type: "toggle", label: "Variables", value: this.app.varsOn, onChange: (v) => (this.app.showVariables(v), this.showCard()) },
+        { type: "toggle", label: "Show on model", value: this.app.varsOn, onChange: (v) => (this.app.showVariables(v), this.showCard()) },
       ],
       actions: [],
       onDone: () => this.leave(),
@@ -103,9 +102,8 @@ export class VariablesTool implements Tool {
   }
 
   /**
-   * The card closes; the tags stay on (tap Variables again to hide them).
-   * With no variables there are no tags: left on, the button stayed lit
-   * over nothing - it's off then.
+   * The card closes; the tags stay on (Show on model hides them). With no
+   * variables there are no tags: they are off then.
    */
   private leave(): void {
     if (this.app.store.doc.variables.length && this.app.varsOn) this.app.setTool(null);

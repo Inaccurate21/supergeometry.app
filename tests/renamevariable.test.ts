@@ -66,14 +66,15 @@ check("its own name in other capitals is allowed", nameProblem(doc, "count", "Co
 {
   (globalThis as { window?: unknown }).window ??= { setTimeout: () => 0, clearTimeout: () => undefined };
   const { DocStore } = await import("../src/doc/store");
-  const { editVariables } = await import("../src/io/insert");
+  const { changeVariables } = await import("../src/io/insert");
+  const { bareExpr, setUnits } = await import("../src/units");
+  void setUnits;
+  const rows = (l: { name: string; expr: string }[]) => l.map((x) => ({ was: x.name, name: x.name, value: bareExpr(x.expr), gone: false }));
   for (const units of ["mm", "in"] as const) {
     const store = new DocStore();
     store.openDoc({ ...store.doc, units, variables: [{ name: "w", expr: "10mm" }, { name: "t", expr: "-.5mm" }, { name: "h", expr: "2 in" }, { name: "d", expr: "w*2" }, { name: "a", expr: "30 deg" }] });
     const before = JSON.stringify(store.doc);
-    let asked = 0;
-    const app = { store, ui: { dialog: async (_t: string, fields: { key: string; value: string }[]) => (asked++ ? null : Object.fromEntries(fields.map((f) => [f.key, f.value]))), toast: () => {} } };
-    await editVariables(app as never);
+    changeVariables({ store, ui: { toast: () => {} } } as never, rows(store.doc.variables));
     check(`${units} project: the Variables window, OK with nothing changed: nothing changes, no undo step`, JSON.stringify(store.doc) === before && !store.canUndo, store.doc.variables);
   }
   // A variable made to use itself through another (w = d / 2, with d = w*2): the message names the loop. (It said
@@ -82,11 +83,35 @@ check("its own name in other capitals is allowed", nameProblem(doc, "count", "Co
     const store = new DocStore();
     store.openDoc({ ...store.doc, variables: [{ name: "c", expr: "w + 1mm" }, { name: "w", expr: "10mm" }, { name: "d", expr: "w*2" }] });
     const before = JSON.stringify(store.doc);
-    const said: string[] = [];
-    let asked = 0;
-    const app = { store, ui: { dialog: async () => (asked++ ? null : { c: "w + 1", w: "d / 2", d: "w*2" }), toast: (t: string) => said.push(t) } };
-    await editVariables(app as never);
-    check("w = d / 2 with d = w*2: said that w uses itself, through d", said.length === 1 && /w uses itself/.test(said[0]) && /w uses d uses w/.test(said[0]) && JSON.stringify(store.doc) === before, said);
+    const said = changeVariables({ store, ui: { toast: () => {} } } as never, rows(store.doc.variables).map((r) => (r.was === "w" ? { ...r, value: "d / 2" } : r)));
+    check("w = d / 2 with d = w*2: said that w uses itself, through d", !!said && /w uses itself/.test(said) && /w uses d uses w/.test(said) && JSON.stringify(store.doc) === before, said);
+  }
+  // Names and values changed and one deleted, all at once: what used the deleted one keeps its size, other variables
+  // have its value in their formula, and one step to undo.
+  {
+    const { evaluate, setVariables } = await import("../src/units");
+    const store = new DocStore();
+    const ex = { id: "e", name: "e", type: "extrude", source: { kind: "profile", sketch: "s", regions: [] }, distance: 10, exprs: { distance: "w" }, mode: "new" };
+    const ey = { ...ex, id: "f", exprs: { distance: "wall * 2" } };
+    store.openDoc({ ...store.doc, features: [ex, ey] as never, variables: [{ name: "w", expr: "10" }, { name: "deep", expr: "w * 2 + wall" }, { name: "wall", expr: "3" }] });
+    const before = JSON.stringify(store.doc);
+    const go = (l: ReturnType<typeof rows>) => changeVariables({ store, ui: { toast: () => {} } } as never, l);
+    const [w, deep, wall] = rows(store.doc.variables);
+    const no = go([{ ...w, gone: true }, deep, { ...wall, name: "thick", value: "4" }]);
+    const d = store.doc;
+    const by = (n: string) => d.variables.find((v) => v.name === n)?.expr;
+    setVariables(d.variables);
+    check("w deleted, wall called thick and 4: deep is still 10 * 2 + it", no === null && d.variables.length === 2 && by("thick") === "4" && evaluate(by("deep") ?? "") === 24, d.variables);
+    const fs = d.features as unknown as { exprs?: Record<string, string>; distance: number }[];
+    check("the step that used w keeps 10, the one that used wall says thick", fs[0].distance === 10 && !fs[0].exprs?.distance && fs[1].exprs?.distance === "thick * 2", fs);
+    store.undo();
+    check("one step to undo", JSON.stringify({ ...store.doc, features: store.doc.features }) === before && !store.canUndo);
+    const swap = go([{ ...w, name: "wall" }, deep, { ...wall, name: "w" }]);
+    check("two names changed over: each keeps its value, formulas follow", swap === null && store.doc.variables[0].name === "wall" && store.doc.variables[0].expr === "10" && store.doc.variables[1].expr === "wall * 2 + w", [swap, store.doc.variables]);
+    store.undo();
+    const twice = go([{ ...w, name: "wall" }, deep, wall]);
+    check("a name that is there already: said, and nothing changed", !!twice && /already/.test(twice) && JSON.stringify(store.doc) === before, twice);
+    check("no name at all: said", !!go([{ ...w, name: "" }, deep, wall]) && JSON.stringify(store.doc) === before);
   }
 }
 {

@@ -2715,6 +2715,43 @@ form.dialog {
   border-radius: 3px;
 }
 
+/* All Variables: a row each - name = value, and a bin. */
+.variable-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr) 38px;
+  align-items: center;
+  gap: 8px;
+}
+.variable-row .text-field {
+  min-height: 38px;
+  min-width: 0;
+  font: 14px ui-monospace, monospace;
+  line-height: 36px;
+  color: var(--text);
+  background: #2b2e34;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 10px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.variable-is {
+  color: var(--muted);
+}
+.variable-delete {
+  width: 38px;
+  height: 38px;
+}
+.variable-row.gone .text-field,
+.variable-row.gone .variable-is {
+  opacity: 0.4;
+  text-decoration: line-through;
+  pointer-events: none;
+}
+.variables-wrong {
+  color: #ff8a80;
+}
+
 /* Color → Custom…: the body shows each colour as it's chosen, so the view stays clear behind. */
 .dialog-back.see-through {
   background: transparent;

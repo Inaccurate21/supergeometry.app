@@ -1140,8 +1140,9 @@ export class App implements AppContext {
     if (this.varsOn && this.result) this.varTags.set(variableTags(this.store.doc.variables, this.store.doc.features, this.result));
   }
 
-  private toggleVariables(): void {
-    if (this.varsOn) return this.variablesOff();
+  /** More > Variables: their card, whatever was on before. (It was a switch: a tap with the tags showing put them away.) */
+  private openVariables(): void {
+    if (this.tool instanceof VariablesTool) return;
     this.varsOn = true;
     this.showVariableTags();
     this.varTags.setVisible(true);
@@ -2231,8 +2232,8 @@ export class App implements AppContext {
       // button that brings it back draws the eye.)
       { id: "section", label: "Section View", icon: "section", sub: this.section ? "On" : this.lastSection ? "Off · tap to show" : "Off", active: !!this.section, pulse: !!this.section || this.tool instanceof SectionTool, run: () => this.toggleSection() },
       { id: "measure", label: "Measure", icon: "measure", active: this.tool instanceof MeasureTool, pulse: this.tool instanceof MeasureTool, run: () => this.setTool(this.tool instanceof MeasureTool ? null : new MeasureTool(this)) },
-      // On: a tag per variable in the view (tap one to change it), and their card. Off again.
-      { id: "variables", label: "Variables", icon: "variable", sub: this.varsOn ? "On" : this.store.doc.variables.length ? `Off · ${this.store.doc.variables.length}` : "Off", active: this.varsOn, pulse: this.tool instanceof VariablesTool, run: () => this.toggleVariables() },
+      // Opens them: a tag for each in the view (tap one to change it), and their card.
+      { id: "variables", label: "Variables", icon: "variable", sub: String(this.store.doc.variables.length || "None yet"), active: this.tool instanceof VariablesTool, pulse: this.tool instanceof VariablesTool, run: () => this.openVariables() },
       this.isolated
         ? { id: "isolate", label: "Isolate", icon: "isolate", sub: "On - tap to show all", active: true, pulse: true, run: () => this.isolate(null) }
         : {
