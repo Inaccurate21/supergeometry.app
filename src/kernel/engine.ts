@@ -1695,7 +1695,10 @@ async function run(features: Feature[], saved = false) {
           for (const [id, body] of out.bodies) {
             const was = ctx.bodies.get(id) ?? (pieceOf.has(id) ? ctx.bodies.get(pieceOf.get(id)!) : undefined);
             if (body === was) continue;
-            const old = tagBody(body, f.id, was ? [was, ...from] : from, was ? others.filter((o) => o !== was) : others);
+            // (A pattern's or a mirror's copies of a feature or a hole: their faces are its own, also those level with
+            // the first one's. Named like the first one's, a step on one copy went to another when the spacing changed.)
+            const copies = was && genOf(f) >= 10 && f.type === "transform" && (f.hole || f.steps?.length) ? offBody(was) : undefined;
+            const old = tagBody(body, f.id, was ? [was, ...from] : from, was ? others.filter((o) => o !== was) : others, copies);
             // (Faces named after other bodies' steps as well, for projects saved so: this step goes by those names too.)
             if (runsInto(f)) (entry.oldNames ??= { own: [...new Set(named)], pairs: [] }).pairs.push(...old.map(([k, a]): [string, string, string] => [id, k, a]));
           }
@@ -1709,12 +1712,12 @@ async function run(features: Feature[], saved = false) {
           // What it did to the bodies that were there (a mirror or a pattern of this feature repeats it).
           {
             const did: { body: string; before: Shape3D; after: Shape3D }[] = [];
+            const rest = new Set(pieceOf.values());
             for (const [id, after] of rawEntries(out.bodies)) {
               const before = rawGet(ctx.bodies, id);
               // (A piece cut off is a body of its own now, not material taken away: a slot through a bar, mirrored, took
               // the bar's other end off.)
               if (before && before !== after) did.push({ body: id, before, after: rest.has(id) ? inOne.get(id)! : after });
-            const rest = new Set(pieceOf.values());
             }
             if (did.length) Map.prototype.set.call(out.made, f.id, did);
           }
@@ -1821,9 +1824,6 @@ async function run(features: Feature[], saved = false) {
     // (Not for a step that failed: its saved values may be damaged.)
     if (there && !next[i].error && Array.isArray(ids) && ids.every((x) => typeof x === "string")) (whole ??= {})[f.id] = wholeOf(ids, new Set(rawEntries(there).map(([k]) => k)));
   });
-  // Bodies are numbered in the order they first appeared (a body that's
-  // deleted later keeps its number used, so the others don't change names).
-  const numbers = new Map<string, number>();
   // Where the pieces each step cut apart stand now, for the page to keep with the step.
   let pieces: Record<string, PieceMarks> | undefined;
   features.forEach((f, i) => {
