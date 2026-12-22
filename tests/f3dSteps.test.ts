@@ -88,9 +88,13 @@ const byFace = await makeF3dSteps(sk.sketches, [...timeline, face], parameters, 
 check("an extrusion of a body's face the file gives no point of: refused, named", "refused" in byFace && /Extrude3/.test(byFace.refused), JSON.stringify(byFace));
 const tapered = extrude(2, "Extrude1", "NewBodyFeatureOperation", 0, ["c0", "c1", "c2", "c3"], { expression: "20 mm", value: 2 });
 (tapered.detail as any).taperAngleOne = { value: 0.1 };
-(tapered.detail as any).extentType = "SymmetricFeatureExtentType";
+(tapered.detail as any).extentOne = { _type: "AllExtentDefinition" };
 const taper = await makeF3dSteps(sk.sketches, [tapered], parameters, newId);
-check("a taper both ways (symmetric): refused, said so", "refused" in taper && /taper/.test(taper.refused), JSON.stringify(taper));
+check("a taper through everything: refused, said so", "refused" in taper && /taper/.test(taper.refused), JSON.stringify(taper));
+(tapered.detail as any).extentOne = { _type: "DistanceExtentDefinition", distance: { value: 2 } };
+(tapered.detail as any).extentType = "SymmetricFeatureExtentType";
+const symTaper = await makeF3dSteps(sk.sketches, [tapered], parameters, newId);
+check("a taper both ways (symmetric): our draft on a symmetric extrusion", !("refused" in symTaper) && (symTaper.steps[1] as any).symmetric && Math.abs((symTaper.steps[1] as any).draft + (0.1 * 180) / Math.PI) < 1e-9, JSON.stringify(symTaper));
 
 
 // Part 2: a body's face pulled, a body moved, a shell, a revolve, a loft; steps after the marker left out.
@@ -204,7 +208,37 @@ const body2 = { kind: "body", _f3d: { producer: 2, body_index: 0 } };
 }
 {
   const r = await one(base({}), [{ index: 3, name: "Pattern3", objectType: "RectangularPatternFeature", detail: { patternEntityType: "BodiesPatternType", inputEntities: [body2], directionOne: [1, 0, 0], directionTwo: [0, 1, 0], quantityOne: { value: 2 }, quantityTwo: { value: 2 }, distanceOne: { value: 3 }, distanceTwo: { value: 3 } } }]);
-  check("a pattern two ways: refused, said so", "refused" in r && /two ways/.test(r.refused), JSON.stringify(r));
+  const h = "refused" in r ? [] : await bodyHealth(r.steps);
+  check("a pattern two ways, 2 × 2 at 30 mm: four cubes, as a list of places", !("refused" in r) && (r.steps[2] as any).op.kind === "points" && h.length === 4 && h.every((b) => Math.abs((b.volume ?? 0) - 8000) < 0.01), JSON.stringify(["refused" in r ? r : (r.steps[2] as any).op, h.map((b) => b.box)]));
+}
+
+// Part 4: patterns both sides and with copies left out, a mirror joined, a revolve both ways.
+{
+  const r = await one(base({}), [{ index: 3, name: "Pattern4", objectType: "RectangularPatternFeature", detail: { patternEntityType: "BodiesPatternType", inputEntities: [body2], directionOne: [1, 0, 0], quantityOne: { value: 2 }, distanceOne: { value: 3 }, isSymmetricInDirectionOne: true, quantityTwo: { value: 1 } } }]);
+  const h = "refused" in r ? [] : await bodyHealth(r.steps);
+  const xs = h.map((b) => Math.round(b.box.flat()[0])).sort((a, b) => a - b).join();
+  check("symmetric, 2 each side at 30 mm: cubes at x -30, 0, 30", xs === "-30,0,30", JSON.stringify(["refused" in r ? r : (r.steps[2] as any).op, xs]));
+}
+{
+  const r = await one(base({}), [{ index: 3, name: "Pattern5", objectType: "RectangularPatternFeature", detail: { patternEntityType: "BodiesPatternType", inputEntities: [body2], directionOne: [1, 0, 0], quantityOne: { value: 4 }, distanceOne: { value: 3 }, quantityTwo: { value: 1 }, suppressedElementsIds: [2] } }]);
+  const h = "refused" in r ? [] : await bodyHealth(r.steps);
+  const xs = h.map((b) => Math.round(b.box.flat()[0])).sort((a, b) => a - b).join();
+  check("4 at 30 mm, the third left out: cubes at x 0, 30, 90", xs === "0,30,90", JSON.stringify(xs));
+}
+{
+  const r = await one(base({}), [{ index: 3, name: "Mirror2", objectType: "MirrorFeature", detail: { patternEntityType: "BodiesPatternType", inputEntities: [body2], mirrorPlane: { kind: "construction_plane", origin: "YZ" }, isCombine: true } }]);
+  const h = "refused" in r ? [] : await bodyHealth(r.steps);
+  check("mirrored in YZ and joined: one body 40 mm wide", h.length === 1 && Math.abs((h[0].volume ?? 0) - 16000) < 0.01 && Math.abs(h[0].box.flat()[0] + 20) < 1e-6, JSON.stringify(["refused" in r ? r : r.steps.map((x) => x.type), h.map((b) => [b.volume, b.box])]));
+}
+{
+  const revOf = (ext: Record<string, unknown>) => makeF3dSteps(rk, [{ index: 1, name: "Revolve2", objectType: "RevolveFeature", detail: { operation: "NewBodyFeatureOperation", isSolid: true, extentDefinition: ext, axis: { kind: "sketch_entity", sketch_timeline_index: 0, id: "c1" }, profile: [{ kind: "profile", sketch_timeline_index: 0 }], _f3d_profile_loops: [{ loops: [{ outer: true, curves: [{ id: "c0" }] }] }] } }], parameters, newId, facesAt);
+  const quarter = 2 * Math.PI ** 2 * 30 * 100 / 4;
+  const sym = await revOf({ _type: "AngleExtentDefinition", angle: { value: Math.PI / 2 }, isSymmetric: true });
+  const hs = "refused" in sym ? [] : await bodyHealth(sym.steps);
+  check("a revolve both ways alike, 90° each: half a ring, one body", hs.length === 1 && Math.abs((hs[0].volume ?? 0) - 2 * quarter) < quarter * 1e-3, JSON.stringify(["refused" in sym ? sym : sym.steps.map((x) => x.type), hs.map((b) => b.volume)]));
+  const tw = await revOf({ _type: "TwoSidesAngleExtentDefinition", angleOne: { value: Math.PI / 2 }, angleTwo: { value: Math.PI / 4 } });
+  const ht = "refused" in tw ? [] : await bodyHealth(tw.steps);
+  check("a revolve both ways, 90° and 45°: three eighths of a ring", ht.length === 1 && Math.abs((ht[0].volume ?? 0) - 1.5 * quarter) < quarter * 1e-3, JSON.stringify(ht.map((b) => b.volume)));
 }
 
 done();

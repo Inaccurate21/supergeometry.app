@@ -11188,7 +11188,7 @@ function tidiedAgain(op: "fuse" | "cut", a: Shape3D, b: Shape3D, made: Shape3D):
  */
 function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
   const op = f.op;
-  if (op.kind !== "mirror" && op.kind !== "linear" && op.kind !== "circular") throw new Error("A feature is repeated with Mirror or a pattern");
+  if (op.kind !== "mirror" && op.kind !== "linear" && op.kind !== "circular" && op.kind !== "points") throw new Error("A feature is repeated with Mirror or a pattern");
   const id = f.bodies[0];
   const body = need(ctx.bodies, id);
   const parts: { add?: Shape3D; cut?: Shape3D }[] = [];
@@ -11225,7 +11225,11 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
     if (Math.abs(op.spacing) < 1e-9 || len(op.dir) < 1e-12) throw new Error("The spacing is zero: the copies would all sit in one place");
     spacedApart(f, op.spacing, "copies");
     for (let k = 1; k < op.count; k++) maps.push(affineFrom((p) => add(p, scale(norm(op.dir), op.spacing * k))));
-  } else {
+  } else if (op.kind === "points") {
+    // A pattern from a list: the features again at each offset (an .f3d file's grid of them - see io/f3dSteps.ts).
+    patternCount(op.offsets.length + 1);
+    for (const o of op.offsets) maps.push(affineFrom((p) => add(p, o)));
+  } else if (op.kind === "circular") {
     patternCount(op.count);
     if (Math.abs(op.angle) < 1e-9) throw new Error("The angle is zero: the copies would all sit in one place");
     const ax = resolveAxis(op.axis, ctx);

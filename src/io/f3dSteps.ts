@@ -275,7 +275,7 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       }
       // A taper: the sides lean (the file's angle out is our draft in, negative).
       const draft = (-taperRad * 180) / Math.PI;
-      if (Math.abs(draft) > 1e-9 && (symmetric || through)) return { refused: `${name}: a taper` };
+      if (Math.abs(draft) > 1e-9 && through) return { refused: `${name}: a taper` };
       const expr = !through && !(twoSides && !symmetric) ? formulaOf(e1.distance, known) : undefined;
       if (expr) exprs.push(expr);
       const id = newId("extrude");
@@ -356,10 +356,13 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const mode = ops[String(d.operation)];
       if (!mode) return { refused: `${name}: ${String(d.operation ?? "its operation")}` };
       if (d.isSolid === false) return { refused: `${name}: a surface` };
-      const ext = (d.extentDefinition ?? d.extentOne ?? {}) as { _type?: string; angle?: F3dParam; isSymmetric?: boolean };
-      if (ext._type !== "AngleExtentDefinition" || ext.isSymmetric) return { refused: `${name}: its angle` };
-      const rad = Number(ext.angle?.value ?? NaN);
-      if (!Number.isFinite(rad) || Math.abs(rad) < 1e-9) return { refused: `${name}: its angle` };
+      const ext = (d.extentDefinition ?? d.extentOne ?? {}) as { _type?: string; angle?: F3dParam; angleOne?: F3dParam; angleTwo?: F3dParam; isSymmetric?: boolean };
+      // One way; both ways alike (the angle each way); or both ways, each its own angle.
+      const two = ext._type === "TwoSidesAngleExtentDefinition";
+      if (ext._type !== "AngleExtentDefinition" && !two) return { refused: `${name}: its angle` };
+      const rad = Number((two ? ext.angleOne : ext.angle)?.value ?? NaN);
+      const rad2 = two ? Number(ext.angleTwo?.value ?? NaN) : ext.isSymmetric ? rad : 0;
+      if (!Number.isFinite(rad) || Math.abs(rad) < 1e-9 || !Number.isFinite(rad2)) return { refused: `${name}: its angle` };
       const shapes = shapesOf(d, name);
       if ("refused" in shapes) return shapes;
       const { sk, regions } = shapes;
@@ -368,10 +371,19 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const axis = axisOf(a);
       if (!axis) return { refused: `${name}: its axis` };
       const angle = (rad * 180) / Math.PI;
-      const expr = formulaOf(ext.angle, known);
+      const expr = formulaOf(two ? ext.angleOne : ext.angle, known);
       if (expr) exprs.push(expr);
       const id = newId("revolve");
-      out.push({ at: st.index ?? Infinity, f: { id, name, type: "revolve", source: { kind: "profile", sketch: sk.id, regions }, axis, angle, mode, ...(expr ? { exprs: { angle: expr } } : {}) } as Feature });
+      if (Math.abs(rad2) > 1e-9) {
+        // Both ways: turned the whole way at once (two turns meeting face to face do not join), then the body turned
+        // back by the second way's angle - and, a join or a cut, put into the body after.
+        const total = ((rad + rad2) * 180) / Math.PI;
+        const target = mode === "new" ? null : bodies.length === 1 ? bodies[0].id : undefined;
+        if (target === undefined) return { refused: `${name}: which body it is on` };
+        out.push({ at: st.index ?? Infinity, f: { id, name, type: "revolve", source: { kind: "profile", sketch: sk.id, regions }, axis, angle: total, mode: "new" } as Feature });
+        out.push({ at: (st.index ?? Infinity) + 0.001, f: { id: newId("transform"), name: `${name} (turned)`, type: "transform", bodies: [id], copy: false, op: { kind: "move", translate: [0, 0, 0], rotate: { origin: axis.origin, axis: axis.dir, angle: (-rad2 * 180) / Math.PI } } } as Feature });
+        if (target) out.push({ at: (st.index ?? Infinity) + 0.002, f: { id: newId("boolean"), name: `${name} (${mode})`, type: "boolean", op: mode === "join" ? "union" : "subtract", target, tools: [id] } as Feature });
+      } else out.push({ at: st.index ?? Infinity, f: { id, name, type: "revolve", source: { kind: "profile", sketch: sk.id, regions }, axis, angle, mode, ...(expr ? { exprs: { angle: expr } } : {}) } as Feature });
       // (Its box: unknown before it is built - as big as the sketch's shapes swung round the axis can be.)
       if (mode === "new") {
         const r = Math.max(...shapes.outline.map(([u, v]) => Math.hypot(u, v))) + Math.hypot(...sk.sketch.plane.origin.map((v, k) => v - axis!.origin[k]));
@@ -499,7 +511,8 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       continue;
     }
     if (type === "RectangularPatternFeature" || type === "CircularPatternFeature" || type === "MirrorFeature") {
-      if ((d.suppressedElementsIds as unknown[] | undefined)?.length) return { refused: `${name}: copies left out` };
+      const skipped = ((d.suppressedElementsIds as number[] | undefined) ?? []).filter((v) => typeof v === "number");
+      if (skipped.length && type !== "RectangularPatternFeature") return { refused: `${name}: copies left out` };
       const kind = String(d.patternEntityType ?? "BodiesPatternType");
       const inputs = (d.inputEntities as (F3dBodyRef & { timeline_index?: number })[] | undefined) ?? [];
       if (!inputs.length) return { refused: `${name}: what it copies` };
@@ -518,7 +531,7 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       let op: Extract<Feature, { type: "transform" }>["op"];
       let maps: ((p: number[]) => number[])[] = [];
       if (type === "MirrorFeature") {
-        if (d.isCombine && !feats) return { refused: `${name}: joined with what it mirrors` };
+        // (Joined with what it mirrors, for bodies: each joined to its image after, below.)
         const plane = planeOf(d.mirrorPlane as Parameters<typeof planeOf>[0]);
         if (!plane) return { refused: `${name}: its plane` };
         op = { kind: "mirror", plane };
@@ -535,24 +548,57 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
         const turn = angle / (full ? count : count - 1);
         maps = Array.from({ length: count - 1 }, (_, k) => (p: number[]) => turnAbout(p, axis.origin, axis.dir, turn * (k + 1)));
       } else {
-        const q2 = Math.round(Number((d.quantityTwo as F3dParam | undefined)?.value ?? 1));
-        if (q2 > 1) return { refused: `${name}: two ways` };
-        if (d.isSymmetricInDirectionOne) return { refused: `${name}: both ways` };
-        const dir = d.directionOne as number[] | undefined;
-        const count = Math.round(Number((d.quantityOne as F3dParam | undefined)?.value ?? NaN));
-        const dist = Number((d.distanceOne as F3dParam | undefined)?.value ?? NaN) * CM;
-        if (dir?.length !== 3 || !(Math.hypot(dir[0], dir[1], dir[2]) > 1e-9)) return { refused: `${name}: its direction` };
-        if (!(count >= 2) || !Number.isFinite(dist)) return { refused: `${name}: how many` };
-        const spacing = d.patternDistanceType === "ExtentPatternDistanceType" ? dist / (count - 1) : dist;
-        const l = Math.hypot(dir[0], dir[1], dir[2]);
-        const u = dir.map((v) => v / l) as Vec3;
-        op = { kind: "linear", dir: u, spacing, count };
-        maps = Array.from({ length: count - 1 }, (_, k) => (p: number[]) => p.map((x, i) => x + u[i] * spacing * (k + 1)));
+        // Each way: its direction, how many, how far apart (the whole way, or between each), both sides or one.
+        const way = (dirKey: string, qKey: string, distKey: string, symKey: string) => {
+          const dir = d[dirKey] as number[] | undefined;
+          const count = Math.round(Number((d[qKey] as F3dParam | undefined)?.value ?? 1));
+          if (count <= 1) return { u: [0, 0, 0] as Vec3, count: 1, spacing: 0, both: false };
+          const dist = Number((d[distKey] as F3dParam | undefined)?.value ?? NaN) * CM;
+          const l = dir?.length === 3 ? Math.hypot(dir[0], dir[1], dir[2]) : 0;
+          if (!(l > 1e-9) || !Number.isFinite(dist)) return null;
+          const both = !!d[symKey];
+          const spacing = d.patternDistanceType === "ExtentPatternDistanceType" ? dist / (count - 1) : dist;
+          return { u: dir!.map((v) => v / l) as Vec3, count, spacing, both };
+        };
+        const one = way("directionOne", "quantityOne", "distanceOne", "isSymmetricInDirectionOne");
+        const two = way("directionTwo", "quantityTwo", "distanceTwo", "isSymmetricInDirectionTwo");
+        if (!one || !two) return { refused: `${name}: its direction` };
+        if (one.count < 2 && two.count < 2) return { refused: `${name}: how many` };
+        if (two.count < 2 && !one.both && !skipped.length) {
+          // One way, one side, none left out: our linear pattern.
+          op = { kind: "linear", dir: one.u, spacing: one.spacing, count: one.count };
+          maps = Array.from({ length: one.count - 1 }, (_, k) => (p: number[]) => p.map((x, i) => x + one.u[i] * one.spacing * (k + 1)));
+        } else {
+          // Else each copy where it stands: a grid (both sides of the first where it is symmetric), less those the
+          // file leaves out (numbered along the first way first, the first copy 0).
+          const steps = (w: { count: number; both: boolean }) => Array.from({ length: w.both ? 2 * w.count - 1 : w.count }, (_, k) => (w.both ? k - (w.count - 1) : k));
+          const offsets: Vec3[] = [];
+          let n = 0;
+          for (const j of steps(two))
+            for (const i of steps(one)) {
+              const at = n++;
+              if (i === 0 && j === 0) continue;
+              if (skipped.includes(at)) continue;
+              offsets.push([0, 1, 2].map((k) => one.u[k] * one.spacing * i + two.u[k] * two.spacing * j) as Vec3);
+            }
+          if (!offsets.length) return { refused: `${name}: how many` };
+          op = { kind: "points", offsets };
+          maps = offsets.map((o) => (p: number[]) => p.map((x, i) => x + o[i]));
+        }
       }
       const id = newId("transform");
       out.push({ at: st.index ?? Infinity, f: { id, name, type: "transform", bodies: on, copy: true, ...(feats ? { steps: feats } : {}), op } as Feature });
       // (Copies of bodies are bodies of the pattern's, each where it was put.)
-      if (!feats)
+      if (!feats && type === "MirrorFeature" && d.isCombine) {
+        // Each body joined with its image: one body, the original's, now the mirror's.
+        for (const b of on) {
+          const was = bodies.find((x) => x.id === b)!;
+          out.push({ at: (st.index ?? Infinity) + 0.001, f: { id: newId("boolean"), name: `${name} (join)`, type: "boolean", op: "union", target: b, tools: [`${id}:${b}:0`] } as Feature });
+          const mb = movedBox(was.box, maps[0]);
+          was.box = was.box.map((v, k) => (k < 3 ? Math.min(v, mb[k]) : Math.max(v, mb[k])));
+          was.at = st.index ?? -1;
+        }
+      } else if (!feats)
         for (const b of on) {
           const was = bodies.find((x) => x.id === b)!;
           maps.forEach((m, k) => bodies.push({ id: `${id}:${b}:${k}`, box: movedBox(was.box, m), at: st.index ?? -1 }));
