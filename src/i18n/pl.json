@@ -8697,5 +8697,6 @@
  "{0}: brought in as its steps, each body built as the file has it: {1} steps, parameters as variables: {2}": "{0}: wstawiony jako kroki, każda bryła zbudowana tak jak w pliku: kroków {1}, parametry jako zmienne: {2}",
  "{0}: its bodies come in exact, without their steps - {1}": "{0}: bryły wchodzą dokładne, bez kroków - {1}",
  "a step we have nothing the same of: {0}": "krok, którego nie mamy takiego samego: {0}",
- "built by our steps, its bodies did not come out as the file has them": "zbudowane naszymi krokami bryły nie wyszły takie jak w pliku"
+ "built by our steps, its bodies did not come out as the file has them": "zbudowane naszymi krokami bryły nie wyszły takie jak w pliku",
+ "{0}: steps after the timeline's marker left out (they are not in its bodies): {1}": "{0}: kroki za znacznikiem osi czasu pominięte (nie ma ich w bryłach pliku): {1}"
 }

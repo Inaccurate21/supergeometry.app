@@ -1010,6 +1010,40 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       const other = body.faces.filter((f) => !upright(f)).length;
       return { top, bottom, floors, outline, other };
     }
+    case "facesAt": {
+      // {spots: [{at, normal}]}: the face of the bodies the steps built that each spot is on, facing that way (an
+      // .f3d file's steps name faces by a point on them - see io/f3dSteps.ts): as a face is picked, null where none
+      // is or more than one is.
+      const oc = getOC();
+      return ((a.spots as { at: Vec3; normal: Vec3 }[]) ?? []).map(({ at, normal }) => {
+        const hits: FaceRef[] = [];
+        const v = makeVertex(at);
+        try {
+          for (const [id, body] of ctx.bodies) {
+            if (!(body as { faces?: Face[] }).faces) continue;
+            for (const face of (body as Shape3D).faces) {
+              const fi = faceInfoKept(face);
+              let n: Vec3;
+              try {
+                n = norm(face.normalAt(at as unknown as Parameters<Face["normalAt"]>[0]).toTuple() as Vec3);
+              } catch {
+                continue;
+              }
+              if (dot(n, normal) < 0.999) continue;
+              const ds = new oc.BRepExtrema_DistShapeShape(v.wrapped, face.wrapped);
+              try {
+                if (ds.IsDone() && ds.Value() < 1e-3) hits.push({ body: id, center: fi.center, normal: fi.normal, area: fi.area });
+              } finally {
+                ds.delete();
+              }
+            }
+          }
+        } finally {
+          v.delete();
+        }
+        return hits.length === 1 ? hits[0] : null;
+      });
+    }
     case "edgePoints": {
       // {edges, n?}: points along each edge (the curvature comb samples them).
       const n = Math.max(8, Math.min(1000, (a.n as number) ?? 200));

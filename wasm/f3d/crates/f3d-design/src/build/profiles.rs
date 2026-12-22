@@ -599,7 +599,7 @@ impl Builder<'_> {
 
     /// The loops of the loop list `list` of the profile source `src`, as
     /// [`Self::profile_loops`] gives them.
-    fn source_loops(&self, src: u64, list: u64) -> Option<Value> {
+    pub(super) fn source_loops(&self, src: u64, list: u64) -> Option<Value> {
         let seg = self.seg;
         let sketch = source_sketch(seg, src);
         let o = seg.object(list)?;

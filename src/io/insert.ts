@@ -2,7 +2,7 @@
 
 import { newId, parseProject } from "../doc/store";
 import { insertProjectInto, type Inserted } from "../doc/insertProject";
-import type { Feature, ImageFeature, PlaneDef, ProjectDoc, SketchEntity, SketchFeature } from "../doc/types";
+import type { FaceRef, Feature, ImageFeature, PlaneDef, ProjectDoc, SketchEntity, SketchFeature } from "../doc/types";
 import { emptyDoc } from "../doc/types";
 import { GROUND } from "../geom";
 import { uid } from "../sketch/edit";
@@ -16,7 +16,7 @@ import { parseSVG } from "./svg";
 import { stepColours } from "./stepColours";
 import { stlBadPoint } from "../kernel/meshRound";
 import { makeF3dSketches, type F3dSketchJson, type MadeSketches } from "./f3dSketch";
-import { makeF3dSteps, sameBodies, type F3dStepJson, type MadeSteps } from "./f3dSteps";
+import { makeF3dSteps, sameBodies, type F3dStepJson, type FacesAt, type MadeSteps } from "./f3dSteps";
 
 /**
  * What a file picker is told to offer. On an iPad or iPhone, nothing: told a list of endings (".stl,.step,.super"),
@@ -203,7 +203,7 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
         d.features.push(...steps);
         for (const s of steps) d.names = { ...d.names, [s.id]: s.name };
         // (Its bodies built by its steps: named after the file, as its exact bodies are.)
-        const made = rebuilt ? steps.filter((s) => s.type === "extrude" && s.mode === "new") : [];
+        const made = rebuilt ? steps.filter((s) => (s.type === "extrude" || s.type === "revolve" || s.type === "loft") && s.mode === "new") : [];
         made.forEach((s, i) => (d.names = { ...d.names, [s.id]: made.length > 1 ? `${title} ${i + 1}` : title }));
         for (const v of (rebuilt ?? f3d?.made)?.variables ?? []) {
           const mine = d.variables.find((x) => x.name === v.name);
@@ -221,7 +221,8 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
         return;
       }
       if (rebuilt) app.ui.toast(`${file.name}: brought in as its steps, each body built as the file has it: ${steps.length} steps, parameters as variables: ${rebuilt.variables.length}`);
-      else if (f3d.why) app.ui.toast(`${file.name}: its bodies come in exact, without their steps - ${f3d.why}`);
+      if (rebuilt?.later) app.ui.toast(`${file.name}: steps after the timeline's marker left out (they are not in its bodies): ${rebuilt.later}`);
+      if (!rebuilt && f3d.why) app.ui.toast(`${file.name}: its bodies come in exact, without their steps - ${f3d.why}`);
       if (sketches.length) app.ui.toast(`${file.name}: sketches brought in: ${sketches.length}, parameters as variables: ${f3d.made.variables.length}`);
       const { curves, constraints, dimensions } = f3d.made.left;
       if (curves + constraints + dimensions) app.ui.toast(`${file.name}: left out of its sketches (nothing here is the same): curves ${curves}, constraints ${constraints}, dimensions ${dimensions}`);
@@ -838,7 +839,8 @@ async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: { name:
   let why: string | undefined;
   const single = !got.missing && got.bodies.every((b) => !b.path && !b.design) && (got.sketches ?? []).every((k) => !k.path);
   if (single && got.steps?.length && got.bodies.every((b) => b.solid)) {
-    const r = makeF3dSteps(made.sketches, got.steps, got.parameters, (t) => app.store.newIdentity(t as Feature["type"]).id);
+    const facesAt: FacesAt = (features, spots) => app.kernel.query<(FaceRef | null)[]>(features, "facesAt", { spots });
+    const r = await makeF3dSteps(made.sketches, got.steps, got.parameters, (t) => app.store.newIdentity(t as Feature["type"]).id, facesAt);
     if ("refused" in r) why = `a step we have nothing the same of: ${r.refused}`;
     else {
       app.ui.setStatus(`Building the steps of ${file.name}…`);

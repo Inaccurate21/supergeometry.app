@@ -8,7 +8,7 @@
 import { check, done } from "./kit";
 import { makeF3dSketches, type F3dSketchJson } from "../src/io/f3dSketch";
 import { makeF3dSteps, sameBodies, type F3dStepJson } from "../src/io/f3dSteps";
-import { bodyHealth } from "../src/kernel/engine";
+import { bodyHealth, query } from "../src/kernel/engine";
 import type { Feature } from "../src/doc/types";
 
 const pt = (id: string, x: number, y: number, more = {}) => ({ id, xyz: [x, y, 0], ...more });
@@ -61,7 +61,8 @@ const parameters = { user: [{ name: "height", expression: "20 mm", value: 2 }], 
 let n = 0;
 const newId = (t: string) => `${t}-${++n}`;
 const sk = makeF3dSketches([square, top], parameters);
-const made = makeF3dSteps(sk.sketches, timeline, parameters, newId);
+const facesAt = (f: Feature[], spots: { at: number[]; normal: number[] }[]) => query(f, "facesAt", { spots }) as Promise<any>;
+const made = await makeF3dSteps(sk.sketches, timeline, parameters, newId, facesAt);
 check("the timeline is steps we have: two sketches, the extrusion, the fillet, the cut (the construction plane, nothing)", !("refused" in made) && made.steps.map((s) => s.type).join() === "sketch,extrude,fillet,sketch,extrude", JSON.stringify("refused" in made ? made : made.steps.map((s) => s.type)));
 if ("refused" in made) process.exit(1);
 const [s1, e1, f1, s2, e2] = made.steps as (Feature & Record<string, any>)[];
@@ -79,15 +80,61 @@ check("…the same as the file's (volume and box): the steps come in", sameBodie
 check("…not the same as a body 1 mm³ more, or one moved 0.1 mm: the file's exact bodies would come in", !sameBodies(built.map((b) => ({ volume: b.volume, box: box(b) })), [{ volume: want + 1, box: [0, -20, 0, 20, 0, 20] }]) && !sameBodies(built.map((b) => ({ volume: b.volume, box: box(b) })), [{ volume: want, box: [0.1, -20, 0, 20.1, 0, 20] }]));
 check("…nor two bodies for one", !sameBodies([...built, ...built].map((b) => ({ volume: b.volume, box: box(b) })), [{ volume: want, box: [0, -20, 0, 20, 0, 20] }]));
 
-const loft = makeF3dSteps(sk.sketches, [...timeline, { index: 6, name: "Loft1", objectType: "LoftFeature", detail: {} }], parameters, newId);
-check("a loft: refused, named", "refused" in loft && /Loft1/.test(loft.refused), JSON.stringify(loft));
+const loft = await makeF3dSteps(sk.sketches, [...timeline, { index: 6, name: "Sweep1", objectType: "SweepFeature", detail: {} }], parameters, newId);
+check("a sweep: refused, named", "refused" in loft && /Sweep1/.test(loft.refused), JSON.stringify(loft));
 const face = extrude(6, "Extrude3", "JoinFeatureOperation", 0, [], { expression: "1 mm", value: 0.1 });
 (face.detail as any).profile = [{ kind: "face" }];
-const byFace = makeF3dSteps(sk.sketches, [...timeline, face], parameters, newId);
-check("an extrusion of a body's face: refused, named", "refused" in byFace && /Extrude3/.test(byFace.refused), JSON.stringify(byFace));
+const byFace = await makeF3dSteps(sk.sketches, [...timeline, face], parameters, newId);
+check("an extrusion of a body's face the file gives no point of: refused, named", "refused" in byFace && /Extrude3/.test(byFace.refused), JSON.stringify(byFace));
 const tapered = extrude(2, "Extrude1", "NewBodyFeatureOperation", 0, ["c0", "c1", "c2", "c3"], { expression: "20 mm", value: 2 });
 (tapered.detail as any).taperAngleOne = { value: 0.1 };
-const taper = makeF3dSteps(sk.sketches, [tapered], parameters, newId);
+const taper = await makeF3dSteps(sk.sketches, [tapered], parameters, newId);
 check("a taper: refused, said so", "refused" in taper && /taper/.test(taper.refused), JSON.stringify(taper));
+
+
+// Part 2: a body's face pulled, a body moved, a shell, a revolve, a loft; steps after the marker left out.
+const tl2: F3dStepJson[] = [
+  extrude(2, "Extrude1", "NewBodyFeatureOperation", 0, ["c0", "c1", "c2", "c3"], { expression: "height", value: 2 }),
+  // The top face (a point on it, its way: cm) pulled up 10 mm, joined.
+  { ...extrude(3, "Extrude2", "JoinFeatureOperation", 0, [], { expression: "10 mm", value: 1 }), detail: { ...extrude(3, "", "JoinFeatureOperation", 0, [], { expression: "10 mm", value: 1 }).detail, profile: [{ kind: "face", point_on_face: [0.5, -0.5, 2], normal_at_point: [0, 0, 1] }], _f3d_profile_loops: undefined } },
+  // Hollowed 1 mm, its top opened (now at 30 mm).
+  { index: 4, name: "Shell1", objectType: "ShellFeature", detail: { shellType: "SharpOffsetShellType", insideThickness: { expression: "1 mm", value: 0.1 }, inputEntities: [{ kind: "face", point_on_face: [1, -1, 3], normal_at_point: [0, 0, 1] }] } },
+  // Moved 50 mm along X and turned a quarter about Z (the body made by step 2).
+  { index: 5, name: "Move1", objectType: "MoveFeature", detail: { transform: [[0, -1, 0, 5], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], inputEntities: [{ kind: "body", _f3d: { producer: 2, body_index: 0 } }] } },
+  { index: 9, name: "Fillet9", objectType: "FilletFeature", isRolledBack: true, detail: {} } as F3dStepJson,
+];
+let n2 = 0;
+const m2 = await makeF3dSteps(makeF3dSketches([square], parameters).sketches, tl2, parameters, (t) => `${t}-${++n2}`, facesAt);
+check("face pulled, shell, move: steps we have (the step after the marker left out, counted)", !("refused" in m2) && m2.steps.map((s) => s.type).join() === "sketch,extrude,extrude,shell,transform" && m2.later === 1, JSON.stringify("refused" in m2 ? m2 : m2.steps.map((s) => s.type)));
+if (!("refused" in m2)) {
+  const [, b1, up, sh, mv] = m2.steps as (Feature & Record<string, any>)[];
+  check("…the face: the top of the first body, pulled 10 mm out", up.source.kind === "face" && up.source.face.body === b1.id && Math.abs(up.source.face.center[2] - 20) < 1e-6 && up.distance === 10 && up.mode === "join", JSON.stringify(up.source));
+  check("…the shell: 1 mm, its top opened (the face at 30 mm)", sh.body === b1.id && sh.thickness === 1 && sh.faces.length === 1 && Math.abs(sh.faces[0].center[2] - 30) < 1e-6, JSON.stringify(sh));
+  check("…the move: that body, 50 mm along X, a quarter turn about Z", mv.bodies.join() === b1.id && mv.op.translate.join() === "50,0,0" && Math.abs(mv.op.rotate.angle - 90) < 1e-9 && Math.abs(mv.op.rotate.axis[2] - 1) < 1e-9, JSON.stringify(mv.op));
+  const h = await bodyHealth(m2.steps);
+  const v = 20 * 20 * 30 - 18 * 18 * 29;
+  check("built: a 20×20×30 box 1 mm thick, open at the top, turned and moved", h.length === 1 && Math.abs((h[0].volume ?? 0) - v) < 0.01 && h[0].box.flat().map((x) => Math.round(x * 1000) / 1000).join() === "50,0,0,70,20,30", JSON.stringify(h.map((b) => [b.volume, b.box])));
+}
+const ring: F3dSketchJson = { name: "Sketch3", index: 0, model_frame: { sketch_to_model: [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]] }, points: [pt("p1", 3, 0, { connected: ["c0"] }), pt("q0", 0, 0, { connected: ["c1"] }), pt("q1", 0, 1, { connected: ["c1"] })], curves: [{ id: "c0", type: "SketchCircle", centerSketchPoint: "p1", radius: 1 }, { id: "c1", type: "SketchLine", startSketchPoint: "q0", endSketchPoint: "q1" }] };
+const rk = makeF3dSketches([ring], parameters).sketches;
+const rev = await makeF3dSteps(rk, [{ index: 1, name: "Revolve1", objectType: "RevolveFeature", detail: { operation: "NewBodyFeatureOperation", isSolid: true, extentDefinition: { _type: "AngleExtentDefinition", angle: { expression: "360 deg", value: 2 * Math.PI }, isSymmetric: false }, axis: { kind: "sketch_entity", sketch_timeline_index: 0, id: "c1" }, profile: [{ kind: "profile", sketch_timeline_index: 0 }], _f3d_profile_loops: [{ loops: [{ outer: true, curves: [{ id: "c0" }] }] }] } }], parameters, newId, facesAt);
+check("a revolve: the circle about the sketch's line, a whole turn (its axis followed)", !("refused" in rev) && rev.steps[1]?.type === "revolve" && (rev.steps[1] as any).angle === 360 && (rev.steps[1] as any).axis.ref?.entity === "c1", JSON.stringify(rev));
+if (!("refused" in rev)) {
+  const h = await bodyHealth(rev.steps);
+  const torus = 2 * Math.PI ** 2 * 30 * 10 * 10;
+  check("…built: a ring, R 30 r 10 (2π²Rr²)", h.length === 1 && Math.abs((h[0].volume ?? 0) - torus) < torus * 1e-4, JSON.stringify(h.map((b) => b.volume)));
+}
+const sq = (name: string, index: number, z: number, half: number): F3dSketchJson => ({ name, index, model_frame: { sketch_to_model: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, z], [0, 0, 0, 1]] }, points: [pt("a", -half, -half), pt("b", half, -half), pt("c", half, half), pt("d", -half, half)], curves: ["ab", "bc", "cd", "da"].map((k, i) => ({ id: `c${i}`, type: "SketchLine", startSketchPoint: k[0], endSketchPoint: k[1] })) });
+const lk = makeF3dSketches([sq("Base", 0, 0, 2), sq("Top", 1, 3, 1)], parameters).sketches;
+const sec = (index: number, sketch: number) => ({ _type: "LoftSection", index, endCondition: { _type: "LoftFreeEndCondition" }, entity: { kind: "profile", sketch_timeline_index: sketch }, _f3d_profile_loops: [{ loops: [{ outer: true, curves: ["c0", "c1", "c2", "c3"].map((id) => ({ id })) }] }] });
+const lo = await makeF3dSteps(lk, [{ index: 2, name: "Loft1", objectType: "LoftFeature", detail: { operation: "NewBodyFeatureOperation", centerLineOrRails: [], loftSections: [sec(0, 0), sec(1, 1)] } }], parameters, newId, facesAt);
+check("a loft: from the 40 mm square to the 20 mm one 30 mm up", !("refused" in lo) && lo.steps[2]?.type === "loft" && (lo.steps[2] as any).sections.length === 2, JSON.stringify(lo));
+if (!("refused" in lo)) {
+  const h = await bodyHealth(lo.steps);
+  const frustum = (30 / 3) * (1600 + 400 + Math.sqrt(1600 * 400));
+  check("…built: the frustum of a pyramid (h/3 (A + a + √Aa))", h.length === 1 && Math.abs((h[0].volume ?? 0) - frustum) < 0.01, JSON.stringify(h.map((b) => b.volume)));
+}
+const mirrored = await makeF3dSteps(makeF3dSketches([square], parameters).sketches, [tl2[0], { index: 5, name: "Move2", objectType: "MoveFeature", detail: { transform: [[-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], inputEntities: [{ kind: "body", _f3d: { producer: 2 } }] } }], parameters, newId, facesAt);
+check("a move that mirrors: refused, said so", "refused" in mirrored && /mirror/.test(mirrored.refused), JSON.stringify(mirrored));
 
 done();

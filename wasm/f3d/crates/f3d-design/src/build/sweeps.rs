@@ -28,7 +28,7 @@ use super::super::classes::*;
 use super::super::decode::{ParameterEntry, TimelineEntry};
 use super::super::ir::*;
 use super::super::stream::{AttrValue, Segment, i32_at, u32_at, u64_at};
-use super::{Builder, edge_input, face_input, json_value, paramref, source_sketch};
+use super::{Builder, edge_input, face_input, inputs_of, json_value, paramref, source_sketch};
 
 /// Sketch entities by the ids feature inputs name them with, per sketch
 /// object; `None` where two entities share them.
@@ -475,6 +475,10 @@ impl Builder<'_> {
                 if let Some(entity) = self.section_entity(s) {
                     section["entity"] = entity;
                 }
+                // (superGeometry: which of its sketch's shapes - the loops, as an extrusion's.)
+                if let Some(loops) = self.section_loops(s) {
+                    section["_f3d_profile_loops"] = loops;
+                }
                 let condition = match i {
                     0 => Some(&first),
                     i if i + 1 == count => Some(&last),
@@ -507,6 +511,23 @@ impl Builder<'_> {
 
     /// A loft section's entity: a sketch profile, a point, or a path of a
     /// body's edges.
+    /// A profile section's loops (`_f3d_profile_loops` of its one profile
+    /// source), as [`Self::profile_loops`] gives an extrusion's.
+    fn section_loops(&self, section: u64) -> Option<Value> {
+        let seg = self.seg;
+        let list = seg
+            .ref_ids(seg.data_of(section))
+            .into_iter()
+            .find(|&r| seg.guid_of(r) == Some(BODY_INPUT))?;
+        let members = self.input_list(list)?;
+        let [s] = members.as_slice() else { return None };
+        if !matches!(seg.guid_of(*s), Some(PROFILE_SOURCE | PROFILE_SOURCE_2)) {
+            return None;
+        }
+        let l = *inputs_of(seg, *s, PROFILE_LOOPS).first()?;
+        self.source_loops(*s, l)
+    }
+
     fn section_entity(&self, section: u64) -> Option<Value> {
         let seg = self.seg;
         let list = seg

@@ -13,6 +13,12 @@
 The dev-dependency `mitcad-test-time` (a crate of the reader's own test timing, not copied) is taken out, so the
 workspace resolves without it. The tests that use it are not built here; nothing else changes.
 
+## crates/f3d-design/src/build/sweeps.rs, build/profiles.rs
+
+Each section of a loft gets the loops of its profile (`_f3d_profile_loops`, as an extrusion has them:
+`section_loops`), so the shape of the sketch it takes can be told; `source_loops` is made `pub(super)` for that.
+Nothing else changes.
+
 ## Which crates
 
 `asm`, `f3d-file`, `zip`, `vec3` (the bodies) and, for components and occurrences, `dump`, `f3d-decode`,
