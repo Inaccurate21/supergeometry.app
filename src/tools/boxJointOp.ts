@@ -25,6 +25,7 @@ export class BoxJointOp extends FeatureOp<BoxJointFeature> {
       },
     });
     this.slots = [slot("a", "First plate (keeps the ends)"), slot("b", "Second plate")];
+    if (existing?.kind === "tenon") this.slots = [slot("a", "Rail (the tenon)"), slot("b", "Stile (the mortise)")];
   }
 
   private nameOf(id: string): string {
@@ -32,6 +33,7 @@ export class BoxJointOp extends FeatureOp<BoxJointFeature> {
   }
 
   protected hint(): string {
+    if (this.feature.kind === "tenon") return "Tap the rail (the tenon's), then the stile it goes into (modelled reaching into it): the rail keeps a tenon, the stile gets its mortise.";
     if (this.feature.kind === "tabs") return "Tap the plate with the tabs, then the plate it goes into (modelled reaching through it): the first keeps tabs, the second gets a slot for each.";
     return "Tap two plates that overlap at the corner (each reaching through it): the overlap is cut into fingers, taken in turn by each.";
   }
@@ -46,6 +48,7 @@ export class BoxJointOp extends FeatureOp<BoxJointFeature> {
           { id: "finger", label: "Fingers (box joint)", demo: "boxJoint" },
           { id: "dovetail", label: "Dovetails", demo: "boxJoint" },
           { id: "tabs", label: "Tabs and slots", demo: "boxJoint" },
+          { id: "tenon", label: "Mortise and tenon", demo: "boxJoint" },
         ],
         value: f.kind,
         onChange: (id) => {
@@ -55,14 +58,28 @@ export class BoxJointOp extends FeatureOp<BoxJointFeature> {
             f.count = Math.min(f.count, 3);
             f.tabWidth = f.tabWidth ?? 10;
           }
+          if (f.kind === "tenon") {
+            f.tenonThick = f.tenonThick ?? 0;
+            f.shoulder = f.shoulder ?? 6;
+            f.depth = f.depth ?? 0;
+          }
           this.render();
           this.update();
         },
       },
-      f.kind === "tabs" ? this.num("Number of tabs", "count", "int", { min: 1 }) : this.num("Fingers", "count", "int", { min: 2 }),
+      ...(f.kind === "tenon"
+        ? [
+            this.num("Tenon thickness (0: a third)", "tenonThick", "length", { min: 0 }),
+            this.num("Shoulder each side", "shoulder", "length", { min: 0 }),
+            this.num("Depth (0: through)", "depth", "length", { min: 0 }),
+            { type: "toggle", label: "Round ends (routed)", value: f.rounded ?? false, onChange: (v: boolean) => ((f.rounded = v || undefined), this.render(), this.update()) } as PanelItem,
+            this.num("Clearance", "clearance", "length", { min: 0 }),
+          ]
+        : []),
+      ...(f.kind === "tenon" ? [] : [f.kind === "tabs" ? this.num("Number of tabs", "count", "int", { min: 1 }) : this.num("Fingers", "count", "int", { min: 2 }),
       ...(f.kind === "tabs" ? [this.num("Tab width", "tabWidth", "length", { min: 0 })] : []),
       this.num("Clearance", "clearance", "length", { min: 0 }),
-      ...(f.kind === "dovetail" ? [this.num("Angle", "angle", "angle", { min: 0 })] : []),
+      ...(f.kind === "dovetail" ? [this.num("Angle", "angle", "angle", { min: 0 })] : [])]),
     ];
   }
 }

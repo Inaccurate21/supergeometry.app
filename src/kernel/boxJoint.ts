@@ -82,3 +82,91 @@ export function jointPlan(ov: [Vec3, Vec3], aBox: [Vec3, Vec3], count: number, c
   if (tabs && !(tabs.width > 0 && tabs.width + clearance < s)) throw new Error(`A tab is from 0 to ${(s - clearance).toFixed(2)} mm wide here (the length shared by the tabs, less the clearance)`);
   return { u, v, w, cutB: pieces(clearance / 2), keepA: pieces(-clearance / 2), pitch: s };
 }
+
+/** A box between two corners, and round ends (cylinders) along `v`, which together make a tenon or its mortise. */
+export interface TenonSolid {
+  box: [Vec3, Vec3];
+  /** Round ends: a cylinder's axis start, its direction (length included) and radius. */
+  ends: { at: Vec3; along: Vec3; r: number }[];
+}
+
+export interface TenonPlan {
+  /** Axes: along the tenon's width (u), the way the rail goes in (v), across its thickness (w). */
+  u: number;
+  v: number;
+  w: number;
+  /** What the rail keeps of the overlap, and what is cut from the stile (bigger by the clearance). */
+  keepA: TenonSolid;
+  cutB: TenonSolid;
+  /** Its sizes: width along u, thickness along w, how deep. */
+  width: number;
+  thick: number;
+  depth: number;
+  through: boolean;
+}
+
+/**
+ * A mortise and tenon between a rail (the first body) and a stile (the second), the rail's end modelled reaching into
+ * or through the stile. The tenon is in the middle of the rail's thickness (`thick`, missing: a third of it), with
+ * `shoulder` left each side along the rail's width (missing: an eighth of it); `depth` how far it goes in (missing or
+ * past the stile: through). `rounded`: its ends round, as a router bit leaves a mortise. The clearance is split
+ * between both sides. Our own.
+ */
+export function tenonPlan(ov: [Vec3, Vec3], aBox: [Vec3, Vec3], bBox: [Vec3, Vec3], o: { thick?: number; shoulder?: number; depth?: number; rounded?: boolean }, clearance: number): TenonPlan {
+  const [lo, hi] = ov;
+  const size = [0, 1, 2].map((k) => hi[k] - lo[k]);
+  if (size.some((x) => !(x > 1e-6))) throw new Error("The rail must reach into the stile where they meet: model it going into it");
+  // The way in: the axis the rail carries on past the overlap the most.
+  const past = (k: number) => Math.max(aBox[1][k] - hi[k], lo[k] - aBox[0][k]);
+  const v = [0, 1, 2].reduce((a, k) => (past(k) > past(a) ? k : a), 0);
+  const rest = [0, 1, 2].filter((k) => k !== v);
+  // Across the rail's thickness: the thinner of the two left.
+  const w = size[rest[0]] <= size[rest[1]] ? rest[0] : rest[1];
+  const u = w === rest[0] ? rest[1] : rest[0];
+  const T = o.thick ?? size[w] / 3;
+  const sh = o.shoulder ?? size[u] / 8;
+  const W = size[u] - 2 * sh;
+  if (!(T > 0 && T < size[w] - 1e-6)) throw new Error(`The tenon is from 0 to ${size[w].toFixed(2)} mm thick here (the rail's thickness)`);
+  if (!(sh >= 0 && W > 0)) throw new Error(`The shoulders leave no tenon: less than ${(size[u] / 2).toFixed(2)} mm each`);
+  if (o.rounded && W < T) throw new Error("A tenon with round ends must be wider than it is thick");
+  const full = size[v];
+  const depth = o.depth && o.depth > 0 ? Math.min(o.depth, full) : full;
+  // The rail comes from the high side when it carries on past hi.
+  const fromHi = aBox[1][v] - hi[v] >= lo[v] - aBox[0][v];
+  // Through: all the way to the stile's far face (the rail modelled reaching that far, and no depth short of it).
+  const far = fromHi ? Math.abs(lo[v] - bBox[0][v]) : Math.abs(hi[v] - bBox[1][v]);
+  const through = depth >= full - 1e-6 && far < 1e-6;
+  const entry = fromHi ? hi[v] : lo[v];
+  const dir = fromHi ? -1 : 1;
+  const uc = (lo[u] + hi[u]) / 2;
+  const wc = (lo[w] + hi[w]) / 2;
+  const solid = (g: number, bottom: number): TenonSolid => {
+    const hw = W / 2 + g;
+    const ht = T / 2 + g;
+    // (Past the entry by 1, and through the far side when it goes through: the cut cleanly opens both faces.)
+    const v0 = entry - dir;
+    const v1 = through ? entry + dir * (full + 1) : entry + dir * (depth + bottom);
+    const a: Vec3 = [0, 0, 0];
+    const b: Vec3 = [0, 0, 0];
+    const r = o.rounded ? ht : 0;
+    a[u] = uc - hw + r;
+    b[u] = uc + hw - r;
+    a[w] = wc - ht;
+    b[w] = wc + ht;
+    a[v] = Math.min(v0, v1);
+    b[v] = Math.max(v0, v1);
+    const ends: TenonSolid["ends"] = [];
+    if (r > 0)
+      for (const c of [a[u], b[u]]) {
+        const at: Vec3 = [0, 0, 0];
+        at[u] = c;
+        at[w] = wc;
+        at[v] = a[v];
+        const along: Vec3 = [0, 0, 0];
+        along[v] = b[v] - a[v];
+        ends.push({ at, along, r });
+      }
+    return { box: [a, b], ends };
+  };
+  return { u, v, w, keepA: solid(-clearance / 2, -clearance / 2), cutB: solid(clearance / 2, clearance / 2), width: W, thick: T, depth, through };
+}

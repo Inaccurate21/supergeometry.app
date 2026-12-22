@@ -82,8 +82,8 @@ import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pull
 import { bevelSizes, centreDistance, gearFault, gearOutline, helicalTwist, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot, wormSizes } from "./gear";
 import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { planBolt } from "../doc/bolts";
-import { jointPlan } from "./boxJoint";
-import { hingeSlots } from "./livingHinge";
+import { jointPlan, tenonPlan, type TenonSolid } from "./boxJoint";
+import { hingeSlots, kerfLines, kerfPlan } from "./livingHinge";
 import { chainLinks, chainOf, chainPath, sprocketOutline, sprocketSizes } from "./sprocket";
 import { springPlan } from "./spring";
 import { fittingEnds, type FittingSpec } from "./fitting";
@@ -6422,6 +6422,19 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const ov = fuzzyBoolean("common", A, B);
       if (isEmpty(ov) || !(Math.abs(volumeOf(ov)) > 1e-9)) throw new Error("The two bodies must overlap where they meet: model each one reaching through the corner");
       const ob = ov.boundingBox.bounds as [Vec3, Vec3];
+      if (f.kind === "tenon") {
+        const plan = tenonPlan(ob, A.boundingBox.bounds as [Vec3, Vec3], B.boundingBox.bounds as [Vec3, Vec3], { thick: f.tenonThick && f.tenonThick > 0 ? f.tenonThick : undefined, shoulder: f.shoulder, depth: f.depth, rounded: f.rounded }, f.clearance);
+        const make = (s: TenonSolid): Shape3D => {
+          const [a, b] = s.box;
+          let x = makeBox(a, b) as Shape3D;
+          for (const e of s.ends) x = fuzzyBoolean("fuse", x, makeCylinder(e.r, len(e.along), e.at, norm(e.along)) as Shape3D);
+          return x;
+        };
+        const kept = fuzzyBoolean("common", make(plan.keepA), ov);
+        bodies.set(f.a, fuzzyBoolean("cut", A, fuzzyBoolean("cut", ov, kept)));
+        bodies.set(f.b, fuzzyBoolean("cut", B, make(plan.cutB)));
+        return;
+      }
       const tabs = f.kind === "tabs" ? { width: f.tabWidth ?? Math.max(...[0, 1, 2].map((k) => ob[1][k] - ob[0][k])) / Math.max(1, Math.round(f.count)) / 2 } : undefined;
       const plan = jointPlan(ob, A.boundingBox.bounds as [Vec3, Vec3], f.count, f.clearance, ang, tabs);
       const solid = (list: { pts: Vec3[]; along: Vec3 }[]): Shape3D => list.map((q) => basicFaceExtrusion(makePolygon(q.pts), new Vector(q.along)) as Shape3D).reduce((x, y) => fuzzyBoolean("fuse", x, y));
@@ -6441,6 +6454,17 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const deep = len(sub(hi, lo)) + 2;
       const at = (u: number, v: number): Vec3 => add(f.plane.origin, add(add(scale(X, u), scale(Y, v)), n));
       const k = f.kerf / 2;
+      if (f.mode === "kerfs") {
+        const spec = { thick: f.thick ?? 0, skin: f.skin ?? 0, kerf: f.kerf, angle: f.angle ?? 90, radius: f.radius ?? 0, spacing: f.spacing };
+        const depth = kerfPlan(spec).depth;
+        const L = f.length / 2 + 1;
+        const at2 = (u: number, v: number): Vec3 => add(f.plane.origin, add(add(scale(X, u), scale(Y, v)), scale(n, 0.5)));
+        const grooves = kerfLines(spec).map((v) => basicFaceExtrusion(makePolygon([at2(-L, v - k), at2(L, v - k), at2(L, v + k), at2(-L, v + k)]), new Vector(scale(n, -(depth + 0.5)))) as Shape3D);
+        const cut = fuzzyBoolean("cut", body, makeCompound(grooves) as unknown as Shape3D);
+        if (isEmpty(cut)) throw new Error("The grooves took the whole plate");
+        bodies.set(f.body, cut);
+        return;
+      }
       const slots = hingeSlots(f).map((q) => basicFaceExtrusion(makePolygon([at(q.u0, q.v - k), at(q.u1, q.v - k), at(q.u1, q.v + k), at(q.u0, q.v + k)]), new Vector(scale(n, -deep))) as Shape3D);
       if (!slots.length) throw new Error("No slot fits in the band: a wider band, or shorter slots");
       const cut = fuzzyBoolean("cut", body, makeCompound(slots) as unknown as Shape3D);

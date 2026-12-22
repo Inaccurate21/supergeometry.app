@@ -55,3 +55,46 @@ export function hingeSlots(s: HingeSpec): HingeSlot[] {
   }
   return out;
 }
+
+/**
+ * Kerf bending: grooves sawn or routed across the inside of a plate, short of its far face (`skin` left), so it bends
+ * round a radius - each groove closes up as it bends. For a bend of `angle` degrees round `radius` (inside), the band
+ * is as long as the skin's arc and the grooves together take up what the inside loses: as many as that needs at
+ * `kerf` wide each. Our own.
+ */
+export interface KerfSpec {
+  thick: number;
+  skin: number;
+  kerf: number;
+  angle: number;
+  radius: number;
+  /** At most this far apart (missing: no limit): more grooves, each closing less, for a smoother curve. */
+  spacing?: number;
+}
+
+export function kerfFault(s: KerfSpec): string | null {
+  if (!(s.thick > 0)) return "Tap the plate's face first";
+  if (!(s.skin > 0 && s.skin < s.thick)) return `The wood left is from 0 to ${+s.thick.toFixed(2)} mm (the plate's thickness)`;
+  if (!(s.kerf > 0)) return "The grooves need a width";
+  if (!(s.angle > 0 && s.angle <= 360)) return "The bend is from 0 to 360 degrees";
+  if (!(s.radius >= 0)) return "The radius can't be less than 0";
+  return null;
+}
+
+export function kerfPlan(s: KerfSpec): { width: number; count: number; pitch: number; depth: number; gap: number } {
+  const bad = kerfFault(s);
+  if (bad) throw new Error(bad);
+  const th = (s.angle * Math.PI) / 180;
+  const width = th * (s.radius + s.thick - s.skin / 2);
+  const closes = th * (s.thick - s.skin / 2);
+  const count = Math.max(1, Math.ceil(closes / s.kerf - 1e-9), s.spacing && s.spacing > 0 ? Math.ceil(width / s.spacing - 1e-9) : 1);
+  const pitch = width / count;
+  if (pitch <= s.kerf + 1e-9) throw new Error("The grooves would touch: a bigger radius, or wider grooves");
+  return { width, count, pitch, depth: s.thick - s.skin, gap: pitch - s.kerf };
+}
+
+/** The grooves' middles across the band (v, from its middle). */
+export function kerfLines(s: KerfSpec): number[] {
+  const { width, count, pitch } = kerfPlan(s);
+  return Array.from({ length: count }, (_, i) => -width / 2 + (i + 0.5) * pitch);
+}

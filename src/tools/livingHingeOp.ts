@@ -4,6 +4,7 @@ import type { LivingHingeFeature, PlaneDef, Vec3 } from "../doc/types";
 import { add, cross, dot, norm, scale, sub } from "../geom";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp, type Slot } from "./featureOp";
+import { kerfFault, kerfPlan } from "../kernel/livingHinge";
 import type { AppContext } from "./tool";
 
 export class LivingHingeOp extends FeatureOp<LivingHingeFeature> {
@@ -34,6 +35,12 @@ export class LivingHingeOp extends FeatureOp<LivingHingeFeature> {
         }
         this.face = { plane: info.plane, pts };
         this.feature.body = hit.body;
+        // The plate's thickness: how far its body goes behind the face.
+        const n = norm(info.plane.normal);
+        let deep = 0;
+        for (let i = 0; i < b.positions.length; i += 3) deep = Math.max(deep, -dot(sub([b.positions[i], b.positions[i + 1], b.positions[i + 2]], info.plane.origin), n));
+        this.feature.thick = Math.round(deep * 1000) / 1000;
+        if (this.feature.mode === "kerfs") this.feature.skin = Math.min(this.feature.skin ?? 1.5, Math.round(this.feature.thick * 0.25 * 100) / 100);
         this.place(this.longSide(info.plane, pts));
         return true;
       },
@@ -69,12 +76,56 @@ export class LivingHingeOp extends FeatureOp<LivingHingeFeature> {
   }
 
   protected hint(): string {
+    if (this.feature.mode === "kerfs") return "Tap the inside face of the plate (the side the bend closes on): grooves across it, short of the far face, let it bend round the radius.";
     return "Tap the plate's flat face: rows of slots across its middle let it bend there. Turn: the slots the other way.";
   }
 
   protected items(): PanelItem[] {
     const f = this.feature;
+    const mode: PanelItem = {
+      type: "choice",
+      label: "Kind",
+      value: f.mode ?? "slots",
+      options: [
+        { id: "slots", label: "Slots through (laser)" },
+        { id: "kerfs", label: "Grooves for a bend (kerfs)" },
+      ],
+      onChange: (id) => {
+        f.mode = id === "kerfs" ? "kerfs" : undefined;
+        if (f.mode === "kerfs") {
+          f.angle = f.angle ?? 90;
+          f.radius = f.radius ?? 50;
+          f.spacing = f.spacing ?? 10;
+          f.skin = f.skin ?? Math.min(1.5, Math.round((f.thick ?? 6) * 0.25 * 100) / 100);
+          f.kerf = f.kerf < 1 ? 3 : f.kerf;
+        }
+        this.render();
+        this.update();
+      },
+    };
+    if (f.mode === "kerfs") {
+      const spec = { thick: f.thick ?? 0, skin: f.skin ?? 0, kerf: f.kerf, angle: f.angle ?? 90, radius: f.radius ?? 0, spacing: f.spacing };
+      let info = kerfFault(spec) ?? "";
+      if (!info)
+        try {
+          const k = kerfPlan(spec);
+          info = `${k.count} grooves ${+k.depth.toFixed(2)} mm deep, every ${+k.pitch.toFixed(2)} mm; band ${+k.width.toFixed(1)} mm wide`;
+        } catch (e) {
+          info = e instanceof Error ? e.message : String(e);
+        }
+      return [
+        mode,
+        this.num("Bend angle", "angle", "angle", { min: 1 }),
+        this.num("Inside radius", "radius", "length", { min: 0 }),
+        this.num("Wood left", "skin", "length", { min: 0.1 }),
+        this.num("Groove width (blade)", "kerf", "length", { min: 0.1 }),
+        this.num("At most apart (0: fewest)", "spacing", "length", { min: 0 }),
+        { type: "chips", label: "Grooves", chips: [], empty: info },
+        { type: "button", label: "Turn 90°", icon: "rotateAxis", onClick: () => (this.face && this.place(cross(norm(f.plane.normal), norm(f.plane.xDir))), this.render(), this.update()) },
+      ];
+    }
     return [
+      mode,
       this.num("Band width", "width", "length", { min: 0.1 }),
       this.num("Slot length", "slot", "length", { min: 0.1 }),
       this.num("Bridge", "bridge", "length", { min: 0.1 }),

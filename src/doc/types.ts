@@ -1231,7 +1231,7 @@ export interface BoxJointFeature extends FeatureBase {
   a: string;
   b: string;
   /** "tabs": tabs and slots - the first plate's tabs (count of them, `tabWidth` wide) through closed slots in the second. */
-  kind: "finger" | "dovetail" | "tabs";
+  kind: "finger" | "dovetail" | "tabs" | "tenon";
   count: number;
   /** The gap left between the two (mm), split between both sides of each finger. */
   clearance: number;
@@ -1239,6 +1239,12 @@ export interface BoxJointFeature extends FeatureBase {
   angle?: number;
   /** Tabs and slots: each tab's width (mm; missing: half the length each tab has). */
   tabWidth?: number;
+  /** Mortise and tenon (kernel/boxJoint.ts tenonPlan): the tenon's thickness (missing: a third of the rail's), the
+   *  shoulder each side (missing: an eighth of the rail's width), how deep (0 or missing: through), round ends. */
+  tenonThick?: number;
+  shoulder?: number;
+  depth?: number;
+  rounded?: boolean;
 }
 
 /**
@@ -1255,6 +1261,16 @@ export interface LivingHingeFeature extends FeatureBase {
   bridge: number;
   pitch: number;
   kerf: number;
+  /** "kerfs": grooves across the inside, short of the far face, for a bend (kernel/livingHinge.ts kerfPlan): the
+   *  plate's `thick`ness, the wood left (`skin`), the bend's `angle` (degrees) and inside `radius`; the band's width and
+   *  the grooves follow from them. Missing: slots through. */
+  mode?: "slots" | "kerfs";
+  thick?: number;
+  skin?: number;
+  angle?: number;
+  radius?: number;
+  /** Kerfs: at most this far apart (missing: as few as close up). */
+  spacing?: number;
 }
 
 export interface PrintSplitFeature extends FeatureBase {
