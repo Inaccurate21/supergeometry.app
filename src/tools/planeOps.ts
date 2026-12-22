@@ -4,6 +4,7 @@
 //   Perpendicular to Edge at Point – same, on a body edge, at the point you pick on it.
 //   Through Edge at Angle          – contains a straight edge, turned about it from a face.
 //   Parallel to Face at Point      – a face's direction, moved to a point.
+//   Tangent to Face at Point       – touching a round face (a cylinder, a ball) where it is tapped.
 // The plane is worked out from the picks and kept (it can be redone from History).
 
 import { Vector3 } from "three";
@@ -13,6 +14,7 @@ import { entityWorldPolylines } from "../sketch/curves";
 import type { PanelItem } from "../ui/ui";
 import type { PickHit } from "../view/viewport";
 import { FeatureOp, type Slot } from "./featureOp";
+import { surfaceAt } from "../view/surfaceNormal";
 import { circleAxis, planeSlot, pointSlot } from "./slots";
 import type { AppContext, Sel } from "./tool";
 
@@ -282,5 +284,46 @@ export class FacePointPlaneOp extends PlaneFromPicks {
   }
   protected hint(): string {
     return "Tap a face or plane to copy its direction, then the point the new plane goes through.";
+  }
+}
+
+/** Touching a round face (a shaft, a ball, a cone) where it is tapped: square to the surface there. */
+export class TangentPlaneOp extends PlaneFromPicks {
+  private hit: { body: string; face: number; point: Vec3 } | null = null;
+  constructor(app: AppContext) {
+    super(app, "Plane Tangent", "tangent");
+    this.undoKeeps = ["hit"];
+    this.slots = [
+      {
+        label: "Face (tap where the plane touches it)",
+        describe: () => (this.hit ? "Face" : "Tap a round face"),
+        filled: () => !!this.hit,
+        pick: { profiles: false, curves: false, planes: false, edges: false, vertices: false },
+        rejectHint: "Tap a face of a body",
+        shows: () => (this.hit ? [{ kind: "face", body: this.hit.body, face: this.hit.face }] : []),
+        accept: (hit: PickHit) => {
+          if (hit.kind !== "face") return false;
+          this.hit = { body: hit.body, face: hit.face, point: hit.point };
+          this.sync();
+          return true;
+        },
+      },
+    ];
+    this.finishWhenPicked = true;
+  }
+  protected make(): PlaneDef | null {
+    const h = this.hit;
+    const mesh = h && this.app.view.body(h.body);
+    const s = mesh && surfaceAt(mesh, h.face, h.point);
+    return s ? { origin: s.at, normal: s.normal, xDir: xDirFor(s.normal) } : null;
+  }
+  protected square(): PlaneFeature["shown"] {
+    const p = this.make();
+    const info = this.hit && this.app.view.body(this.hit.body)?.faces[this.hit.face];
+    const size = info?.round ? info.round.r * 3 : info?.bend ? info.bend.r * 3 : undefined;
+    return p ? { at: p.origin, ...(size ? { size } : {}) } : undefined;
+  }
+  protected hint(): string {
+    return "Tap a round face (a shaft, a hole, a ball) where the plane should touch it.";
   }
 }

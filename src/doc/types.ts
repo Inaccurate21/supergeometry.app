@@ -617,7 +617,7 @@ export interface SplitFeature extends FeatureBase {
 
 /** Construction plane. Optionally follows a face (offset along its normal). */
 /** How a construction plane was made (its mark on screen says so). */
-export type PlaneKind = "offset" | "mid" | "3pt" | "curve" | "perp" | "angle" | "parallel";
+export type PlaneKind = "offset" | "mid" | "3pt" | "curve" | "perp" | "angle" | "parallel" | "tangent";
 
 export interface PlaneFeature extends FeatureBase {
   type: "plane";

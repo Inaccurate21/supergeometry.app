@@ -8662,5 +8662,13 @@
  "Tap the plate with the tabs, then the plate it goes into (modelled reaching through it): the first keeps tabs, the second gets a slot for each.": "Kliknij płytę z występami, potem płytę, w którą wchodzi (zamodelowaną tak, by przez nią przechodziła): pierwsza zachowa występy, druga dostanie szczelinę na każdy.",
  "At least 1 tab": "Co najmniej 1 występ",
  "A tab is from 0 to {0} mm wide here (the length shared by the tabs, less the clearance)": "Występ może tu mieć od 0 do {0} mm szerokości (długość przypadająca na jeden występ minus luz)",
- "Number of tabs": "Liczba występów"
+ "Number of tabs": "Liczba występów",
+ "Tangent to Round Face": "Styczna do powierzchni okrągłej",
+ "touching a shaft, a hole or a ball where tapped": "dotyka wałka, otworu lub kuli w klikniętym miejscu",
+ "Plane Tangent": "Płaszczyzna styczna",
+ "Face (tap where the plane touches it)": "Ściana (kliknij, gdzie płaszczyzna ma jej dotykać)",
+ "Tap a round face": "Kliknij okrągłą ścianę",
+ "Tap a face of a body": "Kliknij ścianę bryły",
+ "Tap a round face (a shaft, a hole, a ball) where the plane should touch it.": "Kliknij okrągłą ścianę (wałek, otwór, kulę) tam, gdzie płaszczyzna ma jej dotykać.",
+ "Tangent Plane": "Styczna"
 }

@@ -394,6 +394,42 @@ await item(47, "Utwórz › Połączenie na wczepy › Wpust i występ – pół
   return `a base 100×40×6 and a shelf 80×5×50 through it; Wpust i występ, 3 występy po 12, luz ${gap}: shelf ${shelfV} mm³ (keeps 3 tabs), base ${baseV} mm³ (3 closed slots) - volumes now ${v1}`;
 }, { sketch: false });
 
+// L67: tangent plane -----------------------------------------------------------------------------------------------
+await item(67, "Konstrukcja › Płaszczyzna › Styczna – dotyka walca ⌀20 tam, gdzie kliknięto", async () => {
+  await menu(P(), "Utwórz", "Bryły podstawowe", "Walec");
+  await sleep(400);
+  await field("Średnica", 20);
+  await field("Wysokość", 30);
+  await click(P(), P().locator(".dialog:visible button", { hasText: /^\s*(Utwórz|OK)\s*$/ }).first());
+  await P().evaluate(() => window.sg.idle(30000));
+  await click(P(), P().locator("button.right-btn:visible", { hasText: "Dopasuj" }).first()).catch(() => {});
+  await sleep(900);
+  await menu(P(), "Konstrukcja", "Płaszczyzna", "Styczna");
+  await sleep(600);
+  // The side of the shaft facing the eye, halfway up.
+  const at = await P().evaluate(() => {
+    const v = window.sg.app.view;
+    const cam = v.cam.camera;
+    const a = Math.atan2(cam.position.y, cam.position.x);
+    const p = cam.position.clone().set(10 * Math.cos(a), 10 * Math.sin(a), 15).project(cam);
+    const r = v.canvas.getBoundingClientRect();
+    return { x: Math.round(r.left + ((p.x + 1) / 2) * r.width), y: Math.round(r.top + ((1 - p.y) / 2) * r.height), a };
+  });
+  await P().mouse.click(at.x, at.y);
+  await sleep(900);
+  const done = P().locator("button.sn-done:visible").first();
+  if (await done.count()) await click(P(), done);
+  await P().evaluate(() => window.sg.idle(30000));
+  await sleep(700);
+  const f = await P().evaluate(() => window.sg.app.store.doc.features.filter((x) => x.type === "plane").at(-1));
+  check(f && f.kind === "tangent", `plane ${JSON.stringify(f)}`);
+  const o = f.plane.origin, n = f.plane.normal;
+  const r = Math.hypot(o[0], o[1]);
+  const radial = (n[0] * o[0] + n[1] * o[1]) / r;
+  check(Math.abs(r - 10) < 1e-6 && Math.abs(n[2]) < 1e-6 && Math.abs(radial - 1) < 1e-6 && o[2] > 5 && o[2] < 25, `origin ${o}, normal ${n}`);
+  return `a shaft ⌀20 × 30, Styczna tapped on its side: a plane through (${o.map((v) => v.toFixed(2))}), ${r.toFixed(6)} from the axis, square to the radius (normal ${n.map((v) => v.toFixed(3))})`;
+}, { sketch: false });
+
 const failed = t.finish([]);
 writeFileSync(join(SHOTS, ONLY.length ? `compare-01-only-${ONLY.join("-")}-results.json` : "compare-01-results.json"), JSON.stringify({ results, blocked: [...new Set(blocked)] }, null, 1));
 if (D) await D.browser.close();

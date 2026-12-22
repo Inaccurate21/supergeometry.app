@@ -8,7 +8,7 @@ import { eachFileName, exportBodies, exportName, fileNameOf, projectFileName, pr
 import { nameProblem, renameVariable } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis, edgeAxis } from "./tools/slots";
-import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, ThreePointPlaneOp } from "./tools/planeOps";
+import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, TangentPlaneOp, ThreePointPlaneOp } from "./tools/planeOps";
 import { PlanesAxisOp, TwoPointAxisOp, surfaceAxis } from "./tools/axisOps";
 import { ImprintOp, WrapOp } from "./tools/wrapOps";
 import { DocStore, newId, parseProject, renameBodies } from "./doc/store";
@@ -2683,6 +2683,7 @@ export class App implements AppContext {
               { id: "perp", label: "Perpendicular to Edge at Point", short: "Perpendicular", icon: "planePerp", run: () => this.setTool(new CurvePointPlaneOp(this, true)) },
               { id: "angle", label: "Through Edge at Angle", short: "At Angle", icon: "planeAngle", run: () => this.setTool(new EdgeAnglePlaneOp(this)) },
               { id: "parallel", label: "Parallel to Face at Point", short: "Parallel", icon: "planeParallel", run: () => this.setTool(new FacePointPlaneOp(this)) },
+              { id: "tangent", label: "Tangent to Round Face", short: "Tangent Plane", icon: "planeCurve", sub: "touching a shaft, a hole or a ball where tapped", run: () => this.setTool(new TangentPlaneOp(this)) },
             ],
           },
           {
