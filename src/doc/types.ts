@@ -318,6 +318,8 @@ export interface SketchRepeat {
   /** Circular: the point they go round, and the angle they are spread over (degrees; 360: all the way). */
   at?: Vec2;
   angle?: number;
+  /** Copies taken out by hand, each `<copy>-<its original's id>`: left out when the copies are made again. */
+  out?: string[];
 }
 
 /** A closed shape of a sketch filled with a pattern (Fill Pattern). */

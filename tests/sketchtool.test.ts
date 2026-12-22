@@ -1336,4 +1336,27 @@ for (const id of ["rect-diagonal", "rect-3pt"]) {
   }
 }
 
+// A pattern whose count follows a variable, one of its copies deleted: it stays out when a size or the count changes.
+// (It came back at the next change, and was cut.)
+{
+  const A = makeApp([
+    { id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "h", kind: "circle", center: [20, 0], radius: 2 }], repeats: [{ id: "P", src: ["h"], kind: "circular", count: 4, countExpr: "n", at: [0, 0], angle: 360 }] },
+  ]);
+  const { resolveDoc } = await import("../src/doc/params");
+  const at = (n: string) => {
+    A.store.commit((d: any) => { d.variables = [{ name: "n", expr: n }]; resolveDoc(d); });
+    return sketchOf(A).entities.map((e: any) => ((Math.round((Math.atan2(e.center[1], e.center[0]) * 180) / Math.PI) + 360) % 360)).sort((a: number, b: number) => a - b).join();
+  };
+  const four = at("4");
+  A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+  await A.settle();
+  A.toolItem("select").run();
+  A.click(-22, 0);
+  A.key("Delete");
+  await A.settle();
+  const left = at("4");
+  const six = at("6"), two = at("2"), again = at("4");
+  check("a copy of a counted pattern deleted: left out from then on, whatever the count", four === "0,90,180,270" && left === "0,90,270" && six === "0,60,180,240,300" && two === "0,180" && again === "0,90,270", { four, left, six, two, again });
+}
+
 done();

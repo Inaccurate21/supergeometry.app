@@ -77,7 +77,7 @@ import { showConstraintList, type ConstraintRow } from "./constraintList";
 import type { ToolPointer } from "../view/input";
 import { dotMaterial, sketchToWorld } from "../view/viewport";
 import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withoutFills } from "../sketch/fill";
-import { applyRepeats, REPEAT_MOST } from "../sketch/repeat";
+import { applyRepeats, notedOut, REPEAT_MOST, withSwapped } from "../sketch/repeat";
 import { edgeRefOf, edgesOfFace, hitToSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tool";
 import { showGuide } from "../ui/toolDemo";
 
@@ -6216,7 +6216,7 @@ export class SketchTool implements Tool {
   private followRepeats(entities: SketchEntity[], cs: SketchConstraint[], swap: (id: string) => string[] | undefined): { entities: SketchEntity[]; constraints: SketchConstraint[]; repeats: SketchRepeat[] } | null {
     const reps = this.sketch?.repeats;
     if (!reps?.some((r) => r.src.some((s) => swap(s)))) return null;
-    const repeats = reps.map((r) => (r.src.some((s) => swap(s)) ? { ...r, src: r.src.flatMap((s) => swap(s) ?? [s]) } : r)).filter((r) => r.src.length);
+    const repeats = reps.map((r) => (r.src.some((s) => swap(s)) ? withSwapped(r, swap) : r)).filter((r) => r.src.length);
     const again = applyRepeats(entities, cs, repeats, true);
     return { entities: again?.entities ?? entities, constraints: again?.constraints ?? cs, repeats };
   }
@@ -6236,7 +6236,7 @@ export class SketchTool implements Tool {
 
   private commit(entities: SketchEntity[], constraints: SketchConstraint[] = this.constraints, follow: EdgeLink[] = [], fills: SketchFill[] | undefined = this.sketch?.fills, repeats: SketchRepeat[] | undefined = this.sketch?.repeats): void {
     // (A pattern that follows a count, all its originals deleted: it is no more - its copies stay as plain curves.)
-    if (repeats?.length) repeats = repeats.filter((r) => r.src.some((id) => entities.some((e) => e.id === id)));
+    if (repeats?.length) repeats = notedOut(repeats.filter((r) => r.src.some((id) => entities.some((e) => e.id === id))), this.entities, entities);
     const also = this.alsoFeatures;
     this.alsoFeatures = null;
     // The shapes change: a picked region's arrow would point at the old one.
@@ -6812,7 +6812,7 @@ export class SketchTool implements Tool {
     // them. (It kept only the first piece: the copies lost their ties, and the next count made copies of half the curve.)
     const reps = this.sketch?.repeats;
     if (reps?.some((r) => r.src.includes(id))) {
-      const repeats = reps.map((r) => (r.src.includes(id) ? { ...r, src: r.src.flatMap((s) => (s === id ? out.parts : [s])) } : r));
+      const repeats = reps.map((r) => (r.src.includes(id) ? withSwapped(r, (s) => (s === id ? out.parts : undefined)) : r));
       const again = applyRepeats(out.entities, cs, repeats, true);
       return this.commit(again?.entities ?? out.entities, again?.constraints ?? cs, [], this.sketch?.fills, repeats);
     }
