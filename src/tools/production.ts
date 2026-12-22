@@ -83,7 +83,7 @@ export class CutLayoutTool implements Tool {
 
   constructor(
     private app: AppContext,
-    private source: { faces?: FaceRef[]; bodies?: string[] },
+    private source: { faces?: FaceRef[]; bodies?: string[]; pieces?: { step: string; body: string } },
   ) {}
 
   enter(): void {

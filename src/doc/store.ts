@@ -91,6 +91,7 @@ export const LABELS: Record<FeatureType, string> = {
   frame: "Frame",
   mold: "Mould",
   printSplit: "Split for Printing",
+  bodyCut: "Cut into Pieces",
   gear: "Gear",
   generator: "Generated Part",
   supports: "Print Supports",

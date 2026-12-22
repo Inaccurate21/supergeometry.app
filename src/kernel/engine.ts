@@ -82,6 +82,7 @@ import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pull
 import { bevelSizes, centreDistance, gearFault, gearOutline, helicalTwist, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot, wormSizes } from "./gear";
 import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { planBolt } from "../doc/bolts";
+import { cutsAlong, layersOf, sheetWay } from "./pieces";
 import { cabinetBoards, cabinetCutList, cabinetSpec } from "./woodGen";
 import { jointPlan, tenonPlan, type TenonSolid } from "./boxJoint";
 import { hingeSlots, kerfLines, kerfPlan } from "./livingHinge";
@@ -1015,7 +1016,10 @@ export async function query(features: Feature[], kind: string, args: unknown): P
         if (!body) throw new Error("That body is not there");
         flatOf(resolveFace(body, ref), body, ref.body);
       }
-      for (const id of (a.bodies as string[]) ?? []) {
+      // (`pieces`: {step, body} - all a step cut a body into: Cut into Pieces' panels or layers, however many.)
+      const pieces = a.pieces as { step: string; body: string } | undefined;
+      const ids = [...((a.bodies as string[]) ?? []), ...(pieces ? [...ctx.bodies.keys()].filter((k) => k === pieces.body || k.startsWith(`${pieces.step}:`)) : [])];
+      for (const id of ids) {
         const body = ctx.bodies.get(id);
         if (!body) throw new Error("That body is not there");
         let best: Face | null = null;
@@ -6480,6 +6484,77 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const cut = fuzzyBoolean("cut", body, makeCompound(slots) as unknown as Shape3D);
       if (isEmpty(cut)) throw new Error("The slots took the whole plate");
       bodies.set(f.body, cut);
+      return;
+    }
+    case "bodyCut": {
+      const body = need(bodies, f.body);
+      const [lo, hi] = body.boundingBox.bounds as [Vec3, Vec3];
+      const pieces: Shape3D[] = [];
+      if (f.mode === "panels") {
+        const size = [0, 1, 2].map((k) => hi[k] - lo[k]);
+        const order = [0, 1, 2].sort((x, y) => size[y] - size[x]);
+        const [ka, kb] = order;
+        const way = sheetWay(size[ka], size[kb], Number(f.sheetW ?? 2440), Number(f.sheetH ?? 1220));
+        const eq = f.equal !== false;
+        const ca = [lo[ka] - 1, ...cutsAlong(size[ka], way.alongA, eq).map((x) => lo[ka] + x), hi[ka] + 1];
+        const cb = [lo[kb] - 1, ...cutsAlong(size[kb], way.alongB, eq).map((x) => lo[kb] + x), hi[kb] + 1];
+        for (let i = 0; i + 1 < ca.length; i++)
+          for (let j = 0; j + 1 < cb.length; j++) {
+            const a: Vec3 = [lo[0] - 1, lo[1] - 1, lo[2] - 1];
+            const b: Vec3 = [hi[0] + 1, hi[1] + 1, hi[2] + 1];
+            a[ka] = ca[i];
+            b[ka] = ca[i + 1];
+            a[kb] = cb[j];
+            b[kb] = cb[j + 1];
+            const piece = fuzzyBoolean("common", body, makeBox(a, b) as Shape3D);
+            if (!isEmpty(piece) && Math.abs(volumeOf(piece)) > 1e-6) pieces.push(piece);
+          }
+        editNotes.push(`${pieces.length} panels, each at most ${+way.alongA.toFixed(1)} × ${+way.alongB.toFixed(1)} mm`);
+      } else {
+        const pl = f.plane ?? { origin: lo, xDir: [1, 0, 0], normal: [0, 0, 1] };
+        const n = norm(pl.normal);
+        if (!(len(n) > 0.5)) throw new Error("Pick the plane the layers lie on");
+        const X = norm(pl.xDir);
+        const Y = cross(n, X);
+        const corners = [lo[0], hi[0]].flatMap((x) => [lo[1], hi[1]].flatMap((y) => [lo[2], hi[2]].map((z) => [x, y, z] as Vec3)));
+        const along = corners.map((c) => dot(sub(c, pl.origin), n));
+        const t = Number(f.thick ?? 3);
+        const starts = layersOf(Math.min(...along), Math.max(...along), t);
+        const R = len(sub(hi, lo)) + 10;
+        const mid = scale(add(lo, hi), 0.5);
+        const c0 = sub(mid, scale(n, dot(sub(mid, pl.origin), n)));
+        const slab = (s0: number, s1: number): Shape3D => {
+          const at = (u: number, v: number): Vec3 => add(add(c0, scale(n, s0)), add(scale(X, u), scale(Y, v)));
+          return basicFaceExtrusion(makePolygon([at(-R, -R), at(R, -R), at(R, R), at(-R, R)]), new Vector(scale(n, s1 - s0))) as Shape3D;
+        };
+        for (const s0 of starts) {
+          let layer: Shape3D | null = null;
+          if (f.flat !== false) {
+            // Its outline the body's at the layer's middle, made straight-sided: what a sheet is cut to.
+            const e = Math.min(0.005, t / 100);
+            const m = s0 + t / 2;
+            const thin = fuzzyBoolean("common", body, slab(m - e, m + e));
+            if (isEmpty(thin)) continue;
+            const parts: Shape3D[] = [];
+            for (const face of thin.faces) {
+              if (face.geomType !== "PLANE") continue;
+              const fn = norm(face.normalAt().toTuple() as Vec3);
+              const at = dot(sub(face.center.toTuple() as Vec3, pl.origin), n);
+              if (dot(fn, n) > -0.999 || Math.abs(at - (m - e)) > 1e-4) continue;
+              const moved = face.clone().translate(scale(n, s0 - (m - e))) as Face;
+              parts.push(basicFaceExtrusion(moved, new Vector(scale(n, t))) as Shape3D);
+            }
+            if (parts.length) layer = parts.reduce((x, y) => fuzzyBoolean("fuse", x, y));
+          } else {
+            const cut = fuzzyBoolean("common", body, slab(s0, s0 + t));
+            if (!isEmpty(cut) && Math.abs(volumeOf(cut)) > 1e-6) layer = cut;
+          }
+          if (layer) pieces.push(layer);
+        }
+        editNotes.push(`${pieces.length} layers ${+t.toFixed(2)} mm thick`);
+      }
+      if (!pieces.length) throw new Error("Nothing of the body was left to cut");
+      pieces.forEach((p, i) => bodies.set(i ? `${f.id}:${i + 1}` : f.body, p));
       return;
     }
     case "printSplit": {
@@ -15638,6 +15713,11 @@ function bodyNames(features: Feature[], ids: string[], numbers: Map<string, numb
   let freeforms = 0;
   for (const id of order) {
     const f = features.find((x) => x.id === baseId(id));
+    if (f?.type === "bodyCut") {
+      const k = Number(/:(\d+)$/.exec(id)?.[1] ?? 1);
+      out.set(id, `${f.mode === "panels" ? "Panel" : "Layer"} ${k}`);
+      continue;
+    }
     if (f?.type === "generator" && f.kind === "cabinet") {
       // (A cabinet's boards by what they are: Left side, Shelf 2, Door.)
       try {

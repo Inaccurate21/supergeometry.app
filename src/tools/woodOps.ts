@@ -1,0 +1,74 @@
+// Cut into Pieces as a tool: Panels (a panel too big for one sheet, cut into pieces that each fit) or Layers (a shape
+// cut into sheets to cut out and stack, glued). Tap the body; for layers the plane they lie on (XY by default); then
+// the sizes. Lay out for cutting: done, and the pieces laid on sheets for the laser or CNC.
+import type { BodyCutFeature } from "../doc/types";
+import type { PanelItem } from "../ui/ui";
+import { FeatureOp } from "./featureOp";
+import { CutLayoutTool } from "./production";
+import { planeSlot } from "./slots";
+import type { AppContext } from "./tool";
+
+export class BodyCutOp extends FeatureOp<BodyCutFeature> {
+  readonly id = "bodyCut";
+
+  constructor(app: AppContext, body: string, mode: BodyCutFeature["mode"], existing?: BodyCutFeature) {
+    const draft: BodyCutFeature =
+      mode === "panels"
+        ? { ...app.store.newIdentity("bodyCut", "Panels"), type: "bodyCut", body, mode, sheetW: 2440, sheetH: 1220, equal: true }
+        : { ...app.store.newIdentity("bodyCut", "Layers"), type: "bodyCut", body, mode, plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, thick: 3, flat: true };
+    super(app, draft, existing);
+    const f = this.feature;
+    this.slots = [
+      {
+        label: "Body",
+        describe: () => (f.body ? (app.view.body(f.body)?.name ?? "Body") : "Tap the body"),
+        filled: () => !!f.body,
+        pick: { profiles: false, planes: false, axes: false },
+        shows: () => (f.body ? [{ kind: "body", body: f.body }] : []),
+        accept: (hit) => (hit.kind === "face" || hit.kind === "edge" ? ((f.body = hit.body), true) : false),
+      },
+      ...(f.mode === "slices" ? [planeSlot(app, "Layers lie on", () => f.plane ?? null, (p) => (f.plane = p), { named: existing ? undefined : "XY plane" })] : []),
+    ];
+    this.active = f.body ? -1 : 0;
+  }
+
+  protected hint(): string {
+    return this.feature.mode === "panels"
+      ? "Tap a panel too big for one sheet: it is cut into pieces that each fit, across its two biggest sides, the sheet turned whichever way needs fewer."
+      : "Tap the body, and the plane its layers lie on: it is cut into layers as thick as the sheet, each straight-sided (its outline the body's at its middle), to cut out and glue in a stack.";
+  }
+
+  protected items(): PanelItem[] {
+    const f = this.feature;
+    const layout: PanelItem = {
+      type: "button",
+      label: "Done, lay out for cutting",
+      icon: "sheet",
+      onClick: () => {
+        if (!this.ready()) return;
+        const id = f.id;
+        const first = f.body;
+        this.done();
+        // The pieces as they come once built: the body's id, then this step's.
+        this.app.setTool(new CutLayoutTool(this.app, { pieces: { step: id, body: first } }));
+      },
+    };
+    if (f.mode === "panels")
+      return [
+        this.num("Sheet length", "sheetW", "length", { min: 1 }),
+        this.num("Sheet width", "sheetH", "length", { min: 1 }),
+        { type: "toggle", label: "All pieces alike (else full sheets, and the rest)", value: f.equal !== false, onChange: (v) => ((f.equal = v), this.render(), this.update()) },
+        layout,
+      ];
+    return [
+      this.num("Layer thickness (the sheet)", "thick", "length", { min: 0.1 }),
+      { type: "toggle", label: "Straight-sided (to cut from sheet)", value: f.flat !== false, onChange: (v) => ((f.flat = v), this.render(), this.update()) },
+      layout,
+    ];
+  }
+
+  protected ready(): boolean {
+    const f = this.feature;
+    return !!f.body && (f.mode === "panels" ? (f.sheetW ?? 0) > 0 && (f.sheetH ?? 0) > 0 : (f.thick ?? 0) > 0 && !!f.plane);
+  }
+}

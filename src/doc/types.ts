@@ -1273,6 +1273,25 @@ export interface LivingHingeFeature extends FeatureBase {
   spacing?: number;
 }
 
+/**
+ * A body cut into many (kernel: engine "bodyCut"): `panels` - into a grid of pieces each no bigger than a sheet
+ * (`sheetW` × `sheetH`, across its two biggest sides; `equal`: all alike, else full sheets and what is left); `slices` -
+ * into layers `thick` along the plane's normal, from the plane on (`flat`: each layer straight-sided, its outline the
+ * body's at its middle, to cut from sheet; else as the body is there). The first piece keeps the body's id, the rest
+ * are `${id}:2`, `${id}:3`...
+ */
+export interface BodyCutFeature extends FeatureBase {
+  type: "bodyCut";
+  body: string;
+  mode: "panels" | "slices";
+  sheetW?: number;
+  sheetH?: number;
+  equal?: boolean;
+  plane?: PlaneDef;
+  thick?: number;
+  flat?: boolean;
+}
+
 export interface PrintSplitFeature extends FeatureBase {
   type: "printSplit";
   body: string;
@@ -1662,6 +1681,7 @@ export type Feature =
   | SupportsFeature
   | MoldFeature
   | PrintSplitFeature
+  | BodyCutFeature
   | BoxJointFeature
   | LivingHingeFeature
   | FrameFeature
