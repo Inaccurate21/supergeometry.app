@@ -290,3 +290,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 ## Wdrożone z listy porównania (do listy zmian następnego wydania)
 - L35 Kod QR w szkicu (Rysuj › Kod QR): tekst lub link (także z polskimi literami) jako zamknięte obrysy do wyciągnięcia lub wycięcia; rozmiar, środek, korekcja błędów. Testy: tests/qrsketch.test.ts (10/10), tests/browser/compare-01.real.mjs L35, L36.
 - L26 Profil skrzydła (Rysuj › Profil skrzydła): przekrój według czterocyfrowego kodu (0012, 2412…), cięciwa, kąt, krawędź natarcia; jedna zamknięta krzywa do wyciągnięcia. Testy: tests/airfoil.test.ts (8/8), compare-01 L26.
+
+## Pomysł właściciela na później (22.12.2026): analiza przepływu powietrza (aerodynamika)
+- Obok analizy nacisku (siła na powierzchnię) dodać analizę strumienia powietrza opływającego bryłę: linie prądu, ciśnienie na ścianach kolorami, opór i siła nośna (np. dla profilu skrzydła z L26, śmigła, obudowy z wentylatorem).
+- Na później – nie wdrażać przed małymi pozycjami z listy i plikami .f3d. Przed startem: rozpoznać otwarte solvery na licencji zgodnej z naszą (bez patentów), sprawdzić, co da się policzyć w przeglądarce i na telefonie.
