@@ -18,7 +18,7 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
 - L42 wypełnienie przestrzeni między ścianami, L43 bryła otaczająca (prostopadłościan/walec).
 - L45 żebro siatkowe, L53 kieszeń na wkładkę (magnes, nakrętka), L55 wypełnij wnękę.
 
-## Etap 3 – generatory do druku – W TOKU (zatwierdzony 22.12)
+## Etap 3 – generatory do druku – ZROBIONY 22.12 (czeka na zatwierdzenie)
 - L115 pojemniki i podstawy w siatce 42 mm, L113 łożyska do druku, L114 wielowypusty,
   L112 koła cykloidalne, koronowe, latarniowe, tarcze hipocykloidalne, L107 wzorzec pasowań do wydruku.
 

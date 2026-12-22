@@ -245,7 +245,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L104 | Wymuszenie i blokada podpór na wybranych ścianach | MC | **✓** | zrobione 22.12 (etap 1) |
 | L105 | Ściana na stół (wybór ściany leżącej na stole) | SC, MC | **✓** | zrobione 22.12 (etap 1) |
 | L106 | Analiza druku (nawisy, cienkie ścianki razem) | MC | ~ | |
-| L107 | Dostrajanie pasowań drukowanych (wzorzec do wydruku) | MC | ✗ | |
+| L107 | Dostrajanie pasowań drukowanych (wzorzec do wydruku) | MC | **✓** | zrobione 22.12 (Wzorzec pasowań) |
 | L108 | Filament: warianty na drukarkę i dyszę | MC | ✗ | |
 | L109 | Toczenie na tokarce (CAM) | MC | ✗ | mamy frezowanie 2.5D |
 | L110 | Laser na ścianach zakrzywionych (walce, stożki) | MC | ✗ | |
@@ -254,10 +254,10 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 ### J. Elementy gotowe i generatory
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
-| L112 | Koła cykloidalne, koronowe, latarniowe, tarcze hipocykloidalne | MC | ✗ | mamy walcowe, ślimak, stożkowe, zębatkę |
-| L113 | Łożyska do wydruku | MC | ✗ | |
-| L114 | Wielowypusty na wałku | SC, MC | ✗ | |
-| L115 | Pojemniki i podstawy w systemie siatki 42 mm | MC | ✗ | bardzo popularne w druku |
+| L112 | Koła cykloidalne, koronowe, latarniowe, tarcze hipocykloidalne | MC | **✓** | zrobione 22.12: przekładnia cykloidalna, koło latarniowe, koło koronowe |
+| L113 | Łożyska do wydruku | MC | **✓** | zrobione 22.12 (kulkowe, drukowane złożone) |
+| L114 | Wielowypusty na wałku | SC, MC | **✓** | zrobione 22.12 (ISO 14 i własne, z piastą) |
+| L115 | Pojemniki i podstawy w systemie siatki 42 mm | MC | **✓** | zrobione 22.12 |
 | L116 | Siłowniki pneumatyczne, profile aluminiowe, elementy z katalogów | MC, FC | ~ | mamy części znormalizowane |
 | L117 | Konstrukcje drewniane (meble, szafki, ramy z bali) | MC | ✗ | |
 | L118 | Ramy: zaślepka, blacha montażowa, cięcie rury pod rurę z szablonem DXF | SC | ~ | mamy ramy i wycięcie |
@@ -294,10 +294,11 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 
 ## 7. Stan na 22.12.2026 (wieczór)
 
-Z 129 pozycji listy: **25 mamy** (w tym L33, L58, L70, które okazały się już u nas), **43 częściowo** (w tym L1 – prawie całe), **61 brak**.
+Z 129 pozycji listy: **30 mamy** (w tym L33, L58, L70, które okazały się już u nas), **43 częściowo** (w tym L1 – prawie całe), **56 brak**.
 Od rana zrobione: L21, L26, L35, L41, L44, L46, L47, L67, L89, L120, L122, a L1 (pliki .f3d/.f3z) prawie w całości.
 Etap 1 planu (PLAN-ETAPOW.md, druk 3D): L12, L13, L102, L104, L105.
 Etap 2 planu (bryły): L40, L42, L43, L45, L53, L55.
+Etap 3 planu (generatory do druku): L107, L112, L113, L114, L115.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
@@ -309,11 +310,11 @@ Etap 2 planu (bryły): L40, L42, L43, L45, L53, L55.
 | F. Blacha i tworzywa | 0 | 4 | 5 |
 | G. Złożenia i ruch | 1 | 3 | 8 |
 | H. Analiza | 0 | 3 | 7 |
-| I. Druk 3D i produkcja | 3 | 2 | 5 |
-| J. Elementy gotowe i generatory | 0 | 3 | 5 |
+| I. Druk 3D i produkcja | 4 | 2 | 4 |
+| J. Elementy gotowe i generatory | 4 | 3 | 1 |
 | K. Wygląd, widok, render | 2 | 1 | 3 |
 | L. Praca, historia, ustawienia | 0 | 3 | 1 |
-| **Razem** | **25** | **43** | **61** |
+| **Razem** | **30** | **43** | **56** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -334,8 +335,8 @@ Etap 2 planu (bryły): L40, L42, L43, L45, L53, L55.
 - **F. Blacha i tworzywa**: L71 Przetłoczenie (bead), L73 Wciskane elementy złączne (nakrętki/kołki w blachę), L74 Kołnierz po ścieżce, L75 Perforacja (otwory w siatce na blasze), L76 Rozpoznaj blachę w zwykłej bryle
 - **G. Złożenia i ruch**: L80 Grupa sztywna, L81 Przegub „jak zbudowane” (bez przesuwania części), L83 Znajdź granice przegubu (do kolizji), L84 Wykres ruchu (położenie/prędkość w czasie) i ślad punktu, L85 Zestawy kontaktów (które części mogą się stykać), L86 Symulacja fizyczna, L87 Elastyczne podzespoły, pozy złożenia, L90 Nadpisanie masy komponentu
 - **H. Analiza**: L92 Linie odbicia (mapa otoczenia), L93 Krzywe izoparametryczne na ścianach, L94 Najmniejszy promień, L95 Dostępność narzędzia (z których stron frez dojdzie), L96 Sprawdzenie symetrii, L98 Przegląd parametru (seria wariantów i porównanie), L99 Stosy otworów (otwory w osi przez kilka części)
-- **I. Druk 3D i produkcja**: L107 Dostrajanie pasowań drukowanych (wzorzec do wydruku), L108 Filament: warianty na drukarkę i dyszę, L109 Toczenie na tokarce (CAM), L110 Laser na ścianach zakrzywionych (walce, stożki), L111 Plasterkowanie na warstwy do lasera (section stack)
-- **J. Elementy gotowe i generatory**: L112 Koła cykloidalne, koronowe, latarniowe, tarcze hipocykloidalne, L113 Łożyska do wydruku, L114 Wielowypusty na wałku, L115 Pojemniki i podstawy w systemie siatki 42 mm, L117 Konstrukcje drewniane (meble, szafki, ramy z bali)
+- **I. Druk 3D i produkcja**: L108 Filament: warianty na drukarkę i dyszę, L109 Toczenie na tokarce (CAM), L110 Laser na ścianach zakrzywionych (walce, stożki), L111 Plasterkowanie na warstwy do lasera (section stack)
+- **J. Elementy gotowe i generatory**: L117 Konstrukcje drewniane (meble, szafki, ramy z bali)
 - **K. Wygląd, widok, render**: L121 Okluzja otoczenia (AO) w widoku, L123 Kilka widoków naraz, połączone kamery, L124 Render ze śledzeniem promieni
 - **L. Praca, historia, ustawienia**: L128 Zgłoś problem z aplikacji
 
@@ -354,7 +355,6 @@ Etap 2 planu (bryły): L40, L42, L43, L45, L53, L55.
 - **L. Praca, historia, ustawienia**: L126 Foldery na osi czasu, zależności cechy, L127 Profile ustawień (zapisz/wczytaj zestaw), L129 Kursy w aplikacji (kilka minut każdy)
 
 ### Propozycja na następne kroki
-1. Średnie, bardzo przydatne: L115 pojemniki w siatce
-   42 mm, L113 łożyska do druku, L114 wielowypusty, L112 koła cykloidalne itd., L94 najmniejszy
+1. Średnie, bardzo przydatne: L94 najmniejszy
    promień, L92 linie odbicia, L96 sprawdzenie symetrii, L27 przekrój siatki jako szkic.
 2. Duże: L2–L4 (Parasolid XT i pliki, które go zawierają), P7 symulacja, P12 render, P10, P13, P14.
