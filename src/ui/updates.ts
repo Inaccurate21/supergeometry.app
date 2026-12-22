@@ -34,6 +34,7 @@ export const UPDATES: Update[] = [
     fixed: [
       "Variables: the button under More opens them every time, and All Variables has a name, a value and a bin for each. Rename and delete them right there; what used a deleted one keeps its size.",
       "Strength: the result moves up when you open Way or Plastic, so it no longer covers what you pick from.",
+      "Shell on a loft with open ends, such as a square to round duct: the wall is as thick as you asked right up to the opening. It was too thick at the wide end and too thin at the narrow one. Shells you already have stay as they are.",
       "Cuts and joins with balls, cones and slanted cylinders: a few came out with a little too much or too little left. More of them are right now, and the app tells you when it can see that one is not.",
       "A second window left open no longer brings an old version of a project back.",
       "When a cut leaves a body in pieces, no piece is lost by a mirror, a pattern or a linked copy, and each keeps its name when a size changes.",
