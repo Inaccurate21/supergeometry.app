@@ -197,15 +197,15 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 ### F. Blacha i tworzywa
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
-| L71 | Przetłoczenie (bead) | SC | ✗ | |
-| L72 | Połączenie narożników blachy (corner join / relief) | SC | ~ | |
-| L73 | Wciskane elementy złączne (nakrętki/kołki w blachę) | SC | ✗ | |
-| L74 | Kołnierz po ścieżce | SC, FC | ✗ | |
-| L75 | Perforacja (otwory w siatce na blasze) | SC | ✗ | |
-| L76 | Rozpoznaj blachę w zwykłej bryle | SC | ✗ | |
-| L77 | Tabela gięcia (eksport) i biblioteka reguł blachy | SC, MC | ~ | mamy K-factor |
+| L71 | Przetłoczenie (bead) | SC | **✓** | zrobione 22.12: wzdłuż linii szkicu, zaokrąglone końce, blacha zachowuje grubość |
+| L72 | Połączenie narożników blachy (corner join / relief) | SC | **✓** | zrobione 22.12: narożniki zamknięte dwóch kołnierzy 90° ze szczeliną; podcięcia przy skróconych |
+| L73 | Wciskane elementy złączne (nakrętki/kołki w blachę) | SC | **✓** | zrobione 22.12: nakrętki, kołki, tuleje M2.5–M8, otwór montażowy, min. grubość blachy |
+| L74 | Kołnierz po ścieżce | SC, FC | **✓** | zrobione 22.12 (Kołnierz po krawędziach: wokół obrzeża, narożniki ukosowane – do spawania, bez rozwinięcia) |
+| L75 | Perforacja (otwory w siatce na blasze) | SC | **✓** | zrobione 22.12: okrągłe, kwadratowe, sześciokątne, podłużne; rzędy przesunięte, margines, obrót |
+| L76 | Rozpoznaj blachę w zwykłej bryle | SC | **✓** | zrobione 22.12: grubość, gięcia, promienie, rozwinięcie i tabela gięć |
+| L77 | Tabela gięcia (eksport) i biblioteka reguł blachy | SC, MC | **✓** | zrobione 22.12: tabela gięć CSV (naddatek, potrącenie), reguły materiałów w kołnierzu |
 | L78 | Ponowne zagięcie (refold) i odgięcie części | SC, FC | ~ | |
-| L79 | Tworzywa: „Rest” (wybranie pod drugą część), reguły ścianek | SC | ~ | mamy słupek, zatrzask, wręg |
+| L79 | Tworzywa: „Rest” (wybranie pod drugą część), reguły ścianek | SC | **✓** | zrobione 22.12 (Wybranie pod część z luzem); mamy słupek, zatrzask, wręg, analizę grubości ścianek |
 
 ### G. Złożenia i ruch
 | # | Funkcja | Kto | My | Uwagi |
@@ -301,6 +301,7 @@ Etap 2 planu (bryły): L40, L42, L43, L45, L53, L55.
 Etap 3 planu (generatory do druku): L107, L112, L113, L114, L115.
 Etap 4 planu (analiza): L92–L100.
 Etap 6 planu (drewno, CNC, laser): L48, L49, L50, L52, L110, L111; częściowo L109, L117.
+Etap 7 planu (blacha i tworzywa): L71–L77, L79; L78 nadal częściowo.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
@@ -309,14 +310,14 @@ Etap 6 planu (drewno, CNC, laser): L48, L49, L50, L52, L110, L111; częściowo L
 | C. Bryły | 15 | 3 | 1 |
 | D. Powierzchnie | 0 | 3 | 5 |
 | E. Geometria konstrukcyjna | 2 | 2 | 0 |
-| F. Blacha i tworzywa | 0 | 4 | 5 |
+| F. Blacha i tworzywa | 8 | 1 | 0 |
 | G. Złożenia i ruch | 1 | 3 | 8 |
 | H. Analiza | 9 | 1 | 0 |
 | I. Druk 3D i produkcja | 6 | 3 | 1 |
 | J. Elementy gotowe i generatory | 4 | 4 | 0 |
 | K. Wygląd, widok, render | 2 | 1 | 3 |
 | L. Praca, historia, ustawienia | 0 | 3 | 1 |
-| **Razem** | **55** | **36** | **38** |
+| **Razem** | **63** | **33** | **33** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -334,7 +335,6 @@ Etap 6 planu (drewno, CNC, laser): L48, L49, L50, L52, L110, L111; częściowo L
 - **B. Szkic**: L32 Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu), L37 Szkic główny dla kilku komponentów
 - **C. Bryły**: L51 Gięcie bryły wzdłuż osi (flex)
 - **D. Powierzchnie**: L59 Powierzchnia brzegowa (boundary) z 3–4 krawędzi, L61 Dopasuj powierzchnię do krawędzi (match), L62 Powierzchnia środkowa (midsurface), L63 Morfowanie / wygładzanie (fair) powierzchni, L64 Przywróć przyciętą powierzchnię (untrim)
-- **F. Blacha i tworzywa**: L71 Przetłoczenie (bead), L73 Wciskane elementy złączne (nakrętki/kołki w blachę), L74 Kołnierz po ścieżce, L75 Perforacja (otwory w siatce na blasze), L76 Rozpoznaj blachę w zwykłej bryle
 - **G. Złożenia i ruch**: L80 Grupa sztywna, L81 Przegub „jak zbudowane” (bez przesuwania części), L83 Znajdź granice przegubu (do kolizji), L84 Wykres ruchu (położenie/prędkość w czasie) i ślad punktu, L85 Zestawy kontaktów (które części mogą się stykać), L86 Symulacja fizyczna, L87 Elastyczne podzespoły, pozy złożenia, L90 Nadpisanie masy komponentu
 - **I. Druk 3D i produkcja**: L108 Filament: warianty na drukarkę i dyszę
 - **K. Wygląd, widok, render**: L121 Okluzja otoczenia (AO) w widoku, L123 Kilka widoków naraz, połączone kamery, L124 Render ze śledzeniem promieni
@@ -346,7 +346,7 @@ Etap 6 planu (drewno, CNC, laser): L48, L49, L50, L52, L110, L111; częściowo L
 - **C. Bryły**: L54 Siatka komórek (cell grid) jako cecha, L56 Klon bryły (powiązana kopia), L57 Wyrównaj (Align) bryłę do bryły
 - **D. Powierzchnie**: L60 Przejście powierzchni (blend) z ciągłością G1/G2, L65 Odwróć normalną powierzchni, L66 Fazka/zaokrąglenie między powierzchniami
 - **E. Geometria konstrukcyjna**: L68 Płaszczyzna przez 2 krawędzie / przez oś i punkt / przez punkt prostopadle do linii, L69 Punkty: na ścieżce, średnia punktów, krawędź∩płaszczyzna, 3 płaszczyzny, 2 krawędzie, środek okręgu/kuli
-- **F. Blacha i tworzywa**: L72 Połączenie narożników blachy (corner join / relief), L77 Tabela gięcia (eksport) i biblioteka reguł blachy, L78 Ponowne zagięcie (refold) i odgięcie części, L79 Tworzywa: „Rest” (wybranie pod drugą część), reguły ścianek
+- **F. Blacha i tworzywa**: L78 Ponowne zagięcie (refold) i odgięcie części
 - **G. Złożenia i ruch**: L82 Zębatka–zębnik, krzywka jako przeguby z przełożeniem, L88 Edycja komponentu w miejscu, wyodrębnij do pliku, L91 Zapamiętaj / przywróć położenie
 - **H. Analiza**: L101 Okno porównania z drugim plikiem
 - **I. Druk 3D i produkcja**: L103 Malowanie ścian na kolory filamentów / regiony druku, L106 Analiza druku (nawisy, cienkie ścianki razem), L109 Toczenie na tokarce (CAM)

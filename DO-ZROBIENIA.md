@@ -26,6 +26,13 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
   - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
+## Z etapu 7 – większe (przeniesione 22.12)
+- L78 odgięcie części gięć i ponowne zagięcie (cięcia robione na rozwinięciu przenoszone na bryłę).
+- Kołnierz po krawędziach z podcięciami narożnymi zamiast ukosu (żeby dało się go rozwinąć).
+- Przetłoczenia: kształt trapezowy i „żaluzje” (louver), przetłoczenie punktowe (dimple).
+- Elementy wciskane: tabela producenta do wyboru (długości kołków i tulei w szeregach), gwint jako gwint kosmetyczny.
+- Reguły ścianek tworzyw (grubość nominalna, żebro ≤ 60% ścianki, pochylenia) jako jedno sprawdzenie.
+
 ## Z etapu 6 – większe (przeniesione 22.12, do zrobienia w osobnych krokach)
 - Panele: złącza między panelami (puzzle / jaskółczy ogon / łączniki) zamiast samego cięcia.
 - Warstwy: otwory pozycjonujące (na kołki) i numery na każdej warstwie.

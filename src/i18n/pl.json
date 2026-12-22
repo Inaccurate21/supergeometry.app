@@ -9518,5 +9518,7 @@
  "The flange could not be joined to the sheet (do the edges run round one face's rim?)": "Nie udało się połączyć kołnierza z blachą (czy krawędzie biegną wokół obrzeża jednej ściany?)",
  "Pick two different bodies: the one cut, and the part it is cut for": "Wybierz dwie różne bryły: wycinaną i część, pod którą jest wycinana",
  "The part could not be grown by that clearance (smaller?)": "Nie udało się powiększyć części o ten luz (mniejszy?)",
- "The part does not reach into the body: nothing to cut": "Część nie wchodzi w bryłę: nie ma czego wyciąć"
+ "The part does not reach into the body: nothing to cut": "Część nie wchodzi w bryłę: nie ma czego wyciąć",
+ "Left open": "Otwarte",
+ "Closed up": "Zamknięte"
 }

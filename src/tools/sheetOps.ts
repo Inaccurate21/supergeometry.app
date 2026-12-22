@@ -109,8 +109,8 @@ export class FlangeOp extends FeatureOp<FlangeFeature> {
               type: "choice",
               label: "Corners",
               options: [
-                { id: "open", label: "Open" },
-                { id: "closed", label: "Closed" },
+                { id: "open", label: "Left open" },
+                { id: "closed", label: "Closed up" },
               ],
               value: f.corner ?? "open",
               onChange: (id: string) => ((f.corner = id === "closed" ? "closed" : undefined), (f.cornerGap = id === "closed" ? (f.cornerGap ?? 0.2) : undefined), this.render(), this.update()),
