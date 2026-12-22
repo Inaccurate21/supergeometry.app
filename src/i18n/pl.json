@@ -9146,5 +9146,9 @@
  "Pick curves with open ends": "Zaznacz krzywe z otwartymi końcami",
  "Check again": "Sprawdź ponownie",
  "An outline with open ends makes no profile to extrude: join its ends (Coincident) or close the gaps.": "Obrys z otwartymi końcami nie tworzy profilu do wyciągnięcia: połącz końce (Zbieżne) albo zamknij szczeliny.",
- "Curves not held completely can still be dragged: add sizes (Dimension) or constraints to hold them, or fix them.": "Krzywe nie w pełni związane można jeszcze przeciągać: dodaj wymiary (Wymiar) lub wiązania albo je zablokuj."
+ "Curves not held completely can still be dragged: add sizes (Dimension) or constraints to hold them, or fix them.": "Krzywe nie w pełni związane można jeszcze przeciągać: dodaj wymiary (Wymiar) lub wiązania albo je zablokuj.",
+ "Arc, 3 points": "Łuk, 3 punkty",
+ "Arc slot (3 points)": "Rowek łukowy (3 punkty)",
+ "One end's centre placed. Now tap a point the slot's middle line runs through.": "Środek jednego końca postawiony. Teraz kliknij punkt, przez który biegnie linia środkowa rowka.",
+ "Now tap the centre of the other rounded end.": "Teraz kliknij środek drugiego zaokrąglonego końca."
 }

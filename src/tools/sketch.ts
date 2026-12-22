@@ -93,7 +93,7 @@ import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withou
 import { applyRepeats, REPEAT_MOST } from "../sketch/repeat";
 import { gridOutlines, qrModules, type QrLevel } from "../sketch/qrOutline";
 import { nacaPoints } from "../sketch/airfoil";
-import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, sketchReport, smallGaps, spiralPoints } from "../sketch/sketchExtras";
+import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, arcSlotCurves, sketchReport, smallGaps, spiralPoints } from "../sketch/sketchExtras";
 import { pickFile } from "../io/insert";
 import { sketchApart, type Clip, type ClipSketch } from "../doc/clip";
 import { edgeRefOf, edgesOfFace, hitToSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tool";
@@ -238,7 +238,7 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer" | "dogbone", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette" | "section" | "faceCurves", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
+const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer" | "dogbone", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center" | "arc3", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette" | "section" | "faceCurves", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge" };
 
 /** The last equation curve typed: the next starts from it. */
 let equationMemory = { x: "20*cos(t)", y: "10*sin(t)", t0: "0", t1: "2*pi", n: "48" };
@@ -251,7 +251,7 @@ const fillMemory: Omit<SketchFill, "id" | "at"> = { kind: "lines", spacing: 5, a
  * The way each tool draws (Rectangle: Center, Diagonal...) survives a reload:
  * a window drawn all by centre rectangles came back to Diagonal halfway through.
  */
-const VARIANTS: Record<string, readonly string[]> = { line: ["2pt", "mid"], ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center"], rect: ["diagonal", "center", "3pt", "mid"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer", "dogbone"], trim: ["cut", "join"], split: ["middle", "point"], project: ["edges", "silhouette", "section", "faceCurves"], polygon: ["inscribed", "circumscribed", "edge"] };
+const VARIANTS: Record<string, readonly string[]> = { line: ["2pt", "mid"], ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center", "arc3"], rect: ["diagonal", "center", "3pt", "mid"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer", "dogbone"], trim: ["cut", "join"], split: ["middle", "point"], project: ["edges", "silhouette", "section", "faceCurves"], polygon: ["inscribed", "circumscribed", "edge"] };
 try {
   const saved = JSON.parse(localStorage.getItem("sg.sketchVariants") ?? "{}") as Record<string, string>;
   for (const [k, v] of Object.entries(saved)) if (VARIANTS[k]?.includes(v)) (memory as unknown as Record<string, string>)[k] = v;
@@ -1925,7 +1925,7 @@ export class SketchTool implements Tool {
       t("rect", "Rectangle", "rect", "R", { sub: { diagonal: "Diagonal", center: "Center", "3pt": "3 Points", mid: "From a side's middle" }[memory.rect], children: variant("rect", "rect", [["center", "Center"], ["diagonal", "Diagonal"], ["3pt", "3 Points"], ["mid", "From a side's middle"]]) }),
       t("circle", "Circle", "circle", "C", { sub: { center: "Center", "2pt": "2 Points", "3pt": "3 Points" }[memory.circle], children: variant("circle", "circle", [["center", "Center"], ["2pt", "2 Points"], ["3pt", "3 Points"]]) }),
       t("ellipse", "Ellipse", "ellipse", undefined, { sub: { center: "Center", axis: "Axis ends", box: "In a box" }[memory.ellipse], children: variant("ellipse", "ellipse", [["center", "Center"], ["axis", "Axis ends"], ["box", "In a box (2 corners)"]]) }),
-      t("slot", "Slot", "slot", undefined, { sub: { cc: "Centre to centre", overall: "Overall", center: "Center" }[memory.slot], children: variant("slot", "slot", [["cc", "Centre to centre"], ["overall", "Overall (end to end)"], ["center", "Center"]]) }),
+      t("slot", "Slot", "slot", undefined, { sub: { cc: "Centre to centre", overall: "Overall", center: "Center", arc3: "Arc, 3 points" }[memory.slot], children: variant("slot", "slot", [["cc", "Centre to centre"], ["overall", "Overall (end to end)"], ["center", "Center"], ["arc3", "Arc slot (3 points)"]]) }),
       t("point", "Point", "sketchPoint"),
       t("dimension", "Dimension", "dimension", undefined, { sub: "a size held on what you tap" }),
       {
@@ -2222,6 +2222,8 @@ export class SketchTool implements Tool {
     const typed = isTouchDevice ? "or type it in Values" : "or type it";
     const k = this.kind;
     // (The second point down: what the third is. The whole way was said again, from the first tap.)
+    if (k === "slot" && memory.slot === "arc3" && this.pts.length === 2) return "Now tap the centre of the other rounded end.";
+    if (k === "slot" && memory.slot === "arc3" && this.pts.length === 3) return `Now tap to set the width, ${typed}.`;
     if (this.pts.length === 2) {
       if (k === "arc" && memory.arc === "center") return `Start placed. Now tap where the arc ends, ${typed}.`;
       if (k === "arc") return "Both ends placed. Now tap or drag to bend it.";
@@ -2246,6 +2248,7 @@ export class SketchTool implements Tool {
     if (k === "ellipse" && memory.ellipse === "box") return "First corner placed. Now tap the opposite corner of the box round it.";
     if (k === "ellipse" && memory.ellipse === "axis") return "One end placed. Now tap the other end of its long axis.";
     if (k === "ellipse") return `Centre placed. Now tap the end of one axis, ${typed}.`;
+    if (k === "slot" && memory.slot === "arc3") return "One end's centre placed. Now tap a point the slot's middle line runs through.";
     if (k === "slot") return memory.slot === "overall" ? "One end placed. Now tap the other end of the slot." : memory.slot === "center" ? "Middle placed. Now tap the centre of one rounded end." : "One centre placed. Now tap the centre of the other rounded end.";
     return undefined;
   }
@@ -5941,7 +5944,7 @@ export class SketchTool implements Tool {
     // Slot: its two points, then its width.
     if (k === "slot") {
       this.pts.push(pt);
-      if (this.pts.length >= 3) {
+      if (this.pts.length >= (memory.slot === "arc3" ? 4 : 3)) {
         const out = this.buildSlot(this.pts);
         this.pts = [];
         this.locks = {};
@@ -6771,6 +6774,7 @@ export class SketchTool implements Tool {
       const out = this.buildSlot([...this.pts, c]);
       if (out) ghosts.push(...out.es);
       else if (this.pts.length === 1) this.drawGhosts([{ id: "slot-axis", kind: "line", a: this.pts[0], b: c }], 0xffc23d, true);
+      else if (memory.slot === "arc3" && this.pts.length === 2) this.drawGhosts([{ id: "slot-axis", kind: "arc", a: this.pts[0], m: this.pts[1], b: c }], 0xffc23d, true);
     }
     if (!keepLineDim && !(this.kind === "line" && this.pts.length && c)) this.hideLineDim();
     // The points a shape has so far, each a yellow dot: on a phone a rectangle's centre was not shown once the finger
@@ -8096,6 +8100,7 @@ export class SketchTool implements Tool {
    * a point its side runs through): two lines and two half circles, joined and tangent, and its centre line.
    */
   private buildSlot(pts: Vec2[]): { es: SketchEntity[]; cs: SketchConstraint[] } | null {
+    if (memory.slot === "arc3") return this.buildArcSlot(pts);
     const [p0, p1, p2] = pts;
     if (!p0 || !p1) return null;
     const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
@@ -8135,6 +8140,24 @@ export class SketchTool implements Tool {
     ];
     if (this.locks.w !== undefined) cs.push({ id: uid(), type: "dim", curves: [end1.id], prop: "radius", value: r });
     return { es: [top, end1, bot, end0, axis], cs };
+  }
+
+  /**
+   * An arc slot through three points: the centre of one rounded end, a point its middle line runs through, the centre
+   * of the other end - then a point its side runs through (its width). Two arcs round one centre, two half circles at
+   * the ends, joined and tangent, and its middle line (construction).
+   */
+  private buildArcSlot(pts: Vec2[]): { es: SketchEntity[]; cs: SketchConstraint[] } | null {
+    const [p0, pm, p1, pw] = pts;
+    if (!p0 || !pm || !p1) return null;
+    const k = arcFrom3(p0, pm, p1);
+    if (!k) return null;
+    // Half its width: how far the fourth point is off the middle line (before it, an eighth of the end-to-end span).
+    let r = pw ? Math.abs(Math.hypot(pw[0] - k.c[0], pw[1] - k.c[1]) - k.r) : Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 8;
+    if (this.locks.w !== undefined) r = this.locks.w / 2;
+    const out = arcSlotCurves(p0, pm, p1, r, uid);
+    if (out && this.locks.w !== undefined) out.cs.push({ id: uid(), type: "dim", curves: [out.es[1].id], prop: "radius", value: r });
+    return out;
   }
 
   private tapSplit(id: string, uv: Vec2, atTap: boolean): void {

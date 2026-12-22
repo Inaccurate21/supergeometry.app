@@ -5,6 +5,7 @@
 import type { PointRef, SketchConstraint, SketchEntity, Vec2, Vec3 } from "../doc/types";
 import { entityPrims, evalPrim, primSegments } from "./curves";
 import { definedCurves, pointsOf } from "./constraints";
+import { arcFrom3 } from "./curves";
 import { connectedChain, rotateXf, transformEntity, type Xf } from "./edit";
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -336,4 +337,49 @@ export function pastedCurves(entities: SketchEntity[], constraints: SketchConstr
     return out;
   });
   return { entities: es, constraints: cs };
+}
+
+// ------------------------------------------------------------ arc slot
+
+/**
+ * An arc slot through three points - the centre of one rounded end, a point its middle line runs through, the centre
+ * of the other end - and half its width `r`: two arcs round one centre, a half circle at each end, joined and tangent,
+ * and its middle line (construction). Null when the points are in a line or the slot would be wider than its bend.
+ */
+export function arcSlotCurves(p0: Vec2, pm: Vec2, p1: Vec2, r: number, newId: () => string): { es: SketchEntity[]; cs: SketchConstraint[] } | null {
+  const k = arcFrom3(p0, pm, p1);
+  if (!k || !(r > 1e-9) || r >= k.r) return null;
+  const out = (q: Vec2, d: number): Vec2 => {
+    const L = Math.hypot(q[0] - k.c[0], q[1] - k.c[1]);
+    return [k.c[0] + ((q[0] - k.c[0]) / L) * (k.r + d), k.c[1] + ((q[1] - k.c[1]) / L) * (k.r + d)];
+  };
+  // Each end's half circle bulges away from the slot: along the middle line's way out at that end.
+  const cap = (q: Vec2, toward: Vec2): Vec2 => {
+    const t: Vec2 = [-(q[1] - k.c[1]), q[0] - k.c[0]];
+    const L = Math.hypot(t[0], t[1]);
+    const s = (toward[0] - q[0]) * t[0] + (toward[1] - q[1]) * t[1] > 0 ? -1 : 1;
+    return [q[0] + (t[0] / L) * r * s, q[1] + (t[1] / L) * r * s];
+  };
+  const outer: SketchEntity = { id: newId(), kind: "arc", a: out(p0, r), m: out(pm, r), b: out(p1, r) };
+  const end1: SketchEntity = { id: newId(), kind: "arc", a: out(p1, r), m: cap(p1, pm), b: out(p1, -r) };
+  const inner: SketchEntity = { id: newId(), kind: "arc", a: out(p1, -r), m: out(pm, -r), b: out(p0, -r) };
+  const end0: SketchEntity = { id: newId(), kind: "arc", a: out(p0, -r), m: cap(p0, pm), b: out(p0, r) };
+  const axis: SketchEntity = { id: newId(), kind: "arc", a: p0, m: pm, b: p1, construction: true };
+  const co = (e1: string, q1: string, e2: string, q2: string): SketchConstraint => ({ id: newId(), type: "coincident", pts: [{ e: e1, p: q1 }, { e: e2, p: q2 }] });
+  const cs: SketchConstraint[] = [
+    co(outer.id, "b", end1.id, "a"),
+    co(end1.id, "b", inner.id, "a"),
+    co(inner.id, "b", end0.id, "a"),
+    co(end0.id, "b", outer.id, "a"),
+    co(axis.id, "a", end0.id, "c"),
+    co(axis.id, "b", end1.id, "c"),
+    { id: newId(), type: "concentric", curves: [outer.id, axis.id] },
+    { id: newId(), type: "concentric", curves: [inner.id, axis.id] },
+    { id: newId(), type: "tangent", curves: [outer.id, end1.id] },
+    { id: newId(), type: "tangent", curves: [inner.id, end1.id] },
+    { id: newId(), type: "tangent", curves: [inner.id, end0.id] },
+    { id: newId(), type: "tangent", curves: [outer.id, end0.id] },
+    { id: newId(), type: "equal", curves: [end0.id, end1.id] },
+  ];
+  return { es: [outer, end1, inner, end0, axis], cs };
 }
