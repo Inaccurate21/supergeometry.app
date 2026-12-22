@@ -216,7 +216,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - **„Format stopni” (Dziesiętny / Minuty) nic nie zmienia** (poz. 158): wybór się zapisuje i zostaje, ale żadne miejsce programu go nie czyta - kąty są zawsze dziesiętne (np. Analiza pochylenia pokazuje „1.5°” także przy „Minuty (27° 15′)”). Do zrobienia: formatowanie kątów wszędzie, gdzie są pokazywane (wymiary, pola, suwaki, pomiar) - więcej niż drobna poprawka; albo usunąć tę opcję.
 - **Zauważone przy pisaniu testu (poz. 133), do sprawdzenia**: stuknięcie palcem tuż przy dolnej krawędzi prostopadłościanu zamieniło prostokąt jego szkicu na cztery linie (operacja „Rectangle to lines” w historii cofania). W widoku nic się nie zmienia, a pierwsze Cofnij po tym cofa tylko tę zamianę - wygląda, jakby Cofnij nic nie zrobiło. Do decyzji, czy samo zaznaczanie (bez edycji szkicu) powinno zmieniać szkic.
 
-## Propozycje z porównania (21.12.2026, PORÓWNANIE.md) – ZATWIERDZONE 22.12 („to co napisałeś już chcę”), wdrażać po kolei; pełna lista L1–L129 w PORÓWNANIE.md, część 2 - do decyzji właściciela
+## Propozycje z porównania (21.12.2026, PORÓWNANIE.md) – ZATWIERDZONE 22.12 („to co napisałeś już chcę”), wdrażać po kolei; pełna lista L1–L129 w PORÓWNANIE.md, część 2
 - [ ] **P1** Otwieranie plików .f3d/.f3z – etap 1: same bryły (czytnik B-rep z otwartego kodu MIT, do WASM lub przepisany w TS).
 - [ ] **P2** .f3d – etap 2: szkice z wiązaniami i wymiarami oraz parametry jako nasze zmienne.
 - [ ] **P3** .f3d – etap 3: oś czasu jako nasze cechy, bryła z pliku jako zapas tam, gdzie krok się nie da odtworzyć.
@@ -286,3 +286,6 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
   - poz. 371, 372: pole „Jako” jest teraz wyborem (Krzywa/Linie/Punkty), a test szuka pola tekstowego.
 - Do sprawdzenia: poz. 119 (Powiększenie na skok kółka) – test nie znajduje suwaka (przekroczony czas). Przyczyna jeszcze nieznana.
 - Środowisko testu, nie aplikacja: poz. 367 szuka czcionki pod ścieżką z Windows (C:/Windows/Fonts/arial.ttf).
+
+## Wdrożone z listy porównania (do listy zmian następnego wydania)
+- L35 Kod QR w szkicu (Rysuj › Kod QR): tekst lub link (także z polskimi literami) jako zamknięte obrysy do wyciągnięcia lub wycięcia; rozmiar, środek, korekcja błędów. Testy: tests/qrsketch.test.ts (10/10), tests/browser/compare-01.real.mjs L35, L36.

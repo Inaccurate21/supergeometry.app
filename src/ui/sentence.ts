@@ -211,7 +211,7 @@ const WAY_END = 130;
 
 const SK_GROUPS: { id: string; label: string; icon: IconName; tools: string[] }[] = [
   // (Construction near the end: the switch for the lines drawn next. 3D Sketch last: a way of drawing of its own, not on the sketch's plane.)
-  { id: "draw", label: "Draw", icon: "line", tools: ["line", "rect", "circle", "arc", "spline", "polygon", "ellipse", "slot", "point", "dimension", "autoDims", "text", "spiral", "pointsList", "project", "fill", "construction", "bodyDraw"] },
+  { id: "draw", label: "Draw", icon: "line", tools: ["line", "rect", "circle", "arc", "spline", "polygon", "ellipse", "slot", "point", "dimension", "autoDims", "text", "spiral", "pointsList", "qrCode", "project", "fill", "construction", "bodyDraw"] },
   { id: "modify", label: "Modify", icon: "trim", tools: ["trim", "fillet", "offset", "offsetSides", "extend", "break", "join", "split", "align", "closeGaps"] },
   { id: "transform", label: "Transform", icon: "transform", tools: ["move", "mirror", "rotate", "pattern", "patternPath", "scale"] },
   // Object snaps, each on or off (as AutoCAD's OSNAP): src/tools/sketch.ts puts them in the sketch's column.

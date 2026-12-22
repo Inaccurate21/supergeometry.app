@@ -86,6 +86,7 @@ import type { ToolPointer } from "../view/input";
 import { dotMaterial, sketchToWorld, snapGlyphMaterial, type SnapGlyph } from "../view/viewport";
 import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withoutFills } from "../sketch/fill";
 import { applyRepeats, REPEAT_MOST } from "../sketch/repeat";
+import { gridOutlines, qrModules, type QrLevel } from "../sketch/qrOutline";
 import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, smallGaps, spiralPoints } from "../sketch/sketchExtras";
 import { pickFile } from "../io/insert";
 import { sketchApart, type Clip, type ClipSketch } from "../doc/clip";
@@ -1214,6 +1215,37 @@ export class SketchTool implements Tool {
     this.app.ui.toast(`Spiral: ${turns} turns`);
   }
 
+  /** QR Code: a link or a text as a QR code - the dark squares joined into closed outlines, to extrude or cut. */
+  private async qrAsk(): Promise<void> {
+    const c = this.selPts.length ? pointOf(this.entities.find((e) => e.id === this.selPts[0].e)!, this.selPts[0].p) : null;
+    const got = await this.app.ui.dialog(
+      "QR Code",
+      [
+        { key: "text", label: "Text or link", value: "" },
+        { key: "size", label: "Size (width)", value: fmtLen(30) },
+        { key: "x", label: "Centre X", value: fmtLen(c?.[0] ?? 0) },
+        { key: "y", label: "Centre Y", value: fmtLen(c?.[1] ?? 0) },
+        { key: "level", label: "Error correction", value: "M", options: [{ id: "L", label: "Low (7%)" }, { id: "M", label: "Medium (15%)" }, { id: "Q", label: "Quartile (25%)" }, { id: "H", label: "High (30%)" }] },
+      ],
+      "The dark squares become closed outlines: extrude them up from a plate, or cut them into a face. Leave a margin of 4 squares round it free for a camera to read it.",
+    );
+    if (!got) return;
+    const text = got.text ?? "";
+    if (!text.trim()) return this.app.ui.toast("Type the text or link to put in the code", "error");
+    const size = this.lenOf(got.size, "Size (width)");
+    const x = this.lenOf(got.x, "Centre X", false);
+    const y = this.lenOf(got.y, "Centre Y", false);
+    if (size === null || x === null || y === null) return;
+    const grid = qrModules(text, (["L", "M", "Q", "H"].includes(got.level) ? got.level : "M") as QrLevel);
+    if (!grid) return this.app.ui.toast("Too long for a QR code: shorten it, or lower the error correction", "error");
+    const n = grid.length;
+    const cell = size / n;
+    const cons = this.construction ? { construction: true } : {};
+    const made = gridOutlines(grid).map((loop) => ({ id: uid(), kind: "polyline", points: loop.map(([gx, gy]) => [x - size / 2 + gx * cell, y - size / 2 + gy * cell] as Vec2), closed: true, ...cons }) as SketchEntity);
+    this.commit([...this.entities, ...made]);
+    this.app.ui.toast(`QR Code: ${n} × ${n} squares of ${fmtLen(cell)}, ${made.length} outlines`);
+  }
+
   /** Points from a List: X, Y read from a CSV (a file, or the clipboard) - a curve, a line or points through them. */
   private async pointsListAsk(): Promise<void> {
     const got = await this.app.ui.dialog(
@@ -1866,6 +1898,7 @@ export class SketchTool implements Tool {
       }),
       t("text", "Text", "text"),
       { id: "spiral", label: "Spiral", icon: "spline", sub: "flat, even or widening", run: () => void this.spiralAsk() } as ToolItem,
+      { id: "qrCode", label: "QR Code", icon: "grid", sub: "a link or a text, as outlines to extrude", run: () => void this.qrAsk() } as ToolItem,
       { id: "pointsList", label: "Points from a List", icon: "sketchPoint", sub: "a CSV of X, Y: a curve or a line through them", run: () => void this.pointsListAsk() } as ToolItem,
       t("project", memory.project === "silhouette" ? "Silhouette" : "Project", "project", "P", { sub: memory.project === "silhouette" ? "a body's outline" : "Edges", children: variant("project", "project", [["edges", "Project edges"], ["silhouette", "Silhouette"]]) }),
       t("offset", "Offset Edge", "offset", "O"),
