@@ -1,12 +1,12 @@
 // Cut into Pieces as a tool: Panels (a panel too big for one sheet, cut into pieces that each fit) or Layers (a shape
 // cut into sheets to cut out and stack, glued). Tap the body; for layers the plane they lie on (XY by default); then
 // the sizes. Lay out for cutting: done, and the pieces laid on sheets for the laser or CNC.
-import type { BodyCutFeature } from "../doc/types";
+import type { BodyCutFeature, RouterEdgeFeature } from "../doc/types";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
 import { CutLayoutTool } from "./production";
 import { planeSlot } from "./slots";
-import type { AppContext } from "./tool";
+import { edgeRefOf, type AppContext } from "./tool";
 
 export class BodyCutOp extends FeatureOp<BodyCutFeature> {
   readonly id = "bodyCut";
@@ -70,5 +70,79 @@ export class BodyCutOp extends FeatureOp<BodyCutFeature> {
   protected ready(): boolean {
     const f = this.feature;
     return !!f.body && (f.mode === "panels" ? (f.sheetW ?? 0) > 0 && (f.sheetH ?? 0) > 0 : (f.thick ?? 0) > 0 && !!f.plane);
+  }
+}
+
+/** Router Edge as a tool: tap outside edges (straight, or a whole round rim); the bit's profile and size; Flip: the bit
+ *  rides on the other face. */
+export class RouterEdgeOp extends FeatureOp<RouterEdgeFeature> {
+  readonly id = "routerEdge";
+  private picked: { body: string; edge: number }[] = [];
+
+  constructor(app: AppContext, edges: { body: string; edge: number }[], existing?: RouterEdgeFeature) {
+    const refs = edges.map((e) => edgeRefOf(app, e)).filter((r): r is NonNullable<typeof r> => !!r);
+    super(app, { ...app.store.newIdentity("routerEdge"), type: "routerEdge", edges: refs, kind: "roundover", size: 6 }, existing);
+    this.picked = existing ? [] : edges;
+    const f = this.feature;
+    this.slots = [
+      {
+        label: "Edges",
+        multi: true,
+        describe: () => (f.edges.length > 1 ? `${f.edges.length} edges` : f.edges.length ? "Edge" : "Tap outside edges"),
+        filled: () => f.edges.length > 0,
+        pick: { profiles: false, planes: false, edges: true, vertices: false, curves: false },
+        rejectHint: "Tap an outside edge of a body",
+        shows: () => this.picked.map((p) => ({ kind: "edge" as const, body: p.body, edge: p.edge })),
+        accept: (hit) => {
+          if (hit.kind !== "edge") return false;
+          if (f.edges.length && f.edges[0].body !== hit.body) return false;
+          const at = this.picked.findIndex((p) => p.body === hit.body && p.edge === hit.edge);
+          if (at >= 0) {
+            this.picked.splice(at, 1);
+            f.edges.splice(at, 1);
+            return true;
+          }
+          const ref = edgeRefOf(app, hit);
+          if (!ref) return false;
+          this.picked.push({ body: hit.body, edge: hit.edge });
+          f.edges.push(ref);
+          return true;
+        },
+      },
+    ];
+    this.active = f.edges.length ? -1 : 0;
+  }
+
+  protected hint(): string {
+    return "Tap outside edges where two faces meet square (straight ones, or a round rim): the bit's profile is taken off along them, riding on the bigger face. Flip: on the other face.";
+  }
+
+  protected items(): PanelItem[] {
+    const f = this.feature;
+    const prof: PanelItem = {
+      type: "choice",
+      label: "Bit",
+      value: f.kind,
+      options: [
+        { id: "roundover", label: "Round over" },
+        { id: "cove", label: "Cove (hollow)" },
+        { id: "chamfer", label: "Chamfer (V)" },
+        { id: "ogee", label: "Ogee (S)" },
+        { id: "rabbet", label: "Rabbet (step)" },
+      ],
+      onChange: (id) => {
+        f.kind = id as RouterEdgeFeature["kind"];
+        if (f.kind === "rabbet") f.size2 = f.size2 ?? f.size / 2;
+        else delete f.size2;
+        this.render();
+        this.update();
+      },
+    };
+    return [
+      prof,
+      this.num(f.kind === "rabbet" ? "Width" : f.kind === "chamfer" ? "Size" : "Radius", "size", "length", { min: 0.1 }),
+      ...(f.kind === "rabbet" ? [this.num("Depth", "size2", "length", { min: 0.1 })] : []),
+      { type: "toggle", label: "Flip (ride on the other face)", value: !!f.flip, onChange: (v) => ((f.flip = v || undefined), this.render(), this.update()) },
+    ];
   }
 }

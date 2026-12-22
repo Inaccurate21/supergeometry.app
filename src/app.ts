@@ -82,7 +82,7 @@ import { infilled, type InfillSpec } from "./io/infill";
 import { showInfill } from "./ui/infillWindow";
 import { BoxJointOp } from "./tools/boxJointOp";
 import { LivingHingeOp } from "./tools/livingHingeOp";
-import { BodyCutOp } from "./tools/woodOps";
+import { BodyCutOp, RouterEdgeOp } from "./tools/woodOps";
 
 /** A body's print mesh as it goes into a file: thinned out as set (STL), then its texture on it, then its infill inside. */
 function printReady(m: { positions: number[]; indices: number[] }, tex: TextureSpec | undefined, keep = settings.value.stlKeep, fill?: InfillSpec): { positions: number[]; indices: number[] } {
@@ -2348,6 +2348,8 @@ export class App implements AppContext {
         return this.setTool(new PrintSplitOp(this, f.body, f));
       case "bodyCut":
         return this.setTool(new BodyCutOp(this, f.body, f.mode, f));
+      case "routerEdge":
+        return this.setTool(new RouterEdgeOp(this, [], f));
       case "livingHinge":
         return this.setTool(new LivingHingeOp(this, f));
       case "boxJoint":
@@ -2627,6 +2629,7 @@ export class App implements AppContext {
           { id: "cabinet", label: "Cabinet", icon: "ffBox", row: "Wood & CNC", sub: "a carcass of boards: sides, shelves, back, plinth, doors, with its cut list", run: () => this.setTool(new GeneratorOp(this, "cabinet", this.pickedPlane())) },
           { id: "panelize", label: "Panels", icon: "split", row: "Wood & CNC", sub: "a panel too big for one sheet, cut into pieces that each fit", run: wait("Panels (tap the panel)", ["face", "body"], () => this.setTool(new BodyCutOp(this, bodiesOf(this.selection)[0] ?? "", "panels"))) },
           { id: "slices", label: "Layers", icon: "sheet", row: "Wood & CNC", sub: "a shape cut into layers to cut from sheet and stack", run: wait("Layers (tap the body)", ["face", "body"], () => this.setTool(new BodyCutOp(this, bodiesOf(this.selection)[0] ?? "", "slices"))) },
+          { id: "routerEdge", label: "Router Edge", icon: "fillet", row: "Wood & CNC", sub: "a bit's profile along outside edges: round over, cove, chamfer, ogee, rabbet", run: () => this.setTool(new RouterEdgeOp(this, this.selection.flatMap((x) => (x.kind === "edge" ? [{ body: x.body, edge: x.edge }] : [])))) },
           { id: "supports", label: "Print Supports", icon: "pipe", row: "Production", sub: "columns under what overhangs", run: wait("Print Supports (tap the part)", ["face", "body"], () => this.setTool(new SupportsOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "mold", label: "Mould", icon: "split", row: "Sheet & Frame", sub: "core and cavity round a part", run: wait("Mould (tap the part)", ["face", "body"], () => this.setTool(new MoldOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           // Making it: a printer too small, a laser cutter, which way up to print.

@@ -1274,6 +1274,21 @@ export interface LivingHingeFeature extends FeatureBase {
 }
 
 /**
+ * Router edge profile (kernel/routerProfile.ts): a bit's profile taken off outside edges between two faces at right
+ * angles - straight edges and round ones (a round table's rim). The first face of each edge is the bigger of the two
+ * (a top over its edge face); `flip`: the other one. `size`: the radius (a chamfer's leg, a rabbet's width), `size2`:
+ * a rabbet's depth.
+ */
+export interface RouterEdgeFeature extends FeatureBase {
+  type: "routerEdge";
+  edges: EdgeRef[];
+  kind: "roundover" | "cove" | "chamfer" | "ogee" | "rabbet";
+  size: number;
+  size2?: number;
+  flip?: boolean;
+}
+
+/**
  * A body cut into many (kernel: engine "bodyCut"): `panels` - into a grid of pieces each no bigger than a sheet
  * (`sheetW` × `sheetH`, across its two biggest sides; `equal`: all alike, else full sheets and what is left); `slices` -
  * into layers `thick` along the plane's normal, from the plane on (`flat`: each layer straight-sided, its outline the
@@ -1682,6 +1697,7 @@ export type Feature =
   | MoldFeature
   | PrintSplitFeature
   | BodyCutFeature
+  | RouterEdgeFeature
   | BoxJointFeature
   | LivingHingeFeature
   | FrameFeature

@@ -83,6 +83,7 @@ import { bevelSizes, centreDistance, gearFault, gearOutline, helicalTwist, inter
 import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { planBolt } from "../doc/bolts";
 import { cutsAlong, layersOf, sheetWay } from "./pieces";
+import { routerProfile } from "./routerProfile";
 import { cabinetBoards, cabinetCutList, cabinetSpec } from "./woodGen";
 import { jointPlan, tenonPlan, type TenonSolid } from "./boxJoint";
 import { hingeSlots, kerfLines, kerfPlan } from "./livingHinge";
@@ -6484,6 +6485,64 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const cut = fuzzyBoolean("cut", body, makeCompound(slots) as unknown as Shape3D);
       if (isEmpty(cut)) throw new Error("The slots took the whole plate");
       bodies.set(f.body, cut);
+      return;
+    }
+    case "routerEdge": {
+      let body = need(bodies, f.edges[0]?.body ?? "");
+      const id = f.edges[0].body;
+      if (f.edges.some((e) => e.body !== id)) throw new Error("Pick edges of one body");
+      const prof = routerProfile(f.kind, f.size, f.size2);
+      const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+      const cutters: Shape3D[] = [];
+      for (const ref of f.edges) {
+        const e = resolveEdge(body, ref);
+        const two = facesBeside(body, e);
+        if (two.length !== 2 || !two.every((fc) => fc.geomType === "PLANE" || fc.geomType === "CYLINDRE")) throw new Error("A router bit runs along an edge between two flat faces, or a flat face and a round one");
+        const at = P(e.pointAt(0));
+        const [n1, n2] = two.map((fc) => norm(P(fc.normalAt(at))));
+        if (Math.abs(dot(n1, n2)) > 0.02) throw new Error("A router bit runs along an edge where the faces meet at right angles");
+        // The reference face: the bigger (the top), unless flipped.
+        const big = measureArea(two[0]) >= measureArea(two[1]) ? 0 : 1;
+        const top = (f.flip ? 1 - big : big) === 0 ? 0 : 1;
+        const nTop = top === 0 ? n1 : n2;
+        const nSide = top === 0 ? n2 : n1;
+        // An outside edge only: just inside the corner is the body's.
+        const probe = add(at, scale(add(nTop, nSide), -Math.min(0.05, f.size / 20)));
+        const v = makeVertex(probe);
+        const inside = distanceBetween(body, v) < 1e-7 && !(distanceBetween(two[0], v) < 1e-7);
+        v.delete();
+        if (!inside) throw new Error("A router bit runs along an outside edge");
+        const X = scale(nSide, -1);
+        const Y = scale(nTop, -1);
+        const e0 = -Math.max(0.5, f.size / 5);
+        const Q = (o: Vec3, [x, y]: [number, number]): Vec3 => add(o, add(scale(X, x), scale(Y, y)));
+        const face = (o: Vec3) => {
+          const pieces: Edge[] = [];
+          let cur = prof.start;
+          for (const st of prof.steps) {
+            pieces.push(st.mid ? makeThreePointArc(Q(o, cur), Q(o, st.mid), Q(o, st.to)) : makeLine(Q(o, cur), Q(o, st.to)));
+            cur = st.to;
+          }
+          // (Closed round the corner a little outside the body: no face of the cut lies on one of the body's.)
+          const ring: [number, number][] = [cur, [e0, cur[1]], [e0, e0], [prof.start[0], e0], prof.start];
+          for (let i = 0; i + 1 < ring.length; i++) pieces.push(makeLine(Q(o, ring[i]), Q(o, ring[i + 1])));
+          return makeFace(assembleWire(pieces));
+        };
+        if (e.geomType === "LINE") {
+          const a = P(e.startPoint);
+          const b = P(e.endPoint);
+          const d = norm(sub(b, a));
+          const ext = prof.across + prof.down + 1;
+          cutters.push(basicFaceExtrusion(face(sub(a, scale(d, ext))), new Vector(scale(d, len(sub(b, a)) + 2 * ext))) as Shape3D);
+        } else if (e.geomType === "CIRCLE" && e.isClosed) {
+          // Round the circle's axis: the reference face's normal through its middle.
+          const c = P(e.pointAt(0.5));
+          const centre = scale(add(at, c), 0.5);
+          cutters.push(revolution(face(at), centre, nTop, 360) as Shape3D);
+        } else throw new Error("A router bit runs along straight edges and whole round ones");
+      }
+      for (const c of cutters) body = fuzzyBoolean("cut", body, c);
+      bodies.set(id, body);
       return;
     }
     case "bodyCut": {

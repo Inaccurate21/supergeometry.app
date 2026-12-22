@@ -88,7 +88,7 @@ export const BANDS: { id: string; label: string; icon: IconName; tools: string[]
   { id: "dr-look", label: "Look", icon: "eye", tools: ["bimMaterials", "renderM", "texture", "isolate"] },
   { id: "pr-print", label: "3D Printing", icon: "rotateAxis", tools: ["printOrient", "faceToBed", "printBeds", "printSplit", "supports", "supportMarks", "infill", "texture"] },
   { id: "pr-cut", label: "Cutting & Milling", icon: "sheet", tools: ["cutLayout", "mill", "boxJoint", "livingHinge"] },
-  { id: "pr-wood", label: "Wood & CNC", icon: "ffBox", tools: ["cabinet", "panelize", "slices"] },
+  { id: "pr-wood", label: "Wood & CNC", icon: "ffBox", tools: ["cabinet", "routerEdge", "panelize", "slices"] },
   { id: "pr-out", label: "Output", icon: "share", tools: ["printShare", "share", "saveAs"] },
 ];
 /** The model's tabs as they come: one kind of work each. */
