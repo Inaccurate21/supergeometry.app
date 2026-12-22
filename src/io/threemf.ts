@@ -17,12 +17,28 @@ export interface MeshBody {
 /** A whole triangle painted, as slicers write it: "4" supports here, "8" none here. */
 const PAINT = ["", "4", "8"];
 
+/** How the parts are to be printed. Anything not given is the slicer's own. */
+export interface PrintSettings {
+  walls?: number;
+  /** Percent. */
+  infill?: number;
+  /** Layer height, mm. */
+  layer?: number;
+  support?: boolean;
+}
+
+export interface ThreeMFOptions {
+  /** Where each body goes on the bed: turned (rows of the turn), then moved. The model in the project stays as it is. */
+  place?: { turn: [number, number, number][]; move: [number, number, number] }[];
+  print?: PrintSettings;
+}
+
 // (Control characters left out, as in the drawing's SVG: a name with one pasted in made a file that is not XML.)
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "").replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
 const num = (v: number) => (Math.round(v * 1e5) / 1e5).toString();
 
 /** The 3MF's model, and how many triangles each body came to (the slicers' settings count them). */
-function modelXml(bodies: MeshBody[], title: string, counts: number[] = []): string {
+function modelXml(bodies: MeshBody[], title: string, counts: number[] = [], place?: ThreeMFOptions["place"]): string {
   const colors = [...new Set(bodies.map((b) => b.color).filter((c): c is string => !!c))];
   const out: string[] = [];
   out.push('<?xml version="1.0" encoding="UTF-8"?>');
@@ -69,7 +85,12 @@ function modelXml(bodies: MeshBody[], title: string, counts: number[] = []): str
     out.push("</triangles></mesh></object>");
   });
   out.push("</resources><build>");
-  bodies.forEach((_, k) => out.push(`<item objectid="${k + 2}"/>`));
+  // (Points are rows there, p x M: the turn is written column by column.)
+  const at = (k: number) => {
+    const p = place?.[k];
+    return p ? ` transform="${[0, 1, 2].flatMap((c) => p.turn.map((r) => (Math.round(r[c] * 1e9) / 1e9).toString())).concat(p.move.map(num)).join(" ")}"` : "";
+  };
+  bodies.forEach((_, k) => out.push(`<item objectid="${k + 2}"${at(k)}/>`));
   out.push("</build></model>");
   return out.join("\n");
 }
@@ -86,22 +107,28 @@ const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8"?>
  * Each body's filament slot, in the two settings files slicers read beside the model (the 3MF core has no word for
  * it): one names each object's extruder and the run of its triangles, the other each object's extruder.
  */
-function slotConfigs(bodies: MeshBody[], counts: number[]): { name: string; text: string }[] {
-  if (!bodies.some((b) => b.slot)) return [];
+function slotConfigs(bodies: MeshBody[], counts: number[], p: PrintSettings = {}): { name: string; text: string }[] {
+  // The print settings, a set for each object, kept with its extruder where slicers keep an object's own settings.
+  const set: [string, string][] = [];
+  if (p.layer && p.layer > 0) set.push(["layer_height", String(p.layer)]);
+  if (p.walls && p.walls > 0) set.push(["wall_loops", String(Math.round(p.walls))]);
+  if (p.infill !== undefined && p.infill >= 0) set.push(["sparse_infill_density", `${Math.min(100, Math.round(p.infill))}%`]);
+  if (p.support !== undefined) set.push(["enable_support", p.support ? "1" : "0"]);
+  const slots = bodies.some((b) => b.slot);
+  if (!slots && !set.length) return [];
   const a = ['<?xml version="1.0" encoding="UTF-8"?>', "<config>"];
   const b = ['<?xml version="1.0" encoding="UTF-8"?>', "<config>"];
   bodies.forEach((m, k) => {
     const id = k + 2;
     const slot = Math.max(1, Math.round(m.slot ?? 1));
     a.push(` <object id="${id}" instances_count="1">`, `  <metadata type="object" key="name" value="${esc(m.name)}"/>`, `  <metadata type="object" key="extruder" value="${slot}"/>`, `  <volume firstid="0" lastid="${Math.max(0, (counts[k] ?? 1) - 1)}">`, `   <metadata type="volume" key="name" value="${esc(m.name)}"/>`, "  </volume>", " </object>");
-    b.push(` <object id="${id}">`, `  <metadata key="name" value="${esc(m.name)}"/>`, `  <metadata key="extruder" value="${slot}"/>`, " </object>");
+    b.push(` <object id="${id}">`, `  <metadata key="name" value="${esc(m.name)}"/>`, ...(slots ? [`  <metadata key="extruder" value="${slot}"/>`] : []));
+    for (const [key, value] of set) b.push(`  <metadata key="${key}" value="${value}"/>`);
+    b.push(`  <part id="${id}" subtype="normal_part"><metadata key="name" value="${esc(m.name)}"/></part>`, " </object>");
   });
   a.push("</config>");
   b.push("</config>");
-  return [
-    { name: "Metadata/Slic3r_PE_model.config", text: a.join("\n") },
-    { name: "Metadata/model_settings.config", text: b.join("\n") },
-  ];
+  return [...(slots ? [{ name: "Metadata/Slic3r_PE_model.config", text: a.join("\n") }] : []), { name: "Metadata/model_settings.config", text: b.join("\n") }];
 }
 
 const RELS = `<?xml version="1.0" encoding="UTF-8"?>
@@ -110,15 +137,15 @@ const RELS = `<?xml version="1.0" encoding="UTF-8"?>
 <Relationship Target="/Attachments/model.step" Id="rel1" Type="http://schemas.supergeometry.app/2025/step"/>
 </Relationships>`;
 
-export async function exportThreeMF(bodies: MeshBody[], title: string, step: Blob): Promise<Blob> {
+export async function exportThreeMF(bodies: MeshBody[], title: string, step: Blob, o: ThreeMFOptions = {}): Promise<Blob> {
   const enc = new TextEncoder();
   const counts: number[] = [];
-  const model = modelXml(bodies, title, counts);
+  const model = modelXml(bodies, title, counts, o.place);
   return zip([
     { name: "[Content_Types].xml", data: enc.encode(CONTENT_TYPES) },
     { name: "_rels/.rels", data: enc.encode(RELS) },
     { name: "3D/3dmodel.model", data: enc.encode(model) },
-    ...slotConfigs(bodies, counts).map((f) => ({ name: f.name, data: enc.encode(f.text) })),
+    ...slotConfigs(bodies, counts, o.print).map((f) => ({ name: f.name, data: enc.encode(f.text) })),
     { name: "Attachments/model.step", data: new Uint8Array(await step.arrayBuffer()) },
   ]);
 }

@@ -153,6 +153,7 @@ export const icons = {
   assembly: svg('<rect x="3" y="12" width="8" height="8"/><rect x="13" y="12" width="8" height="8"/><rect x="8" y="4" width="8" height="8"/>'),
   filter: svg('<path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/>'),
   calculator: svg('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h.01M15.5 18h.01" stroke-width="2.4" stroke-linecap="round"/>'),
+  strength: svg('<path d="M4 3v18"/><path d="M4 8c7 0 12 2 16 7"/><path d="M4 12c6 0 10 1.500 13 5"/><path d="M15 3v6M12.500 6.500L15 9l2.500-2.500"/>'),
   measure: svg('<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>'),
   magnet: svg('<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z"/>'),
   ruler: svg('<path d="M4 20V4"/><path d="M4 7h4M4 11h6M4 15h4M4 19h6"/><path d="M14 4h6M17 4v16M14 20h6"/>'),

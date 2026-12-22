@@ -1844,6 +1844,12 @@ export function projectPolyline(pts3: Vec3[], plane: PlaneDef, type: string, lea
   const b = pts[pts.length - 1];
   const closed = Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6 * (1 + span(pts));
   if (type === "LINE" || pts.length === 2) return { id: uid(), kind: "line", a, b };
+  // A round (or any flat curve) seen edge on: the line it covers. (It came out as a curve running along itself and
+  // back, which nothing could be made from. `conic` false: a curve of an older project stays the curve it was.)
+  if (conic) {
+    const line = flatRun(pts);
+    if (line) return { id: uid(), kind: "line", a: line[0], b: line[1] };
+  }
   if (type === "CIRCLE") {
     const m = pts[Math.floor(pts.length / 2)];
     const q = pts[Math.floor(pts.length / 3)];
@@ -2055,6 +2061,24 @@ function offEllipse(p: Vec2, el: { c: Vec2; rx: number; ry: number; rot: number 
   const y = -dx * Math.sin(el.rot) + dy * Math.cos(el.rot);
   const r = Math.hypot(x / el.rx, y / el.ry);
   return Math.abs(r - 1) * Math.min(el.rx, el.ry);
+}
+
+/** The two ends of a run of points that all lie on one straight line (null: they do not). */
+function flatRun(pts: Vec2[]): [Vec2, Vec2] | null {
+  let far = pts[0];
+  const d = (p: Vec2, q: Vec2) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  for (const p of pts) if (d(p, pts[0]) > d(far, pts[0])) far = p;
+  const size = d(far, pts[0]);
+  if (!(size > 1e-9)) return null;
+  const u: Vec2 = [(far[0] - pts[0][0]) / size, (far[1] - pts[0][1]) / size];
+  let [lo, hi] = [pts[0], pts[0]];
+  const along = (p: Vec2) => (p[0] - pts[0][0]) * u[0] + (p[1] - pts[0][1]) * u[1];
+  for (const p of pts) {
+    if (Math.abs((p[0] - pts[0][0]) * u[1] - (p[1] - pts[0][1]) * u[0]) > size * 1e-6) return null;
+    if (along(p) < along(lo)) lo = p;
+    if (along(p) > along(hi)) hi = p;
+  }
+  return [lo, hi];
 }
 
 function dedupe(pts: Vec2[]): Vec2[] {

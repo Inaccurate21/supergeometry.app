@@ -200,6 +200,7 @@ export class DocStore {
       // (The undo steps on their own: they never keep the project from opening.)
       if (from === "autosave" && !this.unreadable) await this.loadHistory(text).catch(() => undefined);
     }
+    this.written = { at: this.edits, head: from === "autosave" && text ? hashText(text) : null };
     this.loaded = true;
     this.untouched = true;
     this.listeners.forEach((fn) => fn());
@@ -371,20 +372,21 @@ export class DocStore {
     });
   }
 
-  remove(id: string): void {
+  /** Steps deleted, in one go for Undo. */
+  remove(...ids: string[]): void {
     this.commit((d) => {
-      const gone = d.features.find((f) => f.id === id);
-      d.features = d.features.filter((f) => f.id !== id);
+      const gone = d.features.filter((f) => ids.includes(f.id));
+      d.features = d.features.filter((f) => !ids.includes(f.id));
       // Its sketches, now used by nothing, come back into view to be used again
       // (they were hidden once used: deleting a cut left its sketch invisible).
       const used = (f: Feature) => sketchesOf(f);
       const still = new Set(d.features.flatMap(used));
-      const free = gone ? used(gone).filter((s) => !still.has(s)) : [];
+      const free = gone.flatMap(used).filter((s) => !still.has(s));
       if (free.length) d.hidden = d.hidden.filter((h) => !free.includes(h));
       // What was said of the bodies it made - names, colours, see-through, materials, hidden, folders - goes with
       // them (a body's id is its step's, or holds it: "split:2", "pattern:body:0"; ids are never given again). They
       // stayed in the project for good, a line more in the file for each body ever deleted this way.
-      const its = (k: string) => k.split(":").includes(id);
+      const its = (k: string) => k.split(":").some((part) => ids.includes(part));
       const drop = <T>(r: Record<string, T> | undefined) => (r && Object.keys(r).some(its) ? Object.fromEntries(Object.entries(r).filter(([k]) => !its(k))) : r);
       d.names = drop(d.names)!;
       d.colors = drop(d.colors);
@@ -488,9 +490,31 @@ export class DocStore {
     clearTimeout(this.saveTimer);
     const v = this.edits;
     const text = JSON.stringify(this.doc);
-    if (await this.writeAutosave(text)) this.wrote(v);
+    // (Nothing changed here since this window last wrote or read the project, and another window has written since:
+    // that is the newer work, left as it is. A second window left open put the old project back over it.)
+    const by = await this.writtenElsewhere();
+    if (by === "this") return;
+    if (by === "other") return this.onSaved?.(text);
+    if (await this.writeAutosave(text)) this.wrote(v, text);
     this.onSaved?.(text);
     await this.saveHistory(text);
+  }
+
+  /** The autosave this window last wrote or read, and the change it was at. */
+  private written: { at: number; head: string | null } = { at: 0, head: null };
+  /**
+   * With nothing changed here since: another window has written the autosave after this one - of this project, or of
+   * another. (With changes made here: null, they are written.)
+   */
+  async writtenElsewhere(): Promise<"this" | "other" | null> {
+    if (this.written.at !== this.edits || this.unreadable) return null;
+    try {
+      const of = JSON.parse((await idbGet(AUTOSAVE_OF)) ?? "null") as AutosaveOf | null;
+      if (!of || of.head === this.written.head || this.written.at !== this.edits) return null;
+      return of.id === this.projectId ? "this" : "other";
+    } catch {
+      return null;
+    }
   }
 
   /** The autosave, with which project it is of (in the same write: the two never disagree). */
@@ -514,7 +538,8 @@ export class DocStore {
     this.savedListeners.forEach((fn) => fn());
   }
   /** A save of the state after change `v` is written: saved, unless more came since. */
-  private wrote(v: number): void {
+  private wrote(v: number, text: string): void {
+    this.written = { at: v, head: hashText(text) };
     if (v === this.edits) this.setSaved(true);
   }
 
@@ -529,7 +554,7 @@ export class DocStore {
       // (A write that failed is tried again: left, the name's mark said "Saving…" from then on.)
       const write = (tries: number): void =>
         void this.writeAutosave(text).then(
-          (ok) => (ok ? this.wrote(v) : tries > 0 && v === this.edits && window.setTimeout(() => write(tries - 1), 2000)),
+          (ok) => (ok ? this.wrote(v, text) : tries > 0 && v === this.edits && window.setTimeout(() => write(tries - 1), 2000)),
           () => tries > 0 && v === this.edits && window.setTimeout(() => write(tries - 1), 2000),
         );
       write(3);

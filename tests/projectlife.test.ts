@@ -393,4 +393,37 @@ async function tab() {
   check("a face picked, a copy of the project opened: nothing picked in it", t.app.selection.length === 0, t.app.selection);
 }
 
+{
+  // The same project open in two windows, the work done in one: the other, where nothing was changed, put away.
+  // (It wrote the project as it was before that work over it, in the autosave and in the list of projects.)
+  kv().clear();
+  const first = await tab();
+  first.store.add(ext("e1"));
+  await tick(3000);
+  (g.document as any).visibilityState = "hidden";
+  await first.store.flush();
+  await turns();
+  const id = first.app.projectId;
+  const idle = await tab();
+  const work = await tab();
+  for (let i = 2; i < 8; i++) {
+    work.store.add(ext(`e${i}`));
+    await tick(3000);
+  }
+  await work.store.flush();
+  await turns();
+  const all = "e1,e2,e3,e4,e5,e6,e7";
+  await idle.store.flush();
+  await turns();
+  check("two windows, the idle one put away: the newer work stays, in the autosave and in the list", steps(kv().get("autosave")) === all && steps(kv().get(`project:${id}`)) === all, [steps(kv().get("autosave")), steps(kv().get(`project:${id}`))]);
+  await idle.call("keepInLibrary", JSON.stringify(idle.store.doc), true);
+  check("...and when the idle one opens the list of projects", steps(kv().get(`project:${id}`)) === all, steps(kv().get(`project:${id}`)));
+  // Work done in the idle one all the same is saved.
+  idle.store.add(ext("mine"));
+  await idle.store.flush();
+  await turns();
+  check("a change made in it is saved", steps(kv().get("autosave")) === "e1,mine", steps(kv().get("autosave")));
+  (g.document as any).visibilityState = "visible";
+}
+
 done();

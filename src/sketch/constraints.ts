@@ -504,7 +504,12 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
         out.push(w[0] - m[0], w[1] - m[1]);
       }
       if ((o.kind === "circle" || o.kind === "polygon") && (k.kind === "circle" || k.kind === "polygon")) out.push(k.radius - o.radius);
-      if (o.kind === "ellipse" && k.kind === "ellipse") out.push(k.rx - o.rx, k.ry - o.ry);
+      if (o.kind === "ellipse" && k.kind === "ellipse") {
+        out.push(k.rx - o.rx, k.ry - o.ry);
+        // Which way it leans: a circle's copy has none to follow, an ellipse's has. (The original turned by hand or by
+        // a size, its copies stayed as they were. `lean`: the ones of older projects stay as they were saved.)
+        if (c.lean) out.push(wrap(k.rotation - o.rotation - (c.turn ? t : 0)) * Math.max(o.rx, o.ry));
+      }
       return out;
     }
     case "follow": {

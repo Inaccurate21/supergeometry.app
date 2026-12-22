@@ -120,13 +120,20 @@ export type ExtrudeSource =
  * A step keeps the generation it was made with, so a project saved earlier builds the shapes it always built,
  * and only steps made from then on get the new way.
  */
-export const ENGINE_GEN = 9;
+export const ENGINE_GEN = 11;
 
 /** The generation a step builds with: its own, or today's for one not yet put in a project (a tool's preview). */
 export const genOf = (f: { gen?: number } | null | undefined): number => (typeof f?.gen === "number" ? f.gen : ENGINE_GEN);
 
 /** Whether a step is to be built the way the engine has built since generation `n`. */
 export const since = (f: { gen?: number } | null | undefined, n: number): boolean => genOf(f) >= n;
+
+/**
+ * For a step that leaves a body in pieces, by that body's id: a place inside each piece - the body itself first, then
+ * p2, p3... (null: none by that name now) - and the box round them all. Built again with another size, each piece
+ * keeps its name by them.
+ */
+export type PieceMarks = Record<string, { box: [Vec3, Vec3]; at: (Vec3 | null)[] }>;
 
 interface FeatureBase {
   id: string;
@@ -136,6 +143,8 @@ interface FeatureBase {
    * were kept have 0. Changing a step leaves it as it is.
    */
   gen?: number;
+  /** Where the bodies it left standing apart are (see PieceMarks): worked out by the engine as it builds. */
+  pieces?: PieceMarks;
   /** Suppressed features are skipped during regeneration. */
   suppressed?: boolean;
   /**
@@ -214,6 +223,8 @@ export interface SketchConstraint {
   atExpr?: (string | null)[];
   /** pattern: "turn" - the copy is the original turned `value` degrees round `at`; else moved by `at`. */
   turn?: boolean;
+  /** pattern: an ellipse's copy leans as its original does (patterns made since that was so). */
+  lean?: boolean;
   /** dim: put on by Lock (a locked circle keeps its size) - Unlock takes it off with the lock. */
   held?: boolean;
   /**
@@ -324,6 +335,8 @@ export interface SketchRepeat {
   /** Circular: the point they go round, and the angle they are spread over (degrees; 360: all the way). */
   at?: Vec2;
   angle?: number;
+  /** Copies taken out by hand, each `<copy>-<its original's id>`: left out when the copies are made again. */
+  out?: string[];
 }
 
 /** A closed shape of a sketch filled with a pattern (Fill Pattern). */
@@ -1729,6 +1742,13 @@ export interface PinOf {
   at?: Vec3;
   dir?: Vec3;
   size?: number;
+  /** The step that made the face and which of its faces it is (an edge: of the faces either side), see FaceRef. */
+  step?: string;
+  curve?: string;
+  steps?: string[];
+  curves?: string[];
+  /** The steps that made the body's faces then: a face made since can be this one made anew, one of theirs is not. */
+  known?: string[];
 }
 
 export interface PinDef {

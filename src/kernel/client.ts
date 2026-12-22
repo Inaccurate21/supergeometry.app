@@ -1,6 +1,6 @@
 import type { Feature, Vec3 } from "../doc/types";
 import { threadsAsked } from "./cores";
-import type { BodyHealth, BodyMesh, BodyProps, Interference, ProjectedView, ViewSpec, Envelope, ExportFormat, RegenResult, Request, Response } from "./protocol";
+import type { BodyHealth, BodyMesh, BodyProps, Interference, ProjectedView, ViewSpec, Envelope, ExportFormat, RegenResult, Request, Response, BodyFits } from "./protocol";
 import { isTouchDevice } from "../device";
 
 /**
@@ -549,6 +549,14 @@ export class KernelClient {
     await this.ready;
     const r = await this.call({ type: "common", features: lean(features), a, b });
     if (r.type === "common") return r.volume;
+    throw new Error(r.type === "error" ? r.message : "Could not measure the bodies");
+  }
+
+  /** How the bodies stand to one another: overlaps, gaps, and the room where one goes into another. */
+  async fits(features: Feature[], bodies?: string[]): Promise<BodyFits> {
+    await this.ready;
+    const r = await this.call({ type: "fits", features: lean(features), ...(bodies ? { bodies } : {}) });
+    if (r.type === "fits") return r.fits;
     throw new Error(r.type === "error" ? r.message : "Could not measure the bodies");
   }
 

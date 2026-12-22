@@ -6,7 +6,7 @@ import { Box3, BufferGeometry, DoubleSide, Line, LineBasicMaterial, LineDashedMa
 import type { EdgeLink, EdgeRef, ExtrudeSource, FaceRef, Feature, OutlineOffset, PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchFeature, SketchFill, SketchRedo, SketchRef, SketchRepeat, SketchText, Vec2, Vec3 } from "../doc/types";
 import { genOf } from "../doc/types";
 import { add as add3, dot, GROUND, niceStep as niceStepOf, originOnPlane, patternSpacing, planeY, roundSig, scale as scale3, startSize, sub as sub3, toPlane, toWorld } from "../geom";
-import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, definedCurves, LINKED, lockedCentres, measureConstraint, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds, withLeads, collapsedByBend, collapsedCopies, sizeFromHeldCorner } from "../sketch/constraints";
+import { addForUser, addStrict, constraintError, constraintName, copiedConstraints, cornersRenamed, definedCurves, LINKED, lockedCentres, measureConstraint, pointOf, pointsOf, refsOf, lengthFromHeldEnd, setValueStrict, sizeStrict, sizeOf as sizeOfFn, solve, swapLineEnds, touchingEnds, withLeads, collapsedByBend, collapsedCopies, sizeFromHeldCorner, solveFine } from "../sketch/constraints";
 import { el, isExpression } from "../ui/ui";
 import { caretToEnd, selectAll, textField, type TextField } from "../ui/textField";
 import { nearestSnap } from "../sketch/snapPick";
@@ -25,7 +25,7 @@ import { buildConstraints, CONSTRAINT_BUTTONS, constraintGlyph, ConstraintGlyphs
 import { OSNAP_LIST, settings, type Osnap } from "../settings";
 import type { AutoTag } from "../ui/autoSizes";
 import { isCoarse, screenClass } from "../device";
-import { arcFrom3, closestOnPrim, entityCorners, entityPolylines, entityPrims, evalPrim, splineHeights } from "../sketch/curves";
+import { arcFrom3, closestOnPrim, entityCorners, entityPolylines, entityPrims, evalPrim, splineHeights, boundsOf, distanceTo } from "../sketch/curves";
 import { conicSpline, equationSpline } from "../sketch/equation";
 import { outlineCurves, silhouetteCurves } from "../sketch/silhouette";
 import { closeSketchCheck, showSketchCheck } from "../ui/sketchCheckWindow";
@@ -90,7 +90,7 @@ import { showConstraintList, type ConstraintRow } from "./constraintList";
 import type { ToolPointer } from "../view/input";
 import { dotMaterial, sketchToWorld, snapGlyphMaterial, type SnapGlyph } from "../view/viewport";
 import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withoutFills } from "../sketch/fill";
-import { applyRepeats, REPEAT_MOST } from "../sketch/repeat";
+import { applyRepeats, REPEAT_MOST, notedOut, withSwapped } from "../sketch/repeat";
 import { gridOutlines, qrModules, type QrLevel } from "../sketch/qrOutline";
 import { nacaPoints } from "../sketch/airfoil";
 import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, arcSlotCurves, bisectorLine, lineThrough, sketchReport, smallGaps, spiralPoints, splineAddPoint, splineRemovePoint, splineReverse, splineSimplify, tangentCircle, tangentLine } from "../sketch/sketchExtras";
@@ -559,6 +559,8 @@ export class SketchTool implements Tool {
   private startRef: PointRef | null = null;
   /** Where the shape's first point snapped (kept on that curve / middle). */
   private startSnap: Snap | null = null;
+  /** The point of a curve put down last: how many there were with it, and what it was put on. */
+  private lastTap: { n: number; ref?: PointRef; snap: Snap | null } | null = null;
   /** How the first point of what's being drawn snapped (tap or press). */
   private firstSnap: Snap | null = null;
 
@@ -618,7 +620,7 @@ export class SketchTool implements Tool {
     let best: { id: string; d: number } | null = null;
     for (const e of [...cur, ...this.boundary]) {
       if (e.construction && !cur.includes(e)) continue;
-      const d = Math.min(...entityPrims(e).map((pr) => closestOnPrim(pr, uv).d));
+      const d = distanceTo(e, uv);
       if (d < tol && (!best || d < best.d)) best = { id: e.id, d };
     }
     if (!best) return;
@@ -1961,11 +1963,10 @@ export class SketchTool implements Tool {
   /** The sketch's drawing (or the face it's on), a little roomy, for the camera to bring into view. */
   private focusBox(p: PlaneDef): Box3 | null {
     const pts: Vec2[] = [];
-    for (const e of this.entities) for (const poly of entityPolylines(e)) pts.push(...poly);
+    for (const e of this.entities) for (const poly of entityPolylines(e)) for (const q of poly) pts.push(q);
     let lo: Vec2, hi: Vec2;
     if (pts.length) {
-      lo = [Math.min(...pts.map((q) => q[0])), Math.min(...pts.map((q) => q[1]))];
-      hi = [Math.max(...pts.map((q) => q[0])), Math.max(...pts.map((q) => q[1]))];
+      [lo, hi] = boundsOf(pts);
     } else if (this.attachedTo) {
       const c = toPlane(p, this.attachedTo.center);
       const r = Math.sqrt(this.attachedTo.area) / 2;
@@ -3625,7 +3626,7 @@ export class SketchTool implements Tool {
     if (!this.dragging || !this.pts.length || !keys.length) return false;
     const key = keys[this.lockIndex];
     return this.typing.key(e, {
-      kind: key === "ang" ? "angle" : key === "sides" ? "number" : "length",
+      kind: key === "ang" || key === "a0" || key === "a1" ? "angle" : key === "sides" ? "number" : "length",
       show: this.kind === "line" ? (text, bad) => this.lineDim?.setText(text, bad) : undefined,
       apply: (v) => this.applyLock(key, v),
       commit: () => {
@@ -5094,7 +5095,7 @@ export class SketchTool implements Tool {
           const c = this.curveAt(p);
           const o = this.outlineAt(p);
           const link = c?.id.startsWith("lnk-") ? this.boundary.find((x) => x.id === c.id) : undefined;
-          const nearer = o && link && o.d <= Math.min(...entityPrims(link).map((pr) => closestOnPrim(pr, o.uv).d));
+          const nearer = o && link && o.d <= distanceTo(link, o.uv);
           if (o && (!c || nearer)) {
             this.edit.offsetMore = undefined;
             this.edit.offsetAt = o.uv;
@@ -6264,6 +6265,7 @@ export class SketchTool implements Tool {
       if (count >= 2) return this.finishSpline(false);
       if (this.pts.length >= 3 && this.screenDist(pt, this.pts[0]) < 14) return this.finishSpline(true);
       this.pts.push(pt);
+      this.lastTap = { n: this.pts.length, ref: snapRef, snap: locked ? null : this.cursor };
     } else if (k === "text") {
       // (A text open again stays where it is: a tap beside its window, meant to put it down, moved it there.)
       if (!this.textEdit) this.pts = [pt];
@@ -6500,6 +6502,13 @@ export class SketchTool implements Tool {
     const id = uid();
     const s = this.startSnap;
     const cs: SketchConstraint[] = s?.ref && settings.value.autoConstrain ? [{ id: uid(), type: "coincident", pts: [{ e: id, p: "k0" }, s.ref] }] : this.snapKeeps(s, { e: id, p: "k0" });
+    // Its last point the same. (Only its first was held: a curve drawn from one line to another came off the second.)
+    const end = this.lastTap;
+    if (!shut && this.pts.length >= 2 && end?.n === this.pts.length) {
+      const p = { e: id, p: `k${this.pts.length - 1}` };
+      if (end.ref && settings.value.autoConstrain) cs.push({ id: uid(), type: "coincident", pts: [p, end.ref] });
+      else cs.push(...this.snapKeeps(end.snap, p));
+    }
     if (this.pts.length >= 2) this.commitAdd([{ id, kind: "spline", points: this.pts, closed: shut, mode: splineMode() }], cs);
     if (shut) return this.shapeClosed();
     this.resetDrawing();
@@ -6906,6 +6915,8 @@ export class SketchTool implements Tool {
       measure: this.patMeasure,
       onChange: (v) => {
         this.patMeasure = v.measure;
+        // (A plain number typed over a count from a variable: the number it is. It went on following the variable.)
+        if (v.count !== this.edit.count) this.edit.countExpr = undefined;
         this.edit.count = this.patCount(v.count);
         const each = v.measure === "total" ? v.spacing / Math.max(1, v.count - 1) : v.spacing;
         const L = Math.hypot(this.edit.dx, this.edit.dy) || 1;
@@ -7530,7 +7541,7 @@ export class SketchTool implements Tool {
   private followRepeats(entities: SketchEntity[], cs: SketchConstraint[], swap: (id: string) => string[] | undefined): { entities: SketchEntity[]; constraints: SketchConstraint[]; repeats: SketchRepeat[] } | null {
     const reps = this.sketch?.repeats;
     if (!reps?.some((r) => r.src.some((s) => swap(s)))) return null;
-    const repeats = reps.map((r) => (r.src.some((s) => swap(s)) ? { ...r, src: [...new Set(r.src.flatMap((s) => swap(s) ?? [s]))] } : r)).filter((r) => r.src.length);
+    const repeats = reps.map((r) => (r.src.some((s) => swap(s)) ? withSwapped(r, swap) : r)).filter((r) => r.src.length);
     const again = applyRepeats(entities, cs, repeats, true);
     return { entities: again?.entities ?? entities, constraints: again?.constraints ?? cs, repeats };
   }
@@ -7550,7 +7561,7 @@ export class SketchTool implements Tool {
 
   private commit(entities: SketchEntity[], constraints: SketchConstraint[] = this.constraints, follow: EdgeLink[] = [], fills: SketchFill[] | undefined = this.sketch?.fills, repeats: SketchRepeat[] | undefined = this.sketch?.repeats): void {
     // (A pattern that follows a count, all its originals deleted: it is no more - its copies stay as plain curves.)
-    if (repeats?.length) repeats = repeats.filter((r) => r.src.some((id) => entities.some((e) => e.id === id)));
+    if (repeats?.length) repeats = notedOut(repeats.filter((r) => r.src.some((id) => entities.some((e) => e.id === id))), this.entities, entities);
     const also = this.alsoFeatures;
     this.alsoFeatures = null;
     // The shapes change: a picked region's arrow would point at the old one.
@@ -7858,7 +7869,7 @@ export class SketchTool implements Tool {
     const tol = this.app.view.cam.worldPerPixel(this.app.view.height) * Math.max(8, p.tol);
     let best: { e: SketchEntity; d: number } | null = null;
     for (const e of this.outline) {
-      const d = Math.min(...entityPrims(e).map((pr) => closestOnPrim(pr, uv).d));
+      const d = distanceTo(e, uv);
       if (d < tol && (!best || d < best.d)) best = { e, d };
     }
     return best ? { e: best.e, uv, d: best.d } : null;
@@ -8435,7 +8446,7 @@ export class SketchTool implements Tool {
     // them. (It kept only the first piece: the copies lost their ties, and the next count made copies of half the curve.)
     const reps = this.sketch?.repeats;
     if (reps?.some((r) => r.src.includes(id))) {
-      const repeats = reps.map((r) => (r.src.includes(id) ? { ...r, src: r.src.flatMap((s) => (s === id ? out.parts : [s])) } : r));
+      const repeats = reps.map((r) => (r.src.includes(id) ? withSwapped(r, (s) => (s === id ? out.parts : undefined)) : r));
       const again = applyRepeats(out.entities, cs, repeats, true);
       return this.commit(again?.entities ?? out.entities, again?.constraints ?? cs, [], this.sketch?.fills, repeats);
     }
@@ -9172,7 +9183,7 @@ export class SketchTool implements Tool {
     const step = this.edit.patAngle / (full ? this.edit.count : Math.max(1, this.edit.count - 1));
     return results.map((e, i) => {
       const k = Math.floor(i / sel.length) + 1;
-      const base = { id: uid(), type: "pattern" as const, curves: [sel[i % sel.length].id, e.id] };
+      const base = { id: uid(), type: "pattern" as const, curves: [sel[i % sel.length].id, e.id], ...(e.kind === "ellipse" ? { lean: true } : {}) };
       return this.kind === "patternLinear" ? { ...base, at: [this.edit.dx * k, this.edit.dy * k] as Vec2 } : { ...base, turn: true, at: this.edit.pivot ?? ([0, 0] as Vec2), value: step * k };
     });
   }
@@ -9663,7 +9674,7 @@ export class SketchTool implements Tool {
     const far = (sign: number) => {
       const o = offsetEntity(e, sign * d);
       if (!o) return Infinity;
-      return Math.min(...entityPrims(o).map((pr) => closestOnPrim(pr, mid).d));
+      return distanceTo(o, mid);
     };
     return far(1) <= far(-1) ? d : -d;
   }
@@ -10318,8 +10329,22 @@ export class SketchTool implements Tool {
 
     let e = this.entities.find((x) => x.id === id);
     if (!e) return;
-    const set = (patch: Partial<SketchEntity>) => {
-      this.commit(this.entities.map((x) => (x.id === id ? ({ ...x, ...patch } as SketchEntity) : x)));
+    // A shape turned, or given another number of sides: a line joined to a corner stays on that corner. (Put in as
+    // it was, the joint was let go of until the next change, which then pulled the shape somewhere else.)
+    const reshape = (patch: { sides?: number; rotation?: number }) => {
+      const next = this.entities.map((x) => (x.id === id ? ({ ...x, ...patch } as SketchEntity) : x));
+      const now = next.find((x) => x.id === id)!;
+      const there = (c: SketchConstraint) => (c.pts ?? []).every((q) => q.e !== id || !!pointOf(now, q.p));
+      const cs = this.constraints.filter(there);
+      const gone = this.constraints.length - cs.length;
+      const turned = (x: SketchEntity | undefined) => patch.rotation === undefined || (!!x && "rotation" in x && Math.abs(Math.sin((x.rotation ?? 0) - patch.rotation!)) < 1e-6);
+      if (cs.some((c) => refsOf(c).includes(id))) {
+        const held = solveFine(next, cs, { fixed: new Set([id]) });
+        const res = held.ok ? held : solveFine(next, cs);
+        if (!res.ok || !turned(res.entities.find((x) => x.id === id))) return this.refused();
+        this.commit(res.entities, cs);
+      } else this.commit(next, cs);
+      if (gone) this.app.ui.toast("A corner something was joined to is gone with that number of sides: it is no longer joined there");
       e = this.entities.find((x) => x.id === id) ?? e;
     };
     const items: PanelItem[] = [];
@@ -10376,7 +10401,7 @@ export class SketchTool implements Tool {
         items.push(
           dimField("Width", "w"),
           dimField("Height", "h"),
-          { type: "number", label: "Angle", value: (e.rotation * 180) / Math.PI, kind: "angle", onInput: (v) => set({ rotation: (v * Math.PI) / 180 }) },
+          { type: "number", label: "Angle", value: (e.rotation * 180) / Math.PI, kind: "angle", onInput: (v) => reshape({ rotation: (v * Math.PI) / 180 }) },
         );
         break;
       case "circle":
@@ -10390,11 +10415,11 @@ export class SketchTool implements Tool {
           label: "Angle",
           value: Math.round(((((e.rotation * 180) / Math.PI) % 180) + 180) % 180 * 1e6) / 1e6,
           kind: "angle",
-          onInput: (v) => set({ rotation: (v * Math.PI) / 180 }),
+          onInput: (v) => reshape({ rotation: (v * Math.PI) / 180 }),
         });
         break;
       case "polygon":
-        items.push(dimField("Radius", "radius"), { type: "number", label: "Sides", value: e.sides, kind: "int", min: 3, onInput: (v) => set({ sides: Math.max(3, Math.min(64, v)) }) });
+        items.push(dimField("Radius", "radius"), { type: "number", label: "Sides", value: e.sides, kind: "int", min: 3, onInput: (v) => reshape({ sides: Math.max(3, Math.min(64, Math.round(v))) }) });
         break;
       case "arc":
         items.push(dimField("Radius", "radius"));

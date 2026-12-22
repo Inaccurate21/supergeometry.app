@@ -18,7 +18,41 @@ const mine = (id: string, r: SketchRepeat) => id.startsWith(`${REPEAT_PREFIX}${r
 /** How many times the pattern's curves are there now, the originals counted (1: no copies). */
 export function repeatCountNow(entities: SketchEntity[], r: SketchRepeat): number {
   const copies = new Set(entities.filter((e) => mine(e.id, r)).map((e) => e.id.slice(`${REPEAT_PREFIX}${r.id}-`.length).split("-")[0]));
+  // (A copy taken out by hand is still one of the count.)
+  for (const o of r.out ?? []) {
+    const k = o.slice(0, o.indexOf("-"));
+    if (Number(k) < Math.round(r.count)) copies.add(k);
+  }
   return copies.size + 1;
+}
+
+/**
+ * The sketch's patterns after an edit by hand: a copy that was there and is not any more, its original still there, is
+ * noted as taken out. (Deleted, it came back the next time a size or a variable was changed: a hole left out on
+ * purpose was cut after all.)
+ */
+export function notedOut(repeats: SketchRepeat[], was: SketchEntity[], now: SketchEntity[]): SketchRepeat[] {
+  const had = new Set(was.map((e) => e.id));
+  const has = new Set(now.map((e) => e.id));
+  return repeats.map((r) => {
+    const gone: string[] = [];
+    for (let k = 1; k < Math.min(REPEAT_MOST, Math.round(r.count)); k++)
+      r.src.forEach((s, i) => {
+        const id = `${REPEAT_PREFIX}${r.id}-${k}-${i}`;
+        if (had.has(id) && !has.has(id) && has.has(s)) gone.push(`${k}-${s}`);
+      });
+    return gone.length ? { ...r, out: [...new Set([...(r.out ?? []), ...gone])] } : r;
+  });
+}
+
+/** A pattern with an original swapped for others (its pieces, once cut): what was taken out of it stays out. */
+export function withSwapped(r: SketchRepeat, swap: (id: string) => string[] | undefined): SketchRepeat {
+  const out = r.out?.flatMap((o) => {
+    const cut = o.indexOf("-");
+    return (swap(o.slice(cut + 1)) ?? [o.slice(cut + 1)]).map((s) => `${o.slice(0, cut)}-${s}`);
+  });
+  // (Once each: a corner rounded between two of its sides gives both the same new piece.)
+  return { ...r, src: [...new Set(r.src.flatMap((s) => swap(s) ?? [s]))], ...(out ? { out: [...new Set(out)] } : {}) };
 }
 
 /** The pattern's copies and their links, for its originals as they are now. */
@@ -33,11 +67,11 @@ export function repeatCurves(entities: SketchEntity[], r: SketchRepeat): { curve
   const turn = (r.angle ?? 0) / (full ? n : Math.max(1, n - 1));
   for (let k = 1; k < n; k++) {
     src.forEach((e, i) => {
-      if (!e) return;
+      if (!e || r.out?.includes(`${k}-${e.id}`)) return;
       const id = `${REPEAT_PREFIX}${r.id}-${k}-${i}`;
       const xf = r.kind === "linear" ? translateXf(r.step![0] * k, r.step![1] * k) : rotateXf(r.at!, (turn * k * Math.PI) / 180);
       curves.push({ ...transformEntity(e, xf, true), id });
-      const base = { id: `${LINK_PREFIX}${r.id}-${k}-${i}`, type: "pattern" as const, curves: [e.id, id] };
+      const base = { id: `${LINK_PREFIX}${r.id}-${k}-${i}`, type: "pattern" as const, curves: [e.id, id], ...(e.kind === "ellipse" ? { lean: true } : {}) };
       links.push(r.kind === "linear" ? { ...base, at: [r.step![0] * k, r.step![1] * k] } : { ...base, turn: true, at: r.at!, value: turn * k });
     });
   }

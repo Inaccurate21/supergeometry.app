@@ -9,7 +9,8 @@ import { uid } from "../sketch/edit";
 import type { AppContext } from "../tools/tool";
 import { bareExpr, evaluate, fmtLen, loopOf, nameRefusal, RESERVED, setVariables, withUnitOf } from "../units";
 import { namesIn } from "../doc/varAnchors";
-import { nameProblem, renameVariable } from "../doc/renameVariable";
+import { nameProblem, renameIn, renameVariable } from "../doc/renameVariable";
+import type { VariableRow } from "../ui/allVariablesWindow";
 import { DIALOG_ACTION } from "../ui/dialogAction";
 import { read3mf } from "./formats";
 import { parseSVG } from "./svg";
@@ -292,7 +293,9 @@ export function insertProject(app: AppContext, theirs: ProjectDoc, name: string)
   const title = name.replace(/\.(super|tessel)$/i, "");
   app.ui.toast(
     `Inserted ${made.steps.length} step${made.steps.length === 1 ? "" : "s"} from ${name}: one group in History and one folder in Items, both named ${title}` +
-      (made.clashes.length ? `. This project's own value is used for ${made.clashes.join(", ")}` : ""),
+      (made.clashes.length ? `. This project's own value is used for ${made.clashes.join(", ")}` : "") +
+      // (Its parts stood where its joints had put them, held by nothing, and nothing said so.)
+      (made.left.length ? `. Not brought in: its ${made.left.join(", its ")}` : ""),
   );
 }
 
@@ -401,109 +404,113 @@ function makeVariable(app: AppContext, list: AppContext["store"]["doc"]["variabl
 }
 
 /**
- * The Variables window: every variable at once (changing one rebuilds everything
- * that uses it), and New Variable at its top. Making one keeps what was typed,
- * then comes back here with the new one in the list.
+ * The Variables window: every variable at once - its name, its value, a bin to delete it - and New Variable at its top.
+ * Making one puts in what was typed, then comes back here with the new one in the list.
  */
 export async function editVariables(app: AppContext): Promise<void> {
+  const { variablesWindow } = await import("../ui/allVariablesWindow");
   for (;;) {
     const list = app.store.doc.variables;
-    const v = await app.ui.dialog(
-      "Variables",
-      list.map((x) => ({ key: x.name, label: x.name, value: bareExpr(x.expr) })),
+    const next = await variablesWindow(
+      list.map((x) => ({ name: x.name, value: bareExpr(x.expr) })),
       list.length
-        ? "Change a value to update every feature that uses it. Clear a value to delete the variable."
+        ? "Change a name or a value: everything that uses it follows. What used a deleted one keeps its size."
         : "No variables yet. Make one, then use it in any field, e.g. width*2 or wall + 1mm.",
-      { label: "New Variable", icon: "variableNew" },
+      (rows) => changeVariables(app, rows),
     );
-    if (!v) return;
-    if (list.length) {
-      // Shown without the unit in use ("220"): a plain number keeps the unit it had.
-      // (A value left as shown is kept as it was: "10mm" came back "10 mm", and OK with nothing changed was a step to
-      // undo and the whole model made again.)
-      const next = list.filter((x) => v[x.name]?.trim()).map((x) => ({ name: x.name, expr: v[x.name].trim() === bareExpr(x.expr) ? x.expr : withUnitOf(v[x.name], x.expr) }));
-      setVariables(next);
-      // (An angle - "30 deg" - is a value too: it was refused as a length.)
-      const bad = next.find((x) => evaluate(x.expr) === null && evaluate(x.expr, "angle") === null);
-      if (bad) {
-        setVariables(list);
-        // (Said as it is: another variable still uses the one being deleted.)
-        const lost = list.filter((x) => !next.some((y) => y.name === x.name)).find((x) => new RegExp(`(^|[^A-Za-z0-9_])${x.name}($|[^A-Za-z0-9_])`).test(bad.expr));
-        // (A variable that uses itself through others: which ones, round the loop. It was "isn't a valid value".)
-        // (The loop itself, even where the first value that cannot be read only uses one of its variables.)
-        const loop = lost ? null : (next.map((x) => loopOf(x.name, next)).find((l) => l) ?? null);
-        if (loop) return app.ui.toast(`${loop[0]} uses itself: ${loop.join(" uses ")}. ${loop.length === 2 ? "Change its formula" : `Change one of ${loop.length > 3 ? "them" : "the two"}`} so it no longer goes round`, "error");
-        return app.ui.toast(lost ? `${bad.name} uses ${lost.name} (${bad.name} = ${bad.expr}): change ${bad.name} first` : `"${bad.expr}" isn't a valid value for ${bad.name}`, "error");
-      }
-      // Deleted while steps still use it: they keep the sizes they have now, as
-      // plain numbers (else every rebuild said "can't be evaluated").
-      const gone = list.filter((x) => !next.some((y) => y.name === x.name)).map((x) => x.name);
-      // (Capitals count: W deleted is not w deleted.)
-      const uses = (expr: string) => gone.some((n) => new RegExp(`(^|[^A-Za-z0-9_])${n}($|[^A-Za-z0-9_])`).test(expr));
-      let kept = 0;
-      if (next.some((x, i) => x.name !== list[i]?.name || x.expr !== list[i]?.expr) || next.length !== list.length)
-        app.store.commit((d) => {
-          d.variables = next;
-          for (const f of d.features) {
-            for (const [path, expr] of Object.entries(f.exprs ?? {})) if (uses(expr)) (delete f.exprs![path], kept++);
-            // (A freeform's move that followed it: its line in History too. Left, the move still showed the name
-            // when typed again, and would not open by itself, "it follows a variable".)
-            if (f.type === "freeform" || f.type === "freeformEdit") for (const l of f.log ?? []) if (l.expr && uses(l.expr)) delete l.expr;
-            // (A sketch pattern that followed it: its copies stay as they are, plain curves from now on.)
-            if (f.type === "sketch" && f.repeats?.some((r) => uses(r.countExpr))) {
-              kept += f.repeats.filter((r) => uses(r.countExpr)).length;
-              f.repeats = f.repeats.filter((r) => !uses(r.countExpr));
-              if (!f.repeats.length) delete f.repeats;
-            }
-            if (f.type === "sketch")
-              for (const c of f.constraints ?? []) {
-                if (c.expr && uses(c.expr)) (delete c.expr, kept++);
-                // (A point placed by it too: left, every rebuild said it can't be evaluated.)
-                if (c.atExpr?.some((e) => e && uses(e))) {
-                  c.atExpr = c.atExpr.map((e) => (e && uses(e) ? null : e));
-                  if (!c.atExpr.some((e) => e)) delete c.atExpr;
-                  kept++;
-                }
-              }
-          }
-        });
-      if (kept) app.ui.toast(`${gone.join(", ")} deleted - the ${kept === 1 ? "size" : `${kept} sizes`} that used ${gone.length > 1 ? "them" : "it"} ${kept === 1 ? "keeps its value" : "keep their values"}`);
-    }
-    if (!v[DIALOG_ACTION]) return;
+    if (!next) return;
     await createVariable(app);
   }
 }
 
+/** A name as it stands in a formula, and nothing longer. (Capitals count: W is not w.) */
+const usesName = (expr: string, name: string) => new RegExp(`(^|[^A-Za-z0-9_])${name}($|[^A-Za-z0-9_])`).test(expr);
+
 /**
- * Rename Variables: each variable's name in a box, to change. Everything that uses a renamed variable - other
- * variables, steps' sizes, sketch dimensions - says its new name; nothing changes size. (A variable could only be
- * deleted and made again under another name, and what used it lost its link to it.)
+ * The variables as the window leaves them, put in all together or not at all: what is wrong, if they cannot be. New
+ * names go everywhere they are used, and nothing changes size by that. A deleted one's value stands in the other
+ * variables that used it (b = a * 2 is b = 5 * 2 then), and the steps that used it keep the sizes they have.
  */
-export async function renameVariables(app: AppContext): Promise<void> {
-  const list = app.store.doc.variables;
-  if (!list.length) return;
-  const v = await app.ui.dialog(
-    "Rename Variables",
-    list.map((x) => ({ key: x.name, label: `${x.name} =  ${bareExpr(x.expr)}`, value: x.name })),
-    "Type a new name over an old one. Everything that uses it follows, and nothing changes size.",
-  );
-  if (!v) return;
-  const wanted = list.map((x) => ({ from: x.name, to: (v[x.name] ?? x.name).trim() || x.name })).filter((x) => x.from !== x.to);
-  if (!wanted.length) return;
-  // Tried on a copy first: all of them, or none (two swapping names go by way of a spare one).
-  const trial = structuredClone(app.store.doc);
-  const spare = (i: number) => `__renaming_${i}__`;
-  wanted.forEach((w, i) => renameVariable(trial, w.from, spare(i)));
-  for (const [i, w] of wanted.entries()) {
-    const problem = nameProblem(trial, spare(i), w.to);
-    if (problem) return app.ui.toast(`${w.from} → ${w.to}: ${problem}`, "error");
-    renameVariable(trial, spare(i), w.to);
+export function changeVariables(app: AppContext, rows: VariableRow[]): string | null {
+  const doc = app.store.doc;
+  const list = doc.variables;
+  // (An emptied value deletes too, as it always did.)
+  const kept = rows.filter((r) => !r.gone && r.value);
+  const gone = list.filter((x) => !kept.some((r) => r.was === x.name));
+  const trial = structuredClone({ ...doc }) as ProjectDoc;
+  // The deleted ones first, their values put in where other variables used them; from the last to the first, as one
+  // deleted may use another.
+  const plain = (e: string) => (/^\s*\d*\.?\d+\s*$/.test(e) ? e.trim() : `(${e.trim()})`);
+  for (const g of gone) {
+    const value = trial.variables.find((x) => x.name === g.name)!.expr;
+    trial.variables = trial.variables.filter((x) => x.name !== g.name).map((x) => (usesName(x.expr, g.name) ? { ...x, expr: x.expr.replace(new RegExp(`(^|[^A-Za-z0-9_])${g.name}(?![A-Za-z0-9_])`, "g"), (_, b: string) => `${b}${plain(value)}`) } : x));
   }
-  app.store.commit((d) => {
-    d.variables = trial.variables;
-    d.features = trial.features;
+  // New names: all by way of a spare one, so two can change places.
+  const moved = kept.filter((r) => r.name !== r.was);
+  const spare = (i: number) => `__renaming_${i}__`;
+  const said = (text: string) => { let t = text; moved.forEach((r, i) => (t = renameIn(t, r.was, spare(i)))); moved.forEach((r, i) => (t = renameIn(t, spare(i), r.name))); return t; };
+  moved.forEach((r, i) => renameVariable(trial, r.was, spare(i)));
+  for (const [i, r] of moved.entries()) {
+    const problem = nameProblem(trial, spare(i), r.name);
+    if (problem) return `${r.was} → ${r.name || "no name"}: ${problem}`;
+    renameVariable(trial, spare(i), r.name);
+  }
+  // Their values. Shown without the unit in use ("220"): a plain number keeps the unit it had. (One left as shown is
+  // kept as it was: "10mm" came back "10 mm", and OK with nothing changed was a step to undo and the model made again.)
+  trial.variables = trial.variables.map((x) => {
+    const r = kept.find((k) => k.name === x.name)!;
+    const old = list.find((o) => o.name === r.was)!;
+    return r.value === bareExpr(old.expr) ? x : { ...x, expr: withUnitOf(said(r.value), old.expr) };
   });
-  app.ui.toast(wanted.length === 1 ? `${wanted[0].from} is ${wanted[0].to} now, everywhere it is used` : `${wanted.length} variables renamed, everywhere they are used`);
+  const next = trial.variables;
+  setVariables(next);
+  // (An angle - "30 deg" - is a value too: it was refused as a length.)
+  const bad = next.find((x) => evaluate(x.expr) === null && evaluate(x.expr, "angle") === null);
+  setVariables(list);
+  if (bad) {
+    // (A variable that uses itself through others: which ones, round the loop. The loop itself, even where the first
+    // value that cannot be read only uses one of its variables.)
+    const loop = next.map((x) => loopOf(x.name, next)).find((l) => l) ?? null;
+    if (loop) return `${loop[0]} uses itself: ${loop.join(" uses ")}. ${loop.length === 2 ? "Change its formula" : `Change one of ${loop.length > 3 ? "them" : "the two"}`} so it no longer goes round`;
+    return `"${bad.expr}" isn't a valid value for ${bad.name}`;
+  }
+  if (next.length === list.length && next.every((x, i) => x.name === list[i].name && x.expr === list[i].expr)) return null;
+  // Deleted while steps still use it: they keep the sizes they have now, as plain numbers (else every rebuild said
+  // "can't be evaluated").
+  const uses = (expr: string) => gone.some((g) => usesName(expr, g.name));
+  let sizes = 0;
+  app.store.commit((d) => {
+    d.variables = next;
+    d.features = trial.features;
+    if (!gone.length) return;
+    for (const f of d.features) {
+      for (const [path, expr] of Object.entries(f.exprs ?? {})) if (uses(expr)) (delete f.exprs![path], sizes++);
+      // (A freeform's move that followed it: its line in History too. Left, the move still showed the name
+      // when typed again, and would not open by itself, "it follows a variable".)
+      if (f.type === "freeform" || f.type === "freeformEdit") for (const l of f.log ?? []) if (l.expr && uses(l.expr)) delete l.expr;
+      // (A sketch pattern that followed it: its copies stay as they are, plain curves from now on.)
+      if (f.type === "sketch" && f.repeats?.some((r) => uses(r.countExpr))) {
+        sizes += f.repeats.filter((r) => uses(r.countExpr)).length;
+        f.repeats = f.repeats.filter((r) => !uses(r.countExpr));
+        if (!f.repeats.length) delete f.repeats;
+      }
+      if (f.type === "sketch")
+        for (const c of f.constraints ?? []) {
+          if (c.expr && uses(c.expr)) (delete c.expr, sizes++);
+          // (A point placed by it too: left, every rebuild said it can't be evaluated.)
+          if (c.atExpr?.some((e) => e && uses(e))) {
+            c.atExpr = c.atExpr.map((e) => (e && uses(e) ? null : e));
+            if (!c.atExpr.some((e) => e)) delete c.atExpr;
+            sizes++;
+          }
+        }
+    }
+  });
+  const names = gone.map((g) => g.name).join(", ");
+  if (sizes) app.ui.toast(`${names} deleted - the ${sizes === 1 ? "size" : `${sizes} sizes`} that used ${gone.length > 1 ? "them" : "it"} ${sizes === 1 ? "keeps its value" : "keep their values"}`);
+  else if (gone.length) app.ui.toast(`${names} deleted`);
+  else if (moved.length) app.ui.toast(moved.length === 1 ? `${moved[0].was} is ${moved[0].name} now, everywhere it is used` : `${moved.length} variables renamed, everywhere they are used`);
+  return null;
 }
 
 // -------------------------------------------------------------------- DXF

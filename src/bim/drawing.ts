@@ -10,6 +10,7 @@ import { fileNameOf, projectFileName } from "../doc/exportName";
 import type { DimText, DrawingDim, DrawingMark, DrawingNote, DrawingOptions, DrawingShape, GdtKind, LineType, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { icons, type IconName } from "../ui/icons";
+import { enterPresses } from "../ui/choices";
 import { el, textButton, type MenuRow } from "../ui/ui";
 import { settings } from "../settings";
 import { tr } from "../i18n";
@@ -521,6 +522,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         if (gen !== loading) return;
       }
       views = new Map(got.map((v) => [v.id, v]));
+      sayUncut(got);
       drawnAs.clear();
       for (const v of list) drawnAs.set(v.id, JSON.stringify(v));
     } catch (err) {
@@ -538,6 +540,11 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   /** What each drawn view was drawn as (a section flipped is drawn again). */
   const drawnAs = new Map<string, string>();
   let fetching = false;
+  /** Bodies a section could not cut are not in it: said, by name. */
+  const sayUncut = (got: ProjectedView[]) => {
+    const names = [...new Set(got.flatMap((v) => v.uncut ?? []))].map((id) => parts.find((p) => p.id === id)?.name ?? id);
+    if (names.length) app.ui.toast(`Not in the section, it could not be cut there: ${names.join(", ")}. Move the cut a little`, "error");
+  };
   const wanted = (): ViewSpec[] => sheetViewSpecs(opts());
   const fetchMissing = async () => {
     const miss = wanted().filter((v) => (!views.has(v.id) || drawnAs.get(v.id) !== JSON.stringify(v)) && !failed.has(JSON.stringify(v)));
@@ -549,6 +556,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
       const got = await app.kernel.drawing(store.doc.features as never, miss, parts.map((p) => p.id));
       if (of !== views) return;
       for (const v of got) views.set(v.id, v);
+      sayUncut(got);
       for (const v of miss) drawnAs.set(v.id, JSON.stringify(v));
     } catch {
       for (const v of miss) failed.add(JSON.stringify(v));
@@ -560,6 +568,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   };
 
   // ---- The sheet
+  /** The dimensions put on by hand that no longer fit what their view shows (drawn in red). */
+  let looseNow: string[] = [];
   const render = () => {
     if (!views.size) return;
     void fetchMissing();
@@ -568,6 +578,11 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     onSheet = made.views;
     layout = made.layout;
     balloonsNow = made.balloons;
+    if (made.loose.length > looseNow.length && !tool) {
+      const n = made.loose.length;
+      app.ui.toast(`${n === 1 ? "A dimension in red no longer fits" : `${n} dimensions in red no longer fit`} the model: delete ${n === 1 ? "it and put it" : "them and put them"} on again`);
+    }
+    looseNow = made.loose;
     paper.innerHTML = made.svg;
     const s = paper.querySelector("svg");
     if (s) {
@@ -2517,6 +2532,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         button("Bigger", () => resize(1.25));
       } else if (d) {
         hint.append(el("span", "", d.minmax ? "Min-Max Distance" : isOverall(d.id) ? "Overall size" : "Dimension"));
+        if (looseNow.includes(d.id)) hint.append(el("span", "", "No longer fits the model: delete it and put it on again"));
         const mm = d.minmax;
         if (mm) {
           const pv = layout?.views.find((x) => x.id === d.view);
@@ -2719,13 +2735,14 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
         resolve(ok);
       };
       const buttons = el("div", "panel-buttons");
-      buttons.append(textButton("Cancel", "Esc", () => done(false)), textButton("OK", "Enter", () => done(true), true));
+      const ok = textButton("OK", "Enter", () => done(true), true);
+      buttons.append(textButton("Cancel", "Esc", () => done(false)), ok);
       for (const b of buttons.querySelectorAll("button")) b.type = "button";
       box.append(buttons);
       box.addEventListener("submit", (e) => (e.preventDefault(), done(true)));
       box.addEventListener("keydown", (e) => {
         if (e.key === "Escape") done(false);
-        if (e.key === "Enter" && !(e.target as HTMLElement).closest("select")) (e.preventDefault(), done(true));
+        if (e.key === "Enter" && !(e.target as HTMLElement).closest("select")) (e.preventDefault(), enterPresses(buttons, ok, document.activeElement).click());
         e.stopPropagation();
       });
       back.append(box);

@@ -5,7 +5,7 @@ import { AutoSizes } from "./ui/autoSizes";
 import { installScaleBar } from "./view/scaleBar";
 import { attachLoupe } from "./ui/loupe";
 import { eachFileName, exportBodies, exportName, fileNameOf, projectFileName, projectNameOf } from "./doc/exportName";
-import { nameProblem, renameVariable } from "./doc/renameVariable";
+import { nameProblem, renameVariable, withoutVariables } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis, edgeAxis } from "./tools/slots";
 import { CurvePointPlaneOp, EdgeAnglePlaneOp, FacePointPlaneOp, TangentPlaneOp, ThreePointPlaneOp } from "./tools/planeOps";
@@ -45,8 +45,9 @@ import { KernelClient } from "./kernel/client";
 import type { ExportFormat, RegenResult } from "./kernel/protocol";
 import { settings } from "./settings";
 import { dimRefusals, dimVariables, PinLayer } from "./tools/annotate";
-import { found, gonePin, marked, MeasureTool, remeasured } from "./tools/measure";
+import { asPinned, found, gonePin, marked, MeasureTool, remeasured } from "./tools/measure";
 import { BimTool } from "./bim/bimTool";
+import { StrengthTool } from "./strength/strengthTool";
 import { openSheet } from "./bim/sheet";
 import { openDrawing } from "./bim/drawing";
 import { modeSwitch, openDrawingFile, showDrawing, toggleDraft2D } from "./draft2d/workspace";
@@ -137,7 +138,12 @@ import { Updates } from "./ui/update";
 import { Offline } from "./ui/offline";
 import { Install, isInstalled, isIOS, notice } from "./ui/install";
 import { onShortPage } from "./ui/steady";
-import { exportThreeMF, zip } from "./io/threemf";
+import { exportThreeMF, zip, type PrintSettings } from "./io/threemf";
+import { bestPose, laidOut } from "./doc/printPose";
+import { forLaser } from "./io/laser";
+import { lockedStep } from "./ui/choices";
+import { printChoices } from "./ui/printWindow";
+import { fitLines, poseLines, printOptions, wallLines } from "./ui/printWords";
 import { savedReceiver, sendToComputer } from "./io/lanSend";
 import { lastSlicer, sendFile, shareBridge } from "./io/slicer";
 import { glb } from "./io/formats";
@@ -520,6 +526,9 @@ export class App implements AppContext {
     // A phone may drop the page once it's in the background: save now, undo steps included.
     document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && void this.store.flush());
     window.addEventListener("pagehide", () => void this.store.flush());
+    // The page reloaded or closed with a freeform half shaped: the browser asks first (the shaping is kept at the tick,
+    // and half an hour of it went without a word).
+    window.addEventListener("beforeunload", (e) => this.tool.unkept && e.preventDefault());
     this.wireTopbar();
     this.tool.enter?.();
 
@@ -648,7 +657,7 @@ export class App implements AppContext {
       if (pc) file("Send to slicer", `To the slicer on ${pc.name}, in this network (${settings.value.slicerFormat.toUpperCase()})`, () => void this.sendToSlicer());
       else file("Send to slicer", last ? `Straight to ${last.label} (${settings.value.slicerFormat.toUpperCase()})` : `A ${settings.value.slicerFormat.toUpperCase()} file for the slicer, sent to the app you pick`, () => void this.sendToSlicer());
     }
-    file("3MF", "For 3D printing (keeps sizes and colours)", () => void this.export3mf());
+    file("3MF", "For 3D printing (keeps sizes and colours)", () => void this.export3mf("download", undefined, printOptions()));
     file("STL", "For 3D printing (every slicer opens it)", () => void this.export("stl"));
     file("STEP", "For other CAD programs", () => void this.export("step"));
     file("Picture", "A PNG of the view as it is now", () => this.ui.runRight("shot"));
@@ -656,7 +665,8 @@ export class App implements AppContext {
     const one = bodiesOf(this.selection).length === 1 ? bodiesOf(this.selection)[0] : this.view.bodyList.length === 1 ? this.view.bodyList[0].id : "";
     if (one) file("Orientation", "Which way up, and does it fit the bed", () => this.setTool(new PrintOrientTool(this, one)));
     file("Print Beds", "The bodies laid out on the printer's beds, each colour its filament slot", () => this.setTool(new PrintBedsTool(this)));
-    box.append(head, check, row);
+    const how = printChoices(this.ui);
+    box.append(head, check, how, row);
     back.append(box);
     back.addEventListener("pointerdown", (e) => e.target === back && close());
     document.body.append(back);
@@ -686,6 +696,23 @@ export class App implements AppContext {
         const hi = [-Infinity, -Infinity, -Infinity];
         for (const h of bodies) for (let k = 0; k < 3; k++) ((lo[k] = Math.min(lo[k], h.box[0][k])), (hi[k] = Math.max(hi[k], h.box[1][k])));
         line(`Size: ${[0, 1, 2].map((k) => fmtLen(hi[k] - lo[k], 1)).join(" x ")}`, true);
+        const name = (id: string) => this.store.doc.names?.[id] ?? health.find((h) => h.id === id)?.name ?? id;
+        const shown = this.view.bodyList.filter((b) => bodies.some((h) => h.id === b.id));
+        for (const l of [...wallLines(shown, name), ...poseLines(shown, settings.value.overhangAngle, name)]) line(l, false);
+        // How the parts go together: overlaps, and the room in each fit once it is printed.
+        if (bodies.length > 1) {
+          const wait = document.createElement("div");
+          wait.className = "print-wait";
+          wait.textContent = "Checking how the parts fit…";
+          check.append(wait);
+          try {
+            const fits = await this.kernel.fits(this.store.doc.features, bodies.map((h) => h.id));
+            for (const l of fitLines(fits, name)) line(l.text, l.ok);
+          } catch {
+            // (Said nothing of: the files are as good without it.)
+          }
+          wait.remove();
+        }
       }
     } catch {
       if (back.isConnected) check.textContent = "The model could not be checked. The files can still be saved.";
@@ -1009,7 +1036,7 @@ export class App implements AppContext {
   private pinsShown = "";
 
   setPins(p: PinDef[]): void {
-    this.store.commit((d) => (d.pins = p));
+    this.store.commit((d) => (d.pins = p.map(asPinned)));
   }
 
   pinsInBox(a: { x: number; y: number }, b: { x: number; y: number }, add: boolean): number {
@@ -1544,8 +1571,9 @@ export class App implements AppContext {
     if (this.varsOn && this.result) this.varTags.set(variableTags(this.store.doc.variables, this.store.doc.features, this.result));
   }
 
-  private toggleVariables(): void {
-    if (this.varsOn) return this.variablesOff();
+  /** More > Variables: their card, whatever was on before. (It was a switch: a tap with the tags showing put them away.) */
+  private openVariables(): void {
+    if (this.tool instanceof VariablesTool) return;
     this.varsOn = true;
     this.showVariableTags();
     this.varTags.setVisible(true);
@@ -1668,7 +1696,7 @@ export class App implements AppContext {
     // Its meshes under keys no engine gives (theirs count up from 1): the build's own, the same bodies under the
     // same numbers, are drawn afresh - not taken for these. And nothing of it taken into the project (curves the
     // engine moved, patterns used whole): the build brings those.
-    const shown: RegenResult = { ...kept, bodies: kept.bodies.map((b) => ({ ...b, key: --this.keptKey })), sketchEntities: undefined, whole: undefined };
+    const shown: RegenResult = { ...kept, bodies: kept.bodies.map((b) => ({ ...b, key: --this.keptKey })), sketchEntities: undefined, whole: undefined, pieces: undefined };
     this.apply(shown, features);
     this.quietBuild = true;
     this.shownKept = true;
@@ -1800,6 +1828,14 @@ export class App implements AppContext {
       const whole = r.whole;
       this.store.adopt((d) => {
         for (const f of d.features) if ((f.type === "boolean" || f.type === "delete" || f.type === "transform" || f.type === "split") && whole[f.id] && !f.whole) f.whole = whole[f.id];
+      });
+      features = this.store.doc.features;
+    }
+    // Where the bodies a step cut apart stand: kept with it too, so each keeps its name when a size changes.
+    if (r.pieces && features === this.store.doc.features) {
+      const pieces = r.pieces;
+      this.store.adopt((d) => {
+        for (const f of d.features) if (pieces[f.id]) f.pieces = pieces[f.id];
       });
       features = this.store.doc.features;
     }
@@ -2165,6 +2201,7 @@ export class App implements AppContext {
     const features = this.store.doc.features.filter((f) => !f.rolledBack);
     const made: Feature[] = [];
     const renamed = new Map<string, string>();
+    const as = this.store.doc.features;
     for (const b of bodies) {
       const blob = await this.kernel.export(features, "step", [b.id], this.shownColors());
       const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -2176,6 +2213,8 @@ export class App implements AppContext {
       const name = this.store.doc.names[b.id] ?? b.name;
       made.push({ id, name, type: "import", format: "step", fileName: `${name}.step`, data: btoa(bin) });
     }
+    // (Changed while its bodies were being made: they are the model as it was, and the change would be lost.)
+    if (this.store.doc.features !== as) return void this.ui.toast("The model was changed while its history was being merged, so nothing was merged: run it again", "error");
     const keepSketches = !!v.sketches;
     const keepVars = !!v.variables;
     this.store.commit((d) => {
@@ -2188,8 +2227,7 @@ export class App implements AppContext {
             // or a plane that had moved since it was drawn went back to where it was drawn, inside the body.)
             const s: SketchFeature = { ...f, plane: this.result?.sketchPlanes[f.id] ?? f.plane, attachedTo: undefined, onPlane: undefined, outlineOffsets: undefined, links: undefined };
             s.constraints = s.constraints?.filter((c) => !/"(ref|lnk)-/.test(JSON.stringify(c)));
-            if (!keepVars) delete s.exprs;
-            return [s];
+            return [keepVars ? s : withoutVariables(s)];
           })
         : [];
       d.features = [...made, ...sketches];
@@ -2859,6 +2897,8 @@ export class App implements AppContext {
               { id: "browser", label: "Browser", icon: "browser", sub: "a web page or a video, in a window over the model", active: this.web.isOpen, run: () => this.web.open() },
             ],
           },
+          // How a part bends under a load, and where it is loaded most.
+          { id: "strength", label: "Strength", icon: "strength", sub: "how a part bends under a load", beta: true, run: () => this.setTool(new StrengthTool(this)) },
           {
             // The project as a building information model: real materials, and
             // from them the technical sheet and the drawings.
@@ -2931,8 +2971,8 @@ export class App implements AppContext {
       // The list of variables (as Fusion's Parameters), at the left over the calculator - there once the project has one.
       ...(this.store.doc.variables.length ? [{ id: "varList", label: "Variables", icon: "variable" as const, sub: `${this.store.doc.variables.length}`, active: variablesWindowOpen(), run: () => toggleVariablesWindow(this) }] : []),
       { id: "calculator", label: "Calculator", icon: "calculator", active: calculatorOpen(), run: () => (toggleCalculator(), document.querySelector('[data-left="calculator"]')?.classList.toggle("on", calculatorOpen())) },
-      // On: a tag per variable in the view (tap one to change it), and their card. Off again.
-      { id: "variables", label: "Variables", icon: "variable", sub: this.varsOn ? "On" : this.store.doc.variables.length ? `Off · ${this.store.doc.variables.length}` : "Off", active: this.varsOn, pulse: this.tool instanceof VariablesTool, run: () => this.toggleVariables() },
+      // Opens them: a tag for each in the view (tap one to change it), and their card.
+      { id: "variables", label: "Variables", icon: "variable", sub: String(this.store.doc.variables.length || "None yet"), active: this.tool instanceof VariablesTool, pulse: this.tool instanceof VariablesTool, run: () => this.openVariables() },
       this.isolated
         ? { id: "isolate", label: "Isolate", icon: "isolate", sub: "On - tap to show all", active: true, pulse: true, run: () => this.isolate(null) }
         : {
@@ -3695,6 +3735,7 @@ export class App implements AppContext {
     });
     item("m-dxf", () => this.exportDXF());
     item("m-svg", () => this.exportDXF("download", "svg"));
+    item("m-laser", () => void this.exportLaser());
     item("m-timelapse", () => void this.recordTimelapse());
     // A share button at the right of each export (and Save): straight to the share sheet.
     // Only for the file types this browser will really share (Chrome on Android,
@@ -4000,6 +4041,8 @@ export class App implements AppContext {
     // A new picture: opening the gallery, leaving the project, or the app going to the background.
     const snap = picture || document.visibilityState === "hidden";
     this.projectKept = true;
+    // (Another window has saved newer work of this project, and nothing was changed here: its copy stays.)
+    if ((await this.store.writtenElsewhere()) === "this") return true;
     if (await keepProject(id, this.store.doc.name, text, snap ? this.viewPicture() : undefined)) return true;
     return (await projectText(id)) === text && (await libraryEntries()).some((e) => e.id === id);
   }
@@ -4701,15 +4744,42 @@ export class App implements AppContext {
    * DXF of a sketch: the one open (e.g. picked in Items), or the one whose
    * curves or regions are selected. Without one, say how to pick it.
    */
-  private exportDXF(how: Delivery = "download", as: "dxf" | "svg" = "dxf"): void {
+  private sketchToExport(what: string): SketchFeature | null {
     const fromSel = this.selection.flatMap((s) => (s.kind === "curve" || s.kind === "point" || s.kind === "profile" ? [s.sketch] : []))[0];
     const id = this.tool.activeSketch ?? fromSel;
     const sk = id ? this.store.find<SketchFeature>(id) : undefined;
     if (!sk || sk.type !== "sketch") {
-      this.ui.toast(`Select a sketch first: open Items, tap the sketch, then File → Export sketch → ${as.toUpperCase()}.`);
+      this.ui.toast(`Select a sketch first: open Items, tap the sketch, then File → Export sketch → ${what}.`);
       if (!document.getElementById("items")?.classList.contains("open")) this.items.toggle(true);
-      return;
+      return null;
     }
+    return sk;
+  }
+
+  /** A sketch for a laser cutter: its outlines moved by half the beam's width, so what is cut has the size drawn. */
+  private async exportLaser(): Promise<void> {
+    const sk = this.sketchToExport("Laser cut");
+    if (!sk) return;
+    const v = await this.ui.dialog("Laser cut", [
+      { key: "kerf", label: "Width of the cut (mm)", value: String(settings.value.laserKerf), placeholder: "0.15" },
+    ], "Cut a 20 mm square and measure it: 20 less what it measures is the width. Outlines go out by half of it, holes in.");
+    if (!v) return;
+    const kerf = lockedStep(v.kerf) ?? (v.kerf.trim() === "0" ? 0 : null);
+    if (kerf === null || kerf > 5) return this.ui.toast(`"${v.kerf}" is not a width: type mm, such as 0.15`, "error");
+    settings.set("laserKerf", kerf);
+    const made = forLaser(this.sketchCurves(sk.id), kerf);
+    if (!made.curves.length) return this.ui.toast("That sketch has no closed shape to cut", "error");
+    const as = await this.ui.ask("Laser cut", "Which file does your cutter's program take?", [{ id: "dxf", label: "DXF" }, { id: "svg", label: "SVG", primary: true }]);
+    if (!as) return;
+    const name = `${this.store.doc.name} - ${sk.name}`;
+    const file = as === "svg" ? new Blob([sketchToSVG(made.curves, name)], { type: "image/svg+xml" }) : new Blob([sketchToDXF(made.curves)], { type: "application/dxf" });
+    await this.deliver(file, `${projectFileName(this.store.doc.name, fileNameOf(`${sk.name} laser`, "Laser"))}.${as}`, "download");
+    this.ui.toast(`Exported “${sk.name}” for a cut ${kerf} mm wide` + (made.lost ? `. ${made.lost} hole${made.lost === 1 ? " is" : "s are"} smaller than the cut and left out` : "") + (made.kept ? `. ${made.kept} outline${made.kept === 1 ? "" : "s"} could not be moved and ${made.kept === 1 ? "is" : "are"} as drawn` : ""));
+  }
+
+  private exportDXF(how: Delivery = "download", as: "dxf" | "svg" = "dxf"): void {
+    const sk = this.sketchToExport(as.toUpperCase());
+    if (!sk) return;
     // A sketch on a face: the face's outline and its offsets with its own curves, as its shapes are made of them. (They
     // were left out: a plate's holes came without the plate, and a lip drawn as an offset of the rim was "empty".)
     const curves = this.sketchCurves(sk.id);
@@ -4885,7 +4955,7 @@ export class App implements AppContext {
   }
 
   /** 3MF for slicers: the meshes, with the exact STEP model packed inside. */
-  async export3mf(how: Delivery = "download", bedId?: string): Promise<void> {
+  async export3mf(how: Delivery = "download", bedId?: string, print?: { lay: boolean; print: PrintSettings }): Promise<void> {
     // A bed's 3MF: its bodies, each where the bed's layout put it, standing on Z 0.
     const bed = bedId ? this.store.doc.printBeds?.find((b) => b.id === bedId) : undefined;
     if (bedId && !bed) return this.ui.toast("That bed is not there", "error");
@@ -4916,27 +4986,26 @@ export class App implements AppContext {
       // than one colour, or a slot was set by hand.
       const slots = slotsFor(bodies.map((b) => colours?.[b.id]), this.store.doc.filamentSlots);
       const useSlots = slots.size > 1 || !!this.store.doc.filamentSlots;
-      const blob = await exportThreeMF(
-        bodies.map((b) => {
-          const m0 = fine.find((x) => x.id === b.id);
-          // (Its texture on it, if it has one.)
-          const tx = this.store.doc.textures?.[b.id];
-          const fl = this.store.doc.infills?.[b.id];
-          const m = m0 && (tx || fl) ? printReady(m0, tx, 1, fl) : m0;
-          const pos = m ? new Float32Array(m.positions) : b.positions;
-          return {
-            name: names[b.id] ?? b.name,
-            positions: bed ? placeMesh(pos, bed.spots[b.id]) : pos,
-            indices: m ? new Uint32Array(m.indices) : b.indices,
-            color: colours?.[b.id],
-            ...(useSlots ? { slot: slots.get(colours?.[b.id] ?? NO_COLOUR) } : {}),
-            // (A body with a texture or infill has other triangles than its faces': its marks are not written.)
-            ...(m && m === m0 ? { supports: painted(b.id, m0) } : {}),
-          };
-        }),
-        bed ? `${this.store.doc.name} - ${bed.name}` : this.store.doc.name,
-        step,
-      );
+      const parts = bodies.map((b) => {
+        const m0 = fine.find((x) => x.id === b.id);
+        // (Its texture on it, if it has one.)
+        const tx = this.store.doc.textures?.[b.id];
+        const fl = this.store.doc.infills?.[b.id];
+        const m = m0 && (tx || fl) ? printReady(m0, tx, 1, fl) : m0;
+        const pos = m ? new Float32Array(m.positions) : b.positions;
+        return {
+          name: names[b.id] ?? b.name,
+          positions: bed ? placeMesh(pos, bed.spots[b.id]) : pos,
+          indices: m ? new Uint32Array(m.indices) : b.indices,
+          color: colours?.[b.id],
+          ...(useSlots ? { slot: slots.get(colours?.[b.id] ?? NO_COLOUR) } : {}),
+          // (A body with a texture or infill has other triangles than its faces': its marks are not written.)
+          ...(m && m === m0 ? { supports: painted(b.id, m0) } : {}),
+        };
+      });
+      // (Laid out side by side, each its best way up, when asked - not a bed's: its layout is its own.)
+      const place = !bed && print?.lay ? laidOut(parts.map((m) => ({ mesh: m, turn: bestPose(m, settings.value.overhangAngle)?.best.turn ?? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] }))) : undefined;
+      const blob = await exportThreeMF(parts, bed ? `${this.store.doc.name} - ${bed.name}` : this.store.doc.name, step, { place, print: print?.print });
       await this.deliver(blob, bed ? `${projectFileName(this.store.doc.name, bed.name)}.3mf` : `${this.exportName(bodies.map((b) => b.id))}.3mf`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");

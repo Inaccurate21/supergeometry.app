@@ -231,6 +231,7 @@ export abstract class PlacedOp<F extends Feature & OnFace> extends FeatureOp<F> 
     delete f.around;
     delete f.centered;
     delete f.from;
+    this.edgeFormulas({});
     const os = this.osnap();
     let best: { c: Vec3; d: number; round?: Round } | null = null;
     for (const c of os.centre ? [{ c: this.flatten(this.middle) }, ...this.rounds.map((round) => ({ c: round.c, round }))] : []) {
@@ -364,7 +365,7 @@ export abstract class PlacedOp<F extends Feature & OnFace> extends FeatureOp<F> 
         boxGap: 6,
         dir: scale(m, -1),
         facing: this.out,
-        onInput: (v) => this.typed(i, v),
+        onInput: (v, text) => this.typed(i, v, text),
         onCommit: () => this.done(),
       });
       this.dims[i].set(at, sub(at, scale(m, d[i])));
@@ -373,11 +374,27 @@ export abstract class PlacedOp<F extends Feature & OnFace> extends FeatureOp<F> 
   }
 
   /** A size typed by one of its edges: that far from it, as far from the other as it was. */
-  protected typed(i: number, v: number): void {
+  protected typed(i: number, v: number, text = ""): void {
     if (!(v >= 0)) return;
     this.keepSizes(0, { i, v });
+    // (A variable or a formula typed: followed, the way it lies from the edge kept. Only its number of the day was: the
+    // variable changed, and the hole stayed where it was.)
+    const d = this.placed.from?.[i]?.d ?? 0;
+    this.typedInto(`from.${i}.d`, text, (t) => (d < 0 ? `-(${t})` : t));
     this.show();
     this.update();
+  }
+
+  /** The formulas its sizes from the edges follow; put somewhere else by hand, it follows none. */
+  private edgeFormulas(now?: Record<string, string>): Record<string, string> {
+    const f = this.placed as unknown as Feature;
+    const was = Object.fromEntries(Object.entries(f.exprs ?? {}).filter(([k]) => /^from\.\d\.d$/.test(k)));
+    if (now) {
+      const rest = Object.fromEntries(Object.entries(f.exprs ?? {}).filter(([k]) => !(k in was)));
+      const all = { ...rest, ...now };
+      f.exprs = Object.keys(all).length ? all : undefined;
+    }
+    return was;
   }
 
   protected moved(): void {
@@ -403,14 +420,14 @@ export abstract class PlacedOp<F extends Feature & OnFace> extends FeatureOp<F> 
    * (The dot jumped to the finger, up to its grab reach away, and a press let go where it was put a hole typed 12.3
    * from an edge at 15.)
    */
-  private grip: { from: Vec3; off: Vec3; was: Pick<OnFace, "at" | "from" | "centered" | "around"> } | null = null;
+  private grip: { from: Vec3; off: Vec3; was: Pick<OnFace, "at" | "from" | "centered" | "around">; formulas: Record<string, string> } | null = null;
 
   down(p: ToolPointer): boolean {
     if (!this.handle?.hit(p)) return false;
     this.dragging = true;
     const q = this.pointOn(p);
     const f = this.placed;
-    this.grip = q ? { from: q, off: sub(this.at, q), was: structuredClone({ at: f.at, from: f.from, centered: f.centered, around: f.around }) } : null;
+    this.grip = q ? { from: q, off: sub(this.at, q), was: structuredClone({ at: f.at, from: f.from, centered: f.centered, around: f.around }), formulas: this.edgeFormulas() } : null;
     return true;
   }
 
@@ -427,9 +444,10 @@ export abstract class PlacedOp<F extends Feature & OnFace> extends FeatureOp<F> 
         if (v === undefined) delete f[k];
         else f[k] = v;
       }
+      this.edgeFormulas(g.formulas);
       this.actual = null;
       this.caught = null;
-      this.edges2 = this.nearest(this.placed.at);
+      this.hold();
     } else this.place(g ? add(q, g.off) : q, this.catchAt(p), step);
     const d = this.distances();
     this.app.ui.setLabel(p.x, p.y, this.caught ?? (d && this.placed.from ? `${fmtLen(Math.abs(d[0]))} and ${fmtLen(Math.abs(d[1]))} from the edges` : null));

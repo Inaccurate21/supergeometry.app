@@ -41,7 +41,7 @@ export const SCENE = {
   sketchStrong: theme === "light" ? 0x000000 : 0xffffff,
 };
 
-if (typeof document !== "undefined" && document.documentElement) {
+if (typeof document !== "undefined" && document.documentElement?.dataset) {
   document.documentElement.dataset.theme = theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f4f5f7" : theme === "amoled" ? "#000000" : "#1f2125");
 }

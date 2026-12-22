@@ -2,7 +2,7 @@
 // sizes, a sketch's dimensions and the points placed by it. Nothing changes size. (A variable could only be deleted
 // and made again under another name, and everything that used it lost its link to it.)
 
-import type { ProjectDoc } from "./types";
+import type { ProjectDoc, SketchFeature } from "./types";
 import { nameRefusal } from "../units";
 
 /** A name as it stands in a formula: not part of a longer name or a number ("w" in "w2", in "2.5e3"). */
@@ -47,4 +47,22 @@ export function renameVariable(doc: ProjectDoc, from: string, to: string): numbe
     }
   }
   return n;
+}
+
+/**
+ * A sketch for a project whose variables go (History merged without them): every size, place and count that followed
+ * one stays at the number it is, its formula gone with the variable. A pattern whose count did is its curves as they
+ * are, each still tied to its original. (The formulas stayed, and every one was a problem from then on.)
+ */
+export function withoutVariables(s: SketchFeature): SketchFeature {
+  const out = { ...s };
+  delete out.exprs;
+  delete out.repeats;
+  out.constraints = s.constraints?.map((c) => {
+    const plain = { ...c };
+    delete plain.expr;
+    delete plain.atExpr;
+    return plain;
+  });
+  return out;
 }

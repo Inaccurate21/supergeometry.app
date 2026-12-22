@@ -59,7 +59,7 @@ import { settings } from "../settings";
 import { pointsOf } from "../sketch/constraints";
 import { entityPolylines, splineHeights, splineHeightSamples } from "../sketch/curves";
 import { arrangement } from "../sketch/regions";
-import { CameraController, type Insets } from "./camera";
+import { CameraController, seenPart, type Insets, type SeenPart } from "./camera";
 import { AdaptiveGrid } from "./grid";
 import { analysisMaterial, curvatureOf, reachOf, thicknessOf } from "./analysis";
 import { SCENE } from "../theme";
@@ -498,6 +498,36 @@ export class Viewport {
   /** Zebra stripes / curvature map (Display modes): every body wears it while on. */
   private anaMat: ReturnType<typeof analysisMaterial> | null = null;
 
+  /** A body coloured by a value at each of its points (0 blue to 1 red) and drawn bent, `larger` times as far (Strength). */
+  private painted: { body: string; own: BufferGeometry } | null = null;
+  paint(p: { body: string; mesh: { positions: Float32Array; normals: Float32Array; indices: Uint32Array }; values: Float32Array; moved: Float32Array; larger: number } | null): void {
+    const was = this.painted && this.bodies.get(this.painted.body);
+    if (was) {
+      was.mesh.geometry.dispose();
+      was.mesh.geometry = this.painted!.own;
+      was.mesh.material = this.matsFor(this.painted!.body).body;
+    }
+    this.painted = null;
+    const b = p && this.bodies.get(p.body);
+    if (p && b) {
+      const g = new BufferGeometry();
+      g.setAttribute("position", new BufferAttribute(Float32Array.from(p.mesh.positions, (x, i) => x + p.moved[i] * p.larger), 3));
+      g.setAttribute("normal", new BufferAttribute(p.mesh.normals, 3));
+      g.setAttribute("curv", new BufferAttribute(p.values, 1));
+      g.setIndex(new BufferAttribute(p.mesh.indices, 1));
+      this.painted = { body: p.body, own: b.mesh.geometry };
+      b.mesh.geometry = g;
+    }
+    this.applyAnalysis();
+    this.dirty = true;
+  }
+
+  /** How big a body is, corner to corner of its box. */
+  sizeOf(id: string): number {
+    const p = this.bodies.get(id)?.data.positions;
+    return p?.length ? new Box3().setFromArray(p as Float32Array).getSize(new Vector3()).length() : 0;
+  }
+
   private applyAnalysis(): void {
     const s = settings.value;
     // A 2D section's lines are light (on the dark background), a 3D model's dark (on its grey faces). Wireframe
@@ -509,6 +539,16 @@ export class Viewport {
       m.clippingPlanes = [this.clip];
       m.needsUpdate = true;
       for (const b of this.bodies.values()) b.mesh.material = m;
+      this.dirty = true;
+      return;
+    }
+    const p = this.painted && this.bodies.get(this.painted.body);
+    if (p) {
+      const m = (this.anaMat ??= analysisMaterial());
+      m.uniforms.uKind.value = 7;
+      m.clippingPlanes = this.clip ? [this.clip] : [];
+      m.needsUpdate = true;
+      for (const [id, b] of this.bodies) b.mesh.material = b === p ? m : this.matsFor(id).body;
       this.dirty = true;
       return;
     }
@@ -1057,6 +1097,43 @@ export class Viewport {
     // Drawn again as it was.
     this.render();
     return out.toDataURL("image/jpeg", 0.75);
+  }
+
+  /**
+   * One picture of the model from four sides - from the front, from the right, from above, and at a slant - each
+   * fitted and named (for an assistant to look at once). The view itself doesn't move.
+   */
+  fourSides(w: number, h: number, background: string, ink: string): HTMLCanvasElement | null {
+    const W = this.canvas.width, H = this.canvas.height;
+    if (!W || !H) return null;
+    const out = document.createElement("canvas");
+    out.width = 2 * w;
+    out.height = 2 * h;
+    const g = out.getContext("2d")!;
+    g.fillStyle = background;
+    g.fillRect(0, 0, 2 * w, 2 * h);
+    const s = Math.min(W / w, H / h);
+    const [cw, ch] = [w * s, h * s];
+    const side = (1 - cw / W) / 2, top = (1 - ch / H) / 2;
+    const sides: [string, number, number][] = [["Front", -90, 0], ["Right", 0, 0], ["Top", -90, 90], ["From the front right, above", -60, 30]];
+    this.cam.borrow(() => {
+      for (const [i, [name, azimuth, elevation]] of sides.entries()) {
+        this.cam.turnTo(azimuth, elevation);
+        this.cam.fit(this.bounds(), false, { left: side, right: side, top, bottom: top });
+        this.render();
+        const [x, y] = [(i % 2) * w, Math.floor(i / 2) * h];
+        g.drawImage(this.canvas, (W - cw) / 2, (H - ch) / 2, cw, ch, x, y, w, h);
+        g.fillStyle = ink;
+        g.font = "600 13px system-ui, sans-serif";
+        g.fillText(name, x + 10, y + 20);
+        g.strokeStyle = ink;
+        g.globalAlpha = 0.25;
+        g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+        g.globalAlpha = 1;
+      }
+    });
+    this.render();
+    return out;
   }
 
   /** Zoom to fit everything shown, in the part of the screen the tools leave free. */
@@ -2167,8 +2244,9 @@ export class Viewport {
         for (let k = 0; k < n; k++) world.push({ id, a: w.a.clone().lerp(w.b, k / n), b: w.a.clone().lerp(w.b, (k + 1) / n) });
       }
       for (const a of [...this.axisLines, ...world]) {
-        const sa = this.toScreen(a.a);
-        const sb = this.toScreen(a.b);
+        const part = seenPart(this.camera, a.a, a.b);
+        const sa = part && this.toScreen(part.a);
+        const sb = part && this.toScreen(part.b);
         if (sa && sb && distToSeg(x, y, sa, sb) < edgeTolPx) return { kind: "axis", id: a.id, point: a.a.toArray() as Vec3 };
       }
     }
@@ -2311,6 +2389,7 @@ export class Viewport {
     const camPos = this.camera.position;
     const viewDir = this.cam.viewDir();
     const proj = this.projector();
+    const look = new Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     const S = new Float64Array(2);
     const sa: [number, number] = [0, 0];
     const sb: [number, number] = [0, 0];
@@ -2319,10 +2398,19 @@ export class Viewport {
       const p = data.edgePositions;
       for (const g of data.edgeGroups) {
         for (let i = g.start; i < g.start + g.count; i += 2) {
-          if (!proj(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], S)) continue;
+          const seenA = proj(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], S);
           ((sa[0] = S[0]), (sa[1] = S[1]));
-          if (!proj(p[i * 3 + 3], p[i * 3 + 4], p[i * 3 + 5], S)) continue;
+          const seenB = proj(p[i * 3 + 3], p[i * 3 + 4], p[i * 3 + 5], S);
           ((sb[0] = S[0]), (sb[1] = S[1]));
+          // One end behind the eye (a long edge, zoomed in): its part in front.
+          let part: SeenPart | null = null;
+          if (!seenA && !seenB) continue;
+          if (!seenA || !seenB) {
+            part = seenPart(this.camera, a.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]), b.set(p[i * 3 + 3], p[i * 3 + 4], p[i * 3 + 5]), look);
+            const [qa, qb] = [part && this.toScreen(part.a), part && this.toScreen(part.b)];
+            if (!part || !qa || !qb) continue;
+            ((sa[0] = qa[0]), (sa[1] = qa[1]), (sb[0] = qb[0]), (sb[1] = qb[1]));
+          }
           // Nowhere near the pointer: skip before anything else.
           if ((sa[0] < x - tolPx && sb[0] < x - tolPx) || (sa[0] > x + tolPx && sb[0] > x + tolPx) || (sa[1] < y - tolPx && sb[1] < y - tolPx) || (sa[1] > y + tolPx && sb[1] > y + tolPx)) continue;
           a.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
@@ -2333,7 +2421,7 @@ export class Viewport {
           const key = `${id} ${g.edge}`;
           const was = per.get(key);
           if (d > tolPx || (was && d >= was.d)) continue;
-          const w = a.clone().lerp(b, t);
+          const w = part ? part.a.clone().lerp(part.b, part.along(t)) : a.clone().lerp(b, t);
           // Hidden edges (behind the face under the pointer) are not pickable.
           const depth = this.cam.ortho ? w.clone().sub(camPos).dot(viewDir) : w.distanceTo(camPos);
           if (depth > faceDist + this.cam.distance * 0.01) continue;
@@ -2393,7 +2481,8 @@ export class Viewport {
   /** Point under the pointer for zooming: model surface, else ground, else target depth. */
   worldUnder(x: number, y: number): Vector3 {
     this.setRay(x, y);
-    const hit = this.raycaster.intersectObjects([...this.bodies.values()].map((b) => b.mesh), false)[0];
+    // (What is on screen: a hidden body, or the half a section view cuts away, drew the zoom to a point nobody sees.)
+    const hit = this.raycaster.intersectObjects(this.visibleBodies().map((b) => b.mesh), false).find((h) => !this.clip || this.clip.distanceToPoint(h.point) >= 0);
     if (hit) return hit.point;
     const g = this.rayToPlane(x, y, GROUND);
     if (g && new Vector3(...g).distanceTo(this.camera.position) < this.cam.distance * 20) return new Vector3(...g);

@@ -141,9 +141,10 @@ function surfaceKey(face: Face): string | null {
  * step: change that body and steps on this one lost their faces. It is this
  * step's now; the old answer is kept beside it, for projects saved with it.
  * Returns the old answer for each of its own new faces' surfaces ("": none), what the tags took from `others`
- * (see oldAnswers).
+ * (see oldAnswers). `anew`: whether a face on the surface of one there before is this step's all the same (a copy of a
+ * boss, its top level with the first one's).
  */
-export function tagBody(shape: Shape3D, step: string, from: Shape3D[], others: Shape3D[] = []): [string, string][] {
+export function tagBody(shape: Shape3D, step: string, from: Shape3D[], others: Shape3D[] = [], anew?: (face: Face) => boolean): [string, string][] {
   if (tags.has(shape)) return [];
   const hashes = new Map<number, { face: Face; step: string; key: string | null; alias?: string; move?: Moved }[]>();
   const byKey = new Map<string, { step: string; alias?: string; move?: Moved }>();
@@ -181,7 +182,8 @@ export function tagBody(shape: Shape3D, step: string, from: Shape3D[], others: S
     }
     const key = surfaceKey(face);
     out.keys.push(key);
-    const kept = key ? byKey.get(key) : undefined;
+    const there = key ? byKey.get(key) : undefined;
+    const kept = there && anew?.(face) ? undefined : there;
     out.steps.push(kept?.step ?? step);
     alias.push(kept ? kept.alias : key ? oldKey.get(key) : undefined);
     if (!kept && key) used.set(key, oldKey.get(key) ?? "");

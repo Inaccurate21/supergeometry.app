@@ -5,6 +5,15 @@ import { arrangement } from "../src/sketch/regions";
 
 const near = (a: number, b: number, tol = 1e-6) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
 const checks: [string, () => string][] = [
+  ["a very big drawing: every point of it comes in", () => {
+    // (Refused with an error of the browser's own: more points than one call takes.)
+    const n = 130000;
+    const pts = Array.from({ length: n }, (_, i) => `${(i % 1000) / 10} ${Math.floor(i / 1000) / 2}`);
+    const poly = parseSVG(`<svg viewBox="0 0 100 100" width="100mm"><polyline points="${pts.join(" ")}" fill="none"/></svg>`);
+    const path = parseSVG(`<svg viewBox="0 0 100 100" width="100mm"><path d="M${pts.join(" L")}" fill="none"/></svg>`);
+    for (const { size } of [poly, path]) assert.ok(near(size[0], 99.9) && near(size[1], 64.5), size.join());
+    return `${n} points`;
+  }],
   ["mm units from width + viewBox; rect / circle become those shapes", () => {
     const { entities, size } = parseSVG(`<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 200 100">
       <rect x="10" y="10" width="80" height="40"/><circle cx="150" cy="50" r="20"/></svg>`);

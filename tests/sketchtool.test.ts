@@ -1346,4 +1346,128 @@ for (const id of ["rect-diagonal", "rect-3pt"]) {
   }
 }
 
+// A pattern whose count follows a variable, one of its copies deleted: it stays out when a size or the count changes.
+// (It came back at the next change, and was cut.)
+{
+  const A = makeApp([
+    { id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "h", kind: "circle", center: [20, 0], radius: 2 }], repeats: [{ id: "P", src: ["h"], kind: "circular", count: 4, countExpr: "n", at: [0, 0], angle: 360 }] },
+  ]);
+  const { resolveDoc } = await import("../src/doc/params");
+  const at = (n: string) => {
+    A.store.commit((d: any) => { d.variables = [{ name: "n", expr: n }]; resolveDoc(d); });
+    return sketchOf(A).entities.map((e: any) => ((Math.round((Math.atan2(e.center[1], e.center[0]) * 180) / Math.PI) + 360) % 360)).sort((a: number, b: number) => a - b).join();
+  };
+  const four = at("4");
+  A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+  await A.settle();
+  A.toolItem("select").run();
+  A.click(-22, 0);
+  A.key("Delete");
+  await A.settle();
+  const left = at("4");
+  const six = at("6"), two = at("2"), again = at("4");
+  check("a copy of a counted pattern deleted: left out from then on, whatever the count", four === "0,90,180,270" && left === "0,90,270" && six === "0,60,180,240,300" && two === "0,180" && again === "0,90,270", { four, left, six, two, again });
+}
+
+// A line joined to a corner of a hexagon, or of a rectangle: the sides or the angle typed, it is still on that corner.
+// (It was left where it was, and the next change of anything pulled the two together somewhere else.)
+{
+  const joined = async (shape: any, p: string, at: number[], pick: number[]) => {
+    const A = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: [shape, { id: "l", kind: "line", a: at, b: [60, 50] }], constraints: [{ id: "c", type: "coincident", pts: [{ e: "l", p: "a" }, { e: shape.id, p }] }] }]);
+    A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+    await A.settle();
+    A.toolItem("select").run();
+    A.click(-400, -400);
+    A.click(pick[0], pick[1], 2);
+    const corner = () => C.pointOf(sketchOf(A).entities.find((e: any) => e.id === shape.id), p);
+    const end = () => sketchOf(A).entities.find((e: any) => e.id === "l").a;
+    return { A, corner, end };
+  };
+  const hex = { id: "h", kind: "polygon", center: [0, 0], radius: 10, sides: 6, angle: 0 };
+  const k = C.pointsOf(hex as any);
+  const mid = [(k[4].at[0] + k[5].at[0]) / 2, (k[4].at[1] + k[5].at[1]) / 2];
+  const H = await joined(hex, "k1", k[2].at, mid);
+  H.A.type("Sides", 8);
+  await H.A.settle();
+  const c8 = H.corner(), e8 = H.end();
+  check("a line on a hexagon's corner, 8 sides typed: on the same corner of the octagon", !!c8 && Math.hypot(c8[0] - e8[0], c8[1] - e8[1]) < 1e-6 && Math.abs(Math.hypot(...(e8 as [number, number])) - 10) < 1e-6, { c8, e8 });
+  const G = await joined(hex, "k5", k[6].at, mid);
+  G.A.type("Sides", 4);
+  await G.A.settle();
+  check("... on its sixth corner, 4 sides typed: the corner is gone, and that is said", sketchOf(G.A).entities[0].sides === 4 && !(sketchOf(G.A).constraints ?? []).length && G.A.log.toasts.some((t: string) => /no longer joined/.test(t)), [sketchOf(G.A).constraints, G.A.log.toasts]);
+  const R = await joined({ id: "r", kind: "rect", center: [0, 0], w: 20, h: 10, rotation: 0 }, "k2", C.pointOf({ id: "r", kind: "rect", center: [0, 0], w: 20, h: 10, rotation: 0 } as any, "k2")!, [0, -5]);
+  R.A.type("Angle", 30);
+  await R.A.settle();
+  const cr = R.corner()!, er = R.end();
+  check("a line on a rectangle's corner, 30 degrees typed: still on it", Math.abs(sketchOf(R.A).entities[0].rotation - Math.PI / 6) < 1e-9 && Math.hypot(cr[0] - er[0], cr[1] - er[1]) < 1e-6, { cr, er });
+}
+
+// A pattern's count typed as a variable in the card, then as a plain number in the box by the pattern: that number, and
+// no variable followed. (It said it followed the variable, and made as many as that.)
+{
+  const fake = () => {
+    const ls: Record<string, () => void> = {};
+    return new Proxy({ value: "", style: {}, ls, classList: { add() {}, remove() {}, toggle() {} }, append() {}, addEventListener: (t: string, f: () => void) => (ls[t] = f) } as any, { get: (t, k) => (k in t ? t[k] : any), set: (t, k, v) => ((t[k] = v), true) });
+  };
+  const doc = g.document;
+  g.document = new Proxy(doc, { get: (t, k) => (k === "createElement" ? fake : (t as any)[k]) });
+  const A = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "h", kind: "circle", center: [0, 0], radius: 2 }] }]);
+  A.store.commit((d: any) => (d.variables = [{ name: "n", expr: "3" }]));
+  A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+  await A.settle();
+  A.toolItem("patternLinear").run();
+  A.click(2, 0);
+  A.type("Count", 3, "n");
+  A.type("Spacing", 10);
+  A.type("Direction", 0);
+  (A.tool as any).showPatternBox();
+  const box = (A.tool as any).patBox;
+  box.count.value = "5";
+  box.dist.value = "10";
+  box.count.ls.input();
+  A.item("Apply").onClick();
+  await A.settle();
+  g.document = doc;
+  const s = sketchOf(A);
+  check("a count from a variable, then 5 typed in the box by the pattern: five, following nothing", s.entities.length === 5 && !s.repeats?.length, { n: s.entities.length, repeats: s.repeats });
+}
+
+// A curve drawn from one line's end to another's: held at both. (Its last point was not.)
+{
+  const A = makeApp([{ id: "SK", name: "Sketch 1", type: "sketch", plane: XY, entities: [{ id: "a", kind: "line", a: [-20, 0], b: [0, 0] }, { id: "b", kind: "line", a: [30, 10], b: [30, 40] }] }]);
+  A.open(new SketchTool(A.app, { sketchId: "SK" } as any));
+  await A.settle();
+  A.toolItem("spline").run();
+  A.click(0, 0);
+  A.click(15, 12);
+  A.click(30, 10);
+  A.key("Enter");
+  await A.settle();
+  const s = sketchOf(A);
+  const curve = s.entities.find((e: any) => e.kind === "spline");
+  const held = (p: string, e: string) => (s.constraints ?? []).some((c: any) => c.type === "coincident" && c.pts?.some((q: any) => q.e === curve?.id && q.p === p) && c.pts.some((q: any) => q.e === e));
+  check("a curve from one line's end to another's: held at both ends", curve?.points.length === 3 && held("k0", "a") && held("k2", "b"), s.constraints);
+}
+
+// An arc's start angle typed as its radius is dragged, in inches: degrees. (45 was taken as 45 inches: 1143 degrees.)
+{
+  const { setUnits } = await import("../src/units");
+  const A = makeApp();
+  A.store.commit((d: any) => (d.units = "in"));
+  setUnits("in");
+  A.open(new SketchTool(A.app, { plane: XY } as any));
+  A.toolItem("arc-center").run();
+  A.press(0, 0);
+  A.move(5, 0);
+  A.move(10, 0);
+  const drag = (k: string) => (A.tool as any).dragKey({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {}, stopPropagation() {} });
+  drag("1");
+  drag("Tab");
+  drag("4");
+  drag("5");
+  const locks = { ...(A.tool as any).locks };
+  setUnits("mm");
+  check("an arc's start angle typed while dragging, in inches: 45 is 45 degrees", locks.a0 === 45 && Math.abs(locks.r - 25.4) < 1e-9, locks);
+}
+
 done();

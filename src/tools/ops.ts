@@ -2200,30 +2200,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     if (this.heldByError()) return;
     if (f.link) f.link = true;
     else delete f.link;
-    // Unlinked copies of freeforms: freeforms of their own (editing one leaves the other alone).
-    let doc = { ...this.app.store.doc, features: [...this.app.store.features, f] };
-    const ids = new Map<string, string>();
-    if (!f.link) {
-      const tracked = freeformBodies(doc.features);
-      for (const b of f.bodies) {
-        const body = `${f.id}:${b}:0`;
-        if (!tracked.has(body)) continue;
-        const out = detachFreeformCopy(doc, body, this.app.store.newIdentity("freeform").id + ids.size, (this.app.result?.bodies ?? []).filter((b) => b.id !== body).map((b) => b.name));
-        if (out) ((doc = out.doc), ids.set(body, out.id));
-      }
-    }
-    this.app.store.commit((d) => {
-      d.features = doc.features;
-      d.names = doc.names;
-      d.hidden = doc.hidden;
-      if (doc.colors) d.colors = doc.colors;
-      if (doc.materials) d.materials = doc.materials;
-      if (doc.opacity) d.opacity = doc.opacity;
-      if (doc.folders) d.folders = doc.folders;
-      if (doc.historyGroups) d.historyGroups = doc.historyGroups;
-    });
-    this.app.setTool(null);
-    this.app.setSelection(f.bodies.map((b) => ({ kind: "body" as const, body: ids.get(`${f.id}:${b}:0`) ?? `${f.id}:${b}:0` })));
+    keepCopies(this.app, f);
   }
 
   protected hint(): string {
@@ -3286,6 +3263,34 @@ function dragFactor(k0: number, f: number, free: boolean): number {
   return free || f === 1 ? k0 * f : Math.max(0.01, Math.round(k0 * f * 100) / 100);
 }
 
+/** A copy put in with its step: the copies of freeforms are freeforms of their own, unless linked; the copies are left picked. */
+function keepCopies(app: AppContext, f: TransformFeature): void {
+  // Unlinked copies of freeforms: freeforms of their own (editing one leaves the other alone).
+  let doc = { ...app.store.doc, features: [...app.store.features, f] };
+  const ids = new Map<string, string>();
+  if (!f.link) {
+    const tracked = freeformBodies(doc.features);
+    for (const b of f.bodies) {
+      const body = `${f.id}:${b}:0`;
+      if (!tracked.has(body)) continue;
+      const out = detachFreeformCopy(doc, body, app.store.newIdentity("freeform").id + ids.size, (app.result?.bodies ?? []).filter((b) => b.id !== body).map((b) => b.name));
+      if (out) ((doc = out.doc), ids.set(body, out.id));
+    }
+  }
+  app.store.commit((d) => {
+    d.features = doc.features;
+    d.names = doc.names;
+    d.hidden = doc.hidden;
+    if (doc.colors) d.colors = doc.colors;
+    if (doc.materials) d.materials = doc.materials;
+    if (doc.opacity) d.opacity = doc.opacity;
+    if (doc.folders) d.folders = doc.folders;
+    if (doc.historyGroups) d.historyGroups = doc.historyGroups;
+  });
+  app.setTool(null);
+  app.setSelection(f.bodies.map((b) => ({ kind: "body" as const, body: ids.get(`${f.id}:${b}:0`) ?? `${f.id}:${b}:0` })));
+}
+
 export class ScaleOp extends FeatureOp<TransformFeature> {
   protected shapeBeforeApart(): boolean {
     return true;
@@ -3308,6 +3313,15 @@ export class ScaleOp extends FeatureOp<TransformFeature> {
     this.xyz = this.feature.op.kind === "scaleXYZ";
     this.gimbal = new Gimbal(app.view, { cubes: true, parts: this.xyz ? SCALE_PARTS : (p) => p.kind === "center" || p.kind === "axis" });
     this.gimbal.setCenter((this.feature.op as { center: Vec3 }).center);
+  }
+
+  /** A scaled copy of a freeform is a freeform of its own, as a moved one is (it changed with the first until it was edited). */
+  protected done(): void {
+    const f = this.feature;
+    const own = f.copy && !this.existing && !f.link && this.ready() ? freeformBodies([...this.app.store.features, f]) : null;
+    if (!own || !f.bodies.some((b) => own.has(`${f.id}:${b}:0`))) return super.done();
+    if (this.heldByError()) return;
+    keepCopies(this.app, f);
   }
 
   private get factors(): Vec3 {

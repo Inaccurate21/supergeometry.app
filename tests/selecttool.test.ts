@@ -487,4 +487,21 @@ for (const kind of ["mirror", "split"]) {
   }
 }
 
+// Two planes made with Construct picked, or two axes, Delete: both go, and one Undo brings them back. (Only the first
+// went.) An origin plane picked with them stays.
+{
+  const pl = (id: string, z: number) => ({ id, name: id, type: "plane", plane: XY(z), offset: 0 });
+  const s = appWith([...block("B", 40, 30, 20), pl("P1", 30), pl("P2", 40), ...[5, 9].map((x, i) => ({ id: `A${i + 1}`, name: `A${i + 1}`, type: "axis", origin: [x, 5, 0], dir: [0, 0, 1] }))]);
+  await s.build();
+  const ids = () => s.store.doc.features.map((f: any) => f.id).filter((x: string) => /^[PA]\d$/.test(x)).join(" ");
+  for (const [kind, picks, left] of [["plane", ["P1", "XY", "P2"], "A1 A2"], ["axis", ["A1", "A2"], "P1 P2"]] as const) {
+    s.app.setSelection(picks.map((id) => ({ kind, id })));
+    await s.settle();
+    s.act("delete").run();
+    const after = ids();
+    s.store.undo();
+    check(`two of a kind (${kind}) picked, Delete: both gone, and back with one Undo`, after === left && ids() === "P1 P2 A1 A2", { after, back: ids() });
+  }
+}
+
 done();

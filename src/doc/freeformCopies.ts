@@ -6,7 +6,7 @@
 // (moved) cage - edits on it stay on it.
 
 import type { Feature, FreeformFeature, ProjectDoc, TransformFeature, Vec3 } from "./types";
-import { applyFreeformEdits } from "./freeformEdits";
+import { applyFreeformEdits, cageKey } from "./freeformEdits";
 import { writeInherited } from "./madeFrom";
 
 /** x' = A x + t as rows [a00 a01 a02 t0, …]. */
@@ -117,6 +117,58 @@ function renameIn(text: string, old: string, now: string): string {
 }
 
 /**
+ * What a freeform keeps besides its cage, for a copy whose cage was put where the copy stands: its mirror planes there
+ * too, the moves that follow a variable and the list of what was done to it pointing its way, and its thickness as
+ * big as the copy. (They stayed as the original's: a copy turned a quarter round had its variable pull the wrong way,
+ * a mirrored one no longer followed it at all, and its symmetry was across the original's plane.)
+ */
+function carryEdits(clone: FreeformFeature, of: FreeformFeature, m: Affine): void {
+  const o = applyAffine(m, [0, 0, 0]);
+  const way = (v: Vec3): Vec3 => applyAffine(m, v).map((x, i) => x - o[i]) as Vec3;
+  const size = (v: Vec3) => Math.hypot(...v);
+  // (Every way alike, and at right angles as before: a move, a turn, a mirroring, an even scale.)
+  const k = size(way([1, 0, 0]));
+  const [a, b, c] = [way([1, 0, 0]), way([0, 1, 0]), way([0, 0, 1])];
+  const dots = (p: Vec3, q: Vec3) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const even = [size(b), size(c)].every((s) => Math.abs(s - k) < k * 1e-9) && [dots(a, b), dots(b, c), dots(a, c)].every((d) => Math.abs(d) < k * k * 1e-9);
+  type Mirror = { origin: Vec3; normal: Vec3 };
+  // (Stretched one way only, a plane leaning to that way is a mirror no longer: null.)
+  const mirror = (p: Mirror): Mirror | null => {
+    const n = way(p.normal);
+    const flat = [[0, -p.normal[2], p.normal[1]], [p.normal[2], 0, -p.normal[0]], [-p.normal[1], p.normal[0], 0]] as Vec3[];
+    if (flat.some((v) => Math.abs(dots(way(v), n)) > size(way(v)) * size(n) * 1e-6 + 1e-12)) return null;
+    return { origin: applyAffine(m, p.origin), normal: n.map((x) => x / size(n)) as Vec3 };
+  };
+  const planes = [of.symmetry, ...(of.symmetryMore ?? [])].flatMap((p) => (p ? [mirror(p)] : [])).filter((p) => !!p);
+  delete clone.symmetry;
+  delete clone.symmetryMore;
+  if (planes.length) clone.symmetry = planes[0];
+  if (planes.length > 1) clone.symmetryMore = planes.slice(1);
+  const was = cageKey(of.cage);
+  const now = cageKey(clone.cage);
+  const moved = (l: [number, number, number, number][]) => l.map(([i, x, y, z]) => [i, ...way([x, y, z])] as [number, number, number, number]);
+  const key = (s: string) => (s === was ? now : s);
+  if (clone.follow) clone.follow = clone.follow.map((f) => ({ ...f, moves: moved(f.moves), key: key(f.key) }));
+  if (clone.log)
+    clone.log = clone.log.map((l) => {
+      const { g, ...rest } = l;
+      const out = { ...rest };
+      if (l.moves) out.moves = moved(l.moves);
+      if (l.key) out.key = key(l.key);
+      if (l.pre) out.pre = l.pre.map(([i, x, y, z]) => [i, ...applyAffine(m, [x, y, z])] as [number, number, number, number]);
+      // (How it was done, to do again: only where the copy is the original moved or turned. Mirrored or scaled, a turn
+      // goes the other way round and a distance is another one.)
+      if (g && even && Math.abs(k - 1) < 1e-9 && det(m) > 0)
+        return { ...out, g: { ...g, axes: g.axes.map(way) as typeof g.axes, center: applyAffine(m, g.center), d: way(g.d), ...(g.along ? { along: way(g.along) } : {}), ...(g.syms ? { syms: g.syms.map((s) => mirror(s)!) } : {}) } };
+      return out;
+    });
+  if (clone.thickness && even && Math.abs(k - 1) > 1e-9) {
+    clone.thickness *= k;
+    if (clone.exprs?.thickness) clone.exprs = { ...clone.exprs, thickness: `(${clone.exprs.thickness}) * ${Number(k.toPrecision(12))}` };
+  }
+}
+
+/**
  * Turn a freeform body made by a copy step into its own freeform feature (in
  * the copy step's place). Later steps that use the copy use the new feature.
  * Returns the new features and the new body id (null when it isn't a
@@ -149,6 +201,7 @@ export function detachFreeformCopy(doc: ProjectDoc, bodyId: string, newId: strin
       ...(ff.feature.cage.creases ? { creases: structuredClone(ff.feature.cage.creases) } : {}),
     },
   };
+  carryEdits(clone, ff.feature, ff.m);
   const features = [...doc.features];
   const left = t.bodies.filter((b) => b !== src);
   if (left.length) features.splice(i, 1, { ...t, bodies: left }, clone);

@@ -2315,7 +2315,9 @@ export class FreeformTool implements Tool {
     this.note(`Join ${ff.feature.name}`, false);
     this.hideTaken();
     this.rebuild();
-    this.app.ui.toast(`${ff.feature.name} is part of this shape now: pick a face on each and Bridge faces joins them. Undo takes it out again.`);
+    // (Its cage comes in as it is today: what followed a variable in it follows it no more.)
+    const fixed = Object.keys(ff.feature.exprs ?? {}).length ? " The sizes in it that followed a variable are fixed as they are now." : "";
+    this.app.ui.toast(`${ff.feature.name} is part of this shape now: pick a face on each and Bridge faces joins them. Undo takes it out again.${fixed}`);
     return true;
   }
 
@@ -3183,6 +3185,11 @@ export class FreeformTool implements Tool {
   private thickNow(): Thick {
     return { thickness: this.thickness, thickSide: this.thickSide, thickRound: this.thickRound };
   }
+  /** The shaping done since it was opened is in the project only at the tick. */
+  get unkept(): boolean {
+    return this.past.length > 0;
+  }
+
   get canUndo(): boolean {
     return this.past.length > 0;
   }

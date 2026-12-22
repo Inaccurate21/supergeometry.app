@@ -1,7 +1,7 @@
 // Messages between the main thread and the kernel worker. This file is the
 // whole contract: the UI never touches kernel objects directly.
 
-import type { Feature, PlaneDef, SketchEntity, Vec3 } from "../doc/types";
+import type { Feature, PieceMarks, PlaneDef, SketchEntity, Vec3 } from "../doc/types";
 
 export interface FaceInfo {
   center: Vec3;
@@ -101,6 +101,8 @@ export interface RegenResult {
   sketchEntities?: Record<string, SketchEntity[]>;
   /** Subtract / Union / Delete steps that don't say yet which patterns they used whole: those, by step (the page keeps them with the step). */
   whole?: Record<string, string[]>;
+  /** Steps that left bodies standing apart: where each piece is, where that is not what the step says yet (kept with it too). */
+  pieces?: Record<string, PieceMarks>;
   planes: ConstructionInfo[];
   axes: ConstructionInfo[];
   errors: FeatureError[];
@@ -164,6 +166,37 @@ export interface BodyHealth {
   healthy: boolean;
 }
 
+/** Where one body goes into another: a peg in a hole, or a part held between two flat walls. */
+export interface Fit {
+  kind: "round" | "flat";
+  /** The room there is (mm), both sides together: the hole's diameter less the peg's. Less than 0: too big to go in. */
+  clearance: number;
+  /** The inner part's diameter, or how wide it is. */
+  size: number;
+  at: Vec3;
+  dir: Vec3;
+  /** The same fit in several places (four pegs). */
+  count?: number;
+}
+
+/** Two bodies near each other. */
+export interface BodyPair {
+  a: string;
+  b: string;
+  /** What they have in common (mm3). Null: it could not be worked out. */
+  shared: number | null;
+  /** How near they come (0: they touch or overlap). */
+  gap: number | null;
+  fits: Fit[];
+}
+
+export interface BodyFits {
+  pairs: BodyPair[];
+  /** Pairs not measured, the time being up. */
+  left: number;
+  boxes: { id: string; box: [Vec3, Vec3] }[];
+}
+
 /** A view to draw: the model seen from `dir` (towards the viewer), `xAxis` to the right on the paper. */
 export interface ViewSpec {
   id: string;
@@ -212,6 +245,8 @@ export interface ProjectedView {
   gaps?: { axis: 0 | 1; at: number; len: number }[];
   /** Thin lines of its own: break lines, a broken-out section's edge. */
   thin?: string;
+  /** A section: the bodies that could not be cut, so are not in it. */
+  uncut?: string[];
 }
 
 /** "mesh": each body as triangles, as finely as an STL (for a 3MF), JSON: { id, positions, indices }[]. */
@@ -232,6 +267,7 @@ export type Request =
   | { type: "query"; features: Feature[]; kind: string; args: unknown }
   | { type: "common"; features: Feature[]; a: string; b: string }
   | { type: "health"; features: Feature[] }
+  | { type: "fits"; features: Feature[]; bodies?: string[] }
   | { type: "drawing"; features: Feature[]; views: ViewSpec[]; bodies?: string[] }
   // Taken at once, not in turn: the rebuild `of` (its request's id) ends before its next step. That one only: not
   // an export or a drawing working through the same steps, nor the rebuild after it.
@@ -249,6 +285,7 @@ export type Response =
   // (Null: a body not there, or it could not be worked out.)
   | { type: "common"; volume: number | null }
   | { type: "health"; bodies: BodyHealth[] }
+  | { type: "fits"; fits: BodyFits }
   | { type: "drawing"; views: ProjectedView[] }
   // (`fault`: the step the engine broke down on, when that is what ended it.)
   | { type: "error"; message: string; fault?: string }

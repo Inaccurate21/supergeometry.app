@@ -138,7 +138,7 @@ void main() {
 
 const fragment = /* glsl */ `
 #include <clipping_planes_pars_fragment>
-uniform int uKind;        // 0 zebra, 1 curvature, 2 overhang, 3 draft, 4 thickness, 5 reflection, 6 access
+uniform int uKind;        // 0 zebra, 1 curvature, 2 overhang, 3 draft, 4 thickness, 5 reflection, 6 access, 7 strength
 uniform vec3 uPull;       // draft: the way the mould opens
 uniform float uDraft;     // draft: the sine of the least draft wanted
 uniform float uThin;      // thickness: thinner than this is red
@@ -231,6 +231,12 @@ void main() {
       col = vThick < uThin ? c0 : t < 0.5 ? mix(c1, c2, t * 2.0) : mix(c2, c3, t * 2.0 - 1.0);
       col *= light;
     }
+  } else if (uKind == 7) {
+    // Blue where hardly loaded, by green and yellow to red where it is at what the material takes.
+    float t = clamp(vCurv, 0.0, 1.0);
+    vec3 c0 = vec3(0.22, 0.42, 0.85), c1 = vec3(0.2, 0.72, 0.5), c2 = vec3(0.96, 0.8, 0.25), c3 = vec3(0.9, 0.18, 0.14);
+    col = t < 0.25 ? mix(c0, c1, t / 0.25) : t < 0.55 ? mix(c1, c2, (t - 0.25) / 0.3) : mix(c2, c3, clamp((t - 0.55) / 0.35, 0.0, 1.0));
+    col *= light;
   } else {
     float t = clamp(vCurv / uScale, -1.0, 1.0);
     vec3 flat_ = vec3(0.25, 0.78, 0.35);

@@ -1012,4 +1012,63 @@ function appWith(features: any[]) {
   check("a threaded hole and a hole through the block's side, each opened and closed three times: neither moved", moved.every((d) => d < 1e-6), moved);
 }
 
+// A hole's distance from an edge typed as a variable: the hole follows it, and the other distance stays. Put somewhere
+// else by hand, it follows no more. (Only the number of the day was kept.)
+{
+  const s = appWith([...block("B", 40, 30, 20)]);
+  s.store.commit((d: any) => (d.variables = [{ name: "gap", expr: "12" }]));
+  const top = (await s.build()).bodies[0].faces.find((f: any) => f.normal[2] > 0.99);
+  const face = { body: "B", center: top.center, normal: top.normal, area: top.area, step: top.step };
+  const h: any = new HoleOp(s.app, face as any, [6, 9, 20], 0);
+  s.open(h);
+  await s.settle();
+  h.place([6, 9, 20], 0);
+  h.typed(0, 12, "gap");
+  const f = structuredClone(h.feature);
+  const { resolveDoc } = await import("../src/doc/params");
+  const at = async (gap: string) => {
+    const doc: any = { ...s.store.doc, variables: [{ name: "gap", expr: gap }], features: [...block("B", 40, 30, 20), structuredClone(f)] };
+    const problems = resolveDoc(doc);
+    const { regenerate } = await import("../src/kernel/engine");
+    const r = await regenerate(doc.features);
+    const wall = r.bodies[0].faces.find((g: any) => g.round?.hole);
+    const c = wall?.axis ?? wall?.center ?? [NaN, NaN];
+    return { problems, c: [c[0], c[1]].map((x: number) => Math.round(x * 1e4) / 1e4) };
+  };
+  const [a, b] = [await at("12"), await at("15")];
+  const along = a.c.findIndex((x, i) => Math.abs(x - b.c[i]) > 1e-3);
+  check("a hole 12 from an edge by a variable, the variable then 15: 3 further from it, as far from the other", !a.problems.length && !b.problems.length && along >= 0 && Math.abs(Math.abs(a.c[along] - b.c[along]) - 3) < 1e-3 && Math.abs(a.c[1 - along] - b.c[1 - along]) < 1e-3, { a, b, exprs: f.exprs, from: f.from });
+  h.typed(1, 8, "8");
+  const kept = structuredClone(h.feature.exprs);
+  h.place([20, 20, 20], 0);
+  check("... the other typed as a number: still following; tapped somewhere else: following nothing", kept?.["from.0.d"] !== undefined && kept?.["from.1.d"] === undefined && !Object.keys(h.feature.exprs ?? {}).some((k: string) => k.startsWith("from.")), { kept, now: h.feature.exprs });
+  s.app.setTool(null);
+}
+
+// A freeform copied with Scale: the copy is a freeform of its own, as with Move. (It stayed tied to the first, and
+// changed when that was edited.)
+{
+  const { boxCage } = await import("../src/freeform/cage");
+  {
+    const s = appWith([{ id: "F", name: "Freeform 01", type: "freeform", cage: boxCage([20, 20, 20], 2) }]);
+    await s.build();
+    const t: any = new ScaleOp(s.app, false, ["F"]);
+    s.open(t);
+    await s.settle();
+    s.item("Copy").onChange(true);
+    t.setFactors([2, 2, 2]);
+    await s.settle();
+    s.tick();
+    await s.settle();
+    const own = s.store.doc.features.filter((f: any) => f.type === "freeform");
+    const box = (r: any, i: number) => { const x = Array.from(r.bodies[i].positions as Float32Array).filter((_, k) => k % 3 === 0); return Math.max(...x) - Math.min(...x); };
+    const r0: any = await s.build();
+    const was = r0.bodies.length === 2 ? box(r0, 1) : 0;
+    s.store.commit((d: any) => (d.features.find((f: any) => f.id === "F").cage = boxCage([40, 20, 20], 2)));
+    const r1: any = await s.build();
+    check(`a freeform copied with Scale: a freeform of its own, the size it was when the first is changed`, own.length === 2 && r1.bodies.length === 2 && was > box(r0, 0) * 1.9 && Math.abs(box(r1, 1) - was) < 1e-3 && box(r1, 0) > box(r0, 0) * 1.9, { n: own.length, was, now: r1.bodies.length === 2 && box(r1, 1) });
+    s.app.setTool(null);
+  }
+}
+
 done();

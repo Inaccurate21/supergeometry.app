@@ -56,4 +56,72 @@ const cutBar = (gen?: number): Feature[] => [
   const { errors } = await after(fs);
   check("a second slot through the bar's piece: three bodies", !errors.length && same(vols(), [1000, 500, 750]) && sound(), [errors, vols(), [...bodies().keys()]]);
 }
+
+// A slot `w` wide at each of `xs`, right through the bar.
+const box = (id: string) => (bodies().get(id) as Shape3D | undefined)?.boundingBox.bounds.map((p) => p[0]);
+const at = (id: string, lo: number, hi: number, dy = 0) => {
+  const b = (bodies().get(id) as Shape3D | undefined)?.boundingBox.bounds;
+  return !!b && near(b[0][0] + 1, lo + 1, 1e-3) && near(b[1][0], hi, 1e-3) && near(b[0][1] + 1, dy + 1, 1e-3);
+};
+const all = () => [...bodies().keys()].map((k) => [k, box(k)]);
+const slotted = (xs: number[], w: number, extra: Record<string, unknown> = {}): Feature[] => {
+  const es = xs.map((x, i) => rect(`q${i}`, x, -5, x + w, 15));
+  return [sketch("s", XY(), bar), ex("b", "s", bar, 5, "new"), sketch("t", XY(5), es), ex("c", "t", es, -5, "cut", { target: "b", ...extra })];
+};
+const turn = (id: string, op: unknown, extra: Record<string, unknown> = {}): Feature => ({ id, name: id, type: "transform", bodies: ["b"], copy: true, op, ...extra }) as unknown as Feature;
+{
+  // A slot right through, mirrored, and repeated along the bar: every piece is there. (The far end went, and a row of
+  // three left the last stretch only.)
+  const mirror = turn("m", { kind: "mirror", plane: { origin: [30, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] } }, { steps: ["c"] });
+  const m = await after([...slotted([10], 5), mirror]);
+  check("a slot right through a bar, mirrored: three pieces, nothing else gone", !m.errors.length && same(vols(), [500, 1500, 500]) && sound(), [m.errors, all()]);
+  const row = turn("m", { kind: "linear", dir: [1, 0, 0], spacing: 15, count: 3 }, { steps: ["c"] });
+  const r = await after([...slotted([10], 5), row]);
+  const fourOk = !r.errors.length && same(vols(), [500, 500, 500, 750]) && sound();
+  const near2 = turn("m", { kind: "linear", dir: [1, 0, 0], spacing: -10, count: 2 }, { steps: ["c"] });
+  const o = await after([...slotted([15], 5), near2]);
+  check("a copy that falls on the other piece cuts there", !o.errors.length && same(vols(), [2000, 250, 250]) && sound(), [o.errors, all()]);
+  const old = await after([...slotted([10], 5, { gen: 8 }), { ...mirror, gen: 8 } as Feature]);
+  check("steps of an earlier version: refused as it was", old.errors.length === 1 && /in pieces/.test(old.errors[0]), old.errors);
+  check("the slot three times along it: four pieces", fourOk, r.errors);
+}
+{
+  // A linked copy of the bar, then the slot in the bar: the copy is in two as well, and what is done to a piece is
+  // done to its like. (The copy lost its smaller piece.)
+  const link = turn("k", { kind: "move", translate: [0, 50, 0] }, { link: true });
+  const fs = slotted([10], 5);
+  const base = [...fs.slice(0, 2), link, ...fs.slice(2)];
+  const l = await after(base);
+  check("a bar with a linked copy, slot in the bar: both in two pieces", !l.errors.length && same(vols(), [500, 500, 2250, 2250]) && at("k:b:0", 15, 60, 50) && at("c:k:b:0:p2", 0, 10, 50) && sound(), [l.errors, all()]);
+  const notch = [rect("n", 2, -5, 4, 5)];
+  const n = await after([...base, sketch("u", XY(5), notch), ex("d", "u", notch, -5, "cut", { target: "c:b:p2" })]);
+  check("a notch in the small piece: in the copy's small piece too", !n.errors.length && same(vols(), [450, 450, 2250, 2250]), [n.errors, all()]);
+}
+{
+  // The slot moved along the bar, so that the other half is the bigger: the bar is the half it was. (It went over to
+  // the other half, and the steps after it with it.)
+  const first = await after(slotted([20], 8));
+  const marks = first.r.pieces?.c;
+  check("which piece is which is given back, to keep with the step", !!marks && at("b", 28, 60) && at("c:b:p2", 0, 20), [marks, all()]);
+  const again = await after(slotted([20], 8, { pieces: marks }));
+  check("...and not given again when it is the same", !again.r.pieces?.c, again.r.pieces);
+  await after(slotted([32], 8, { pieces: marks }));
+  check("the slot moved past the middle: the bar is still its right half", at("b", 40, 60) && at("c:b:p2", 0, 32), all());
+  const cold = await after(slotted([32], 8));
+  check("the same with nothing kept: by size, as it was", !cold.errors.length && at("b", 0, 32), all());
+  await after(slotted([32], 8, { pieces: marks }));
+  check("...and with what was kept again: as kept, not as last built", at("b", 40, 60), all());
+}
+{
+  // Two slots, the first moved so that the middle piece is no longer the smaller: p2 and p3 stay what they were.
+  const first = await after(slotted([10, 30], 5));
+  const marks = first.r.pieces?.c;
+  const names = ["b", "c:b:p2", "c:b:p3"].map((id) => box(id));
+  await after(slotted([18, 30], 5, { pieces: marks }));
+  const now = ["b", "c:b:p2", "c:b:p3"].map((id) => box(id));
+  check("two slots, one moved: every piece keeps its name", at("b", 35, 60) && names[1]![0] === 15 && near(now[1]![0], 23, 1e-3) && near(now[2]![1], 18, 1e-3), [names, now]);
+  // The whole drawing moved along: with it.
+  await after(slotted([18, 30], 5, { pieces: marks }).map((f) => (f.type === "sketch" ? { ...f, plane: { ...(f.plane as object), origin: [100, 0, f.id === "t" ? 5 : 0] } } : f)) as Feature[]);
+  check("the whole bar moved 100 along: the same names", at("b", 135, 160), all());
+}
 done();

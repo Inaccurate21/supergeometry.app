@@ -531,4 +531,30 @@ const build = async (features: unknown[], body: string) => after(features as Fea
   check("a subtract written after a hand-made \"Subtract 05\": \"Subtract 06\"", last === "Subtract 06", app.store.doc.features.map((f: any) => f.name));
 }
 
+{
+  // The examples written as steps are run as they stand, through the same handle, and checked as they say: each builds,
+  // its bodies are sound, nothing runs into anything, and what fits in what has room.
+  (globalThis as any).document ??= { querySelectorAll: () => [] };
+  const { bodyFits, bodyHealth } = await import("../src/kernel/engine");
+  const { emptyDoc } = await import("../src/doc/types");
+  const { assistMethods } = await import("../src/assist");
+  const steps = [...page.matchAll(/<!-- steps: (\w+) bodies=(\d+) -->\s*```js\n([\s\S]*?)\n```/g)];
+  check("two examples in steps", steps.length === 2, steps.map((m) => m[1]));
+  for (const [, name, count, code] of steps) {
+    const app: any = {
+      store: { doc: emptyDoc(), problems: [], commit(fn: (d: any) => void) { const next = structuredClone(this.doc); fn(next); this.problems = resolveDoc(next); this.doc = next; } },
+      setTool() {},
+      result: null,
+      kernel: { health: (fs: Feature[]) => bodyHealth(fs), fits: (fs: Feature[], ids?: string[]) => bodyFits(fs, ids) },
+      view: { bodyList: [] as any[] },
+    };
+    const sg: any = assistMethods(app, async () => { app.result = await regenerate(app.store.doc.features); app.view.bodyList = app.result.bodies; return true; });
+    const run = new (Object.getPrototypeOf(async function () {}).constructor)("sg", code.replace(/await sg\.inspect\(\);\s*$/, "return await sg.inspect();"));
+    const seen = await run(sg);
+    const sound = await bodyHealth(app.store.doc.features);
+    check(`${name}: builds, ${count} sound bodies, none running into another`, seen.ok && sound.length === Number(count) && sound.every((b: any) => b.healthy) && !seen.overlaps.length, [seen, sound.map((b: any) => [b.id, b.healthy])]);
+    check(`${name}: every fit has room on a usual printer`, seen.fits.every((f: any) => f.room >= 0.3), seen.fits);
+  }
+}
+
 done();

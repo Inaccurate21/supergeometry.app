@@ -6,7 +6,7 @@
 // open edges, hair-thin faces dropped and their slot closed, faces split on
 // one surface merged, skins made solid, inside-out solids turned round.
 
-import { assembleWire, cast, getOC, makeCompound, makeFace, makeLine, makeThreePointArc, type Shape3D, type Wire } from "replicad";
+import { assembleWire, cast, getOC, makeCompound, makeFace, makeLine, makeThreePointArc, makeVertex, type Shape3D, type Wire } from "replicad";
 import { measureVolume, plainArea as measureArea, quickVolume } from "./ocFree";
 import { unify } from "./faceEdit";
 import { deepCopy, hairThin, meshVolume, openEdges, pinchedEdges, shapeValid, subShapes } from "./health";
@@ -148,6 +148,49 @@ function merged(s: Shape3D, tol: number): Shape3D | null {
   }
 }
 
+/**
+ * Closed skins sewn apart, each made a solid: one inside another is that one's hollow (a hollow cube is two skins),
+ * and one inside a hollow a solid again. (Made a solid each, the hollow was filled in or the whole refused.)
+ */
+function hollowed(solids: Shape3D[]): Shape3D[] {
+  const oc = getOC();
+  const box = solids.map((s) => s.boundingBox.bounds);
+  const within = (i: number, k: number) => {
+    if (![0, 1, 2].every((a) => box[i][0][a] >= box[k][0][a] && box[i][1][a] <= box[k][1][a])) return false;
+    const p = solids[i].edges[0]?.startPoint.toTuple() as [number, number, number] | undefined;
+    if (!p) return false;
+    const v = makeVertex(p);
+    const d = new oc.BRepExtrema_DistShapeShape();
+    try {
+      d.LoadS1(solids[k].wrapped);
+      d.LoadS2(v.wrapped);
+      d.Perform();
+      return d.IsDone() && d.InnerSolution();
+    } finally {
+      d.delete();
+      v.delete();
+    }
+  };
+  const round = solids.map((_, i) => solids.flatMap((_, k) => (k !== i && within(i, k) ? [k] : [])));
+  if (round.every((r) => !r.length)) return solids;
+  const out: Shape3D[] = [];
+  solids.forEach((s, i) => {
+    if (round[i].length % 2) return;
+    // Its hollows: the skins right inside it, with nothing between.
+    const holes = solids.filter((_, k) => round[k].length === round[i].length + 1 && round[k].includes(i));
+    if (!holes.length) return void out.push(s);
+    const ms = new oc.BRepBuilderAPI_MakeSolid();
+    try {
+      ms.Add(oc.TopoDS.Shell(subShapes(s, "SHELL")[0]));
+      for (const h of holes) ms.Add(oc.TopoDS.Shell(subShapes(h, "SHELL")[0].Reversed()));
+      out.push(cast(ms.Solid()) as Shape3D);
+    } finally {
+      ms.delete();
+    }
+  });
+  return out;
+}
+
 function sewToSolid(faces: unknown[], tol: number): Shape3D | null {
   const oc = getOC();
   const sw = new oc.BRepBuilderAPI_Sewing(tol, true, true, true, false);
@@ -169,7 +212,8 @@ function sewToSolid(faces: unknown[], tol: number): Shape3D | null {
       }
     }
     if (solids.length === 1) return cast(solids[0] as never) as Shape3D;
-    return makeCompound(solids.map((x) => cast(x as never))) as Shape3D;
+    const made = hollowed(solids.map((x) => cast(x as never) as Shape3D));
+    return made.length === 1 ? made[0] : (makeCompound(made as never) as Shape3D);
   } catch {
     return null;
   } finally {
@@ -373,12 +417,15 @@ export function repairShape(input: Shape3D, o: RepairOptions = {}): { shape: Sha
       m0 = undefined;
     }
   }
+  // Several solids that hold nothing between them are no repair (loose triangles, each made a flat solid of its own).
+  const least = size ** 3 * 1e-9;
   const sameShape = (s: Shape3D, hs: Health) => {
     if (Math.abs(sizeOf(s) - size) > size * 1e-3) return false;
     // A sound solid measuring below nothing or more than its box is a broken
     // "fix": said at once. (Meshed to compare, each took 13 s - a cut through a
     // shelled mouse's curved top spent three minutes here before it said no.)
     if (hs.valid && hs.solids) {
+      if (hs.solids > 1 && hs.volume < least) return false;
       const b = s.boundingBox;
       if (!(hs.volume > 0) || hs.volume > b.width * b.height * b.depth * 1.001) return false;
     }
