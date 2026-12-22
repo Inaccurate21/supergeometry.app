@@ -15,6 +15,7 @@ import { read3mf } from "./formats";
 import { parseSVG } from "./svg";
 import { stepColours } from "./stepColours";
 import { stlBadPoint } from "../kernel/meshRound";
+import { makeF3dSketches, type F3dSketchJson, type MadeSketches } from "./f3dSketch";
 
 /**
  * What a file picker is told to offer. On an iPad or iPhone, nothing: told a list of endings (".stl,.step,.super"),
@@ -183,21 +184,40 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
     }
     if (ext === "fcstd" || ext === "f3d" || ext === "f3z") {
       app.ui.setStatus(`Reading ${file.name}…`);
-      const shapes = ext === "f3d" || ext === "f3z" ? await f3dShapes(app, file) : await (await import("./moreFormats")).readFcstd(new Uint8Array(await file.arrayBuffer()));
+      const f3d = ext === "f3d" || ext === "f3z" ? await f3dShapes(app, file) : null;
+      const shapes = f3d ? f3d.shapes : await (await import("./moreFormats")).readFcstd(new Uint8Array(await file.arrayBuffer()));
       app.ui.setStatus(null);
       const title = file.name.replace(/\.(fcstd|f3d|f3z)$/i, "");
-      const steps = shapes.map((s) => ({ ...app.store.newIdentity("import"), name: s.name, type: "import" as const, format: "brep" as const, fileName: `${s.name} (${file.name})`, data: toBase64(s.brep), apart: true }));
+      // An .f3d file's sketches: ours, on their planes, before its bodies (as its timeline has them).
+      const sketches: Feature[] = (f3d?.made.sketches ?? []).map((k) => ({ ...app.store.newIdentity("sketch"), name: k.name, type: "sketch" as const, plane: k.plane, entities: k.entities, ...(k.constraints.length ? { constraints: k.constraints } : {}) }) as Feature);
+      const hiddenSketches = sketches.filter((_, i) => !f3d!.made.sketches[i].on).map((k) => k.id);
+      const steps = [...sketches, ...shapes.map((s) => ({ ...app.store.newIdentity("import"), name: s.name, type: "import" as const, format: "brep" as const, fileName: `${s.name} (${file.name})`, data: toBase64(s.brep), apart: true }))];
+      // Its parameters: variables, where this project has none of that name (one it has with another formula: its own kept).
+      const clashes: string[] = [];
       // One object: a step. Several: together, as one group in History and one folder in Items, named after the file.
       const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       app.store.commit((d) => {
         d.features.push(...steps);
         for (const s of steps) d.names = { ...d.names, [s.id]: s.name };
+        for (const v of f3d?.made.variables ?? []) {
+          const mine = d.variables.find((x) => x.name === v.name);
+          if (!mine) d.variables = [...d.variables, v];
+          else if (mine.expr.trim() !== v.expr.trim()) clashes.push(v.name);
+        }
+        if (hiddenSketches.length) d.hidden = [...new Set([...d.hidden, ...hiddenSketches])];
         if (steps.length < 2) return;
         const ids = steps.map((s) => s.id);
         d.historyGroups = [...(d.historyGroups ?? []), { id: `hgroup-${stamp}`, name: title, steps: ids }];
         d.folders = [...(d.folders ?? []), { id: `folder-${stamp}`, name: title, items: [...ids], fresh: ids }];
       });
-      app.ui.toast(`Inserted ${steps.length} ${steps.length === 1 ? "shape" : "shapes"} from ${file.name}: the exact solids, as FreeCAD last built them (without their history)`);
+      if (!f3d) {
+        app.ui.toast(`Inserted ${steps.length} ${steps.length === 1 ? "shape" : "shapes"} from ${file.name}: the exact solids, as FreeCAD last built them (without their history)`);
+        return;
+      }
+      if (sketches.length) app.ui.toast(`${file.name}: sketches brought in: ${sketches.length}, parameters as variables: ${f3d.made.variables.length}`);
+      const { curves, constraints, dimensions } = f3d.made.left;
+      if (curves + constraints + dimensions) app.ui.toast(`${file.name}: left out of its sketches (nothing here is the same): curves ${curves}, constraints ${constraints}, dimensions ${dimensions}`);
+      if (clashes.length) app.ui.toast(`${file.name}: this project already has variables named ${clashes.join(", ")} with other values - its own are used`);
       return;
     }
     // (Any file can be picked on an iPad: see acceptFor.)
@@ -782,9 +802,9 @@ export function objToStl(text: string): Uint8Array {
  * An .f3d file's bodies (the exact solids, made by the engine from the file's B-rep), each as BRep text - named
  * after the file, numbered. What could not be made exactly, and bodies left out as hidden, are told.
  */
-async function f3dShapes(app: AppContext, file: File): Promise<{ name: string; brep: Uint8Array }[]> {
+async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: { name: string; brep: Uint8Array }[]; made: MadeSketches }> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const got = await app.kernel.query<{ bodies: { brep: string; solid: boolean; design?: string; path?: string }[]; notes: string[]; hidden: number; missing: number; refused?: string }>([], "f3d", { bytes });
+  const got = await app.kernel.query<{ bodies: { brep: string; solid: boolean; design?: string; path?: string }[]; notes: string[]; hidden: number; missing: number; refused?: string; sketches?: F3dSketchJson[]; parameters?: Parameters<typeof makeF3dSketches>[1] }>([], "f3d", { bytes });
   if (got.refused) throw new Error(got.refused);
   if (got.missing) app.ui.toast(`${file.name}: components from other designs, not in the file, left out: ${got.missing}`);
   const title = file.name.replace(/\.f3[dz]$/i, "");
@@ -797,12 +817,13 @@ async function f3dShapes(app: AppContext, file: File): Promise<{ name: string; b
   const baseOf = (b: { design?: string; path?: string }) => b.path || b.design || title;
   for (const b of got.bodies) count.set(baseOf(b), (count.get(baseOf(b)) ?? 0) + 1);
   const seen = new Map<string, number>();
-  return got.bodies.map((b) => {
+  const shapes = got.bodies.map((b) => {
     const base = baseOf(b);
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     return { name: (count.get(base) ?? 1) > 1 ? `${base} ${n}` : base, brep: new TextEncoder().encode(b.brep) };
   });
+  return { shapes, made: makeF3dSketches(got.sketches ?? [], got.parameters) };
 }
 
 function toBase64(bytes: Uint8Array): string {

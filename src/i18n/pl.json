@@ -8690,5 +8690,8 @@
  "{0}: bodies not closed: {1} - they come in as surfaces": "{0}: niezamknięte bryły: {1} - wchodzą jako powierzchnie",
  "{0}: some faces could not be read exactly - they are filled across their edges": "{0}: niektórych ścian nie udało się odczytać dokładnie - wypełniono je wzdłuż krawędzi",
  "its components are other designs, not in the file - save it as an .f3z package with them": "jego komponenty to inne projekty, których nie ma w pliku - zapisz go jako paczkę .f3z razem z nimi",
- "{0}: components from other designs, not in the file, left out: {1}": "{0}: pominięte komponenty z innych projektów, których nie ma w pliku: {1}"
+ "{0}: components from other designs, not in the file, left out: {1}": "{0}: pominięte komponenty z innych projektów, których nie ma w pliku: {1}",
+ "{0}: sketches brought in: {1}, parameters as variables: {2}": "{0}: wstawione szkice: {1}, parametry jako zmienne: {2}",
+ "{0}: left out of its sketches (nothing here is the same): curves {1}, constraints {2}, dimensions {3}": "{0}: pominięte w szkicach (nie mamy takich samych): krzywe {1}, wiązania {2}, wymiary {3}",
+ "{0}: this project already has variables named {1} with other values - its own are used": "{0}: ten projekt ma już zmienne o nazwach {1} z innymi wartościami - zostają jego własne"
 }

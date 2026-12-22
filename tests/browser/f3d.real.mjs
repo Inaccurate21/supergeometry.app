@@ -3,7 +3,8 @@
  * given to the picker the page itself opened; what comes of it read off the page - three exact solids (a cylinder
  * r 10 h 20, a cone r 10 h 20, a 10 mm cube with a 2 mm bevel) under the file's name, the earlier state the file
  * keeps not brought in; Ctrl+Z takes it all back; a damaged file is refused in words; an .f3z package's two
- * designs come in, named after them; a design's components stand where their occurrences put them.
+ * designs come in, named after them; a design's components stand where their occurrences put them; a design's
+ * sketches come in, on their planes, and its parameters as variables.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/f3d.real.mjs
  */
@@ -90,6 +91,24 @@ await t.step(5, "File → Insert file, an .f3d with components: Pin stands where
   const has = (box) => pins.some((p) => p.box.join() === box.join());
   check(has([20, -10, 0, 40, 10, 20]) && has([-10, 30, 0, 10, 50, 20]), `Pin's boxes: ${JSON.stringify(pins)}`);
   return pins.map((p) => `${p.name}: ${p.box.join(" ")}`).join("; ");
+});
+
+await t.step(6, "File → Insert file, an .f3d with a sketch: the sketch comes in on its plane, its size driven by the file's parameter, now a variable", async () => {
+  const before = JSON.parse(await page.evaluate(() => window.sg.save())).features.length;
+  await insert(join(ROOT, "tests", "fixtures", "f3d", "sketch.f3d"));
+  await page.waitForFunction((n) => JSON.parse(window.sg.save()).features.length >= n + 2, before, { timeout: 90000, polling: 500 });
+  await idle(page);
+  const doc = JSON.parse(await page.evaluate(() => window.sg.save()));
+  const sk = doc.features.slice(before).find((f) => f.type === "sketch");
+  check(!!sk && sk.name === "Sketch1", `steps: ${JSON.stringify(doc.features.slice(before).map((f) => [f.type, f.name]))}`);
+  check(JSON.stringify(sk.plane.origin) === "[10,20,30]", `plane: ${JSON.stringify(sk.plane)}`);
+  const dim = (sk.constraints ?? []).find((c) => c.type === "dim");
+  check(dim && dim.expr === "width / 2" && Math.abs(dim.value - 20) < 1e-6, `constraints: ${JSON.stringify(sk.constraints)}`);
+  check(doc.variables.some((v) => v.name === "width" && v.expr === "40 mm"), `variables: ${JSON.stringify(doc.variables)}`);
+  check(doc.features.slice(before).some((f) => f.type === "import"), "the cube's step");
+  const st = await page.evaluate(() => window.sg.state());
+  check(!st.errors.length, `errors: ${JSON.stringify(st.errors)}`);
+  return `${sk.name} on (10, 20, 30), length = ${dim.expr}; width = 40 mm`;
 });
 
 const failed = t.finish(errors);

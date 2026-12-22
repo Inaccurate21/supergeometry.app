@@ -24,8 +24,9 @@ pub fn read_f3d(bytes: Vec<u8>) -> Vec<u8> {
     let mut bodies: Vec<(String, FlatBody)> = Vec::new();
     // The display meshes saved with the file (the bodies on show): each one's box and volume, in millimetres.
     let mut shown: Vec<([f64; 6], f64)> = Vec::new();
-    let mut placed: Vec<(u32, String, [f64; 16])> = Vec::new();
+    let mut placed = Placed::default();
     let mut design_read = false;
+    let mut read: Vec<Doc> = Vec::new();
     match F3dFile::from_bytes(bytes) {
         Err(e) => notes.push(format!("not an .f3d file: {e}")),
         Ok(doc) => {
@@ -46,7 +47,7 @@ pub fn read_f3d(bytes: Vec<u8>) -> Vec<u8> {
                     }
                 }
             }
-            let read: Vec<Doc> = docs.iter().map(|(prefix, d)| read_doc(d, prefix, &mut bodies, &mut notes, &mut shown)).collect();
+            read = docs.iter().map(|(prefix, d)| read_doc(d, prefix, &mut bodies, &mut notes, &mut shown)).collect();
             design_read = read.iter().any(|d| d.design.is_some());
             // Each design placed: the root one (or each one, of a package with no root) and those it brings in
             // through its occurrences; a design of the package that none brings in, on its own.
@@ -90,12 +91,21 @@ pub fn read_f3d(bytes: Vec<u8>) -> Vec<u8> {
         o.0.extend_from_slice(&v.to_le_bytes());
     }
     o.u32(design_read as u32);
-    o.u32(placed.len() as u32);
-    for (i, name, m) in &placed {
+    o.u32(placed.bodies.len() as u32);
+    for (i, name, m) in &placed.bodies {
         o.u32(*i);
         o.str(name);
         for x in m { o.0.extend_from_slice(&x.to_le_bytes()); }
     }
+    // The sketches placed and the root design's parameters, as JSON (cm and radians, as the file has them; "at" in mm).
+    let sketches: Vec<Value> = placed.sketches.iter().map(|(i, k, path, at)| {
+        let mut v = read[*i].design.as_ref().map(|d| d.sketches[*k].clone()).unwrap_or(Value::Null);
+        v["path"] = Value::from(path.as_str());
+        v["at"] = Value::from(at.to_vec());
+        v
+    }).collect();
+    let parameters = read.first().and_then(|d| d.design.as_ref()).map(|d| d.parameters.clone()).unwrap_or(Value::Null);
+    o.str(&serde_json::json!({ "sketches": sketches, "parameters": parameters }).to_string());
     o.0
 }
 
@@ -165,6 +175,38 @@ struct Occ {
 struct Design {
     root: Option<u64>,
     occurrences: Vec<Occ>,
+    /// Its sketches (as the design's dump gives them, with "component": the object id of the component they are in).
+    sketches: Vec<Value>,
+    /// Its parameters: {"user": [...], "model": [...]}.
+    parameters: Value,
+}
+
+/// What was placed: each body (index, path, where), and each sketch of a placed component once, where its first
+/// occurrence puts it (the design's index, the sketch's, the path, where).
+#[derive(Default)]
+struct Placed {
+    bodies: Vec<(u32, String, [f64; 16])>,
+    sketches: Vec<(usize, usize, String, [f64; 16])>,
+    seen: Vec<(usize, u64)>,
+}
+
+impl Placed {
+    /// The sketches of a design's component (None: its root component's, and those of components no occurrence
+    /// places), the first time it is placed.
+    fn sketches_of(&mut self, docs: &[Doc], i: usize, comp: Option<u64>, placed: &[u64], path: &str, at: &[f64; 16]) {
+        let Some(design) = &docs[i].design else { return };
+        let key = (i, comp.unwrap_or(u64::MAX));
+        if self.seen.contains(&key) { return; }
+        self.seen.push(key);
+        for (k, sk) in design.sketches.iter().enumerate() {
+            let c = sk["component"].as_u64();
+            let mine = match comp {
+                Some(comp) => c == Some(comp),
+                None => c.is_none() || c == design.root || !c.is_some_and(|c| placed.contains(&c)),
+            };
+            if mine { self.sketches.push((i, k, path.to_string(), *at)); }
+        }
+    }
 }
 
 /// A design read: its bodies (index into the file's list, component, name) and, where its design segment could be
@@ -177,10 +219,10 @@ struct Doc {
 
 /// Where each body stands: the design's own (root component's) bodies at `at`, each occurrence's component's
 /// bodies where the occurrence puts them, an occurrence of another design of the package by that design's.
-fn place(docs: &[Doc], i: usize, at: &[f64; 16], path: &str, depth: usize, used: &mut [bool], out: &mut Vec<(u32, String, [f64; 16])>) {
+fn place(docs: &[Doc], i: usize, at: &[f64; 16], path: &str, depth: usize, used: &mut [bool], out: &mut Placed) {
     let d = &docs[i];
     let Some(design) = &d.design else {
-        for (b, _, name) in &d.bodies { out.push((*b, format!("{path}{name}"), *at)); }
+        for (b, _, name) in &d.bodies { out.bodies.push((*b, format!("{path}{name}"), *at)); }
         return;
     };
     // The design's own bodies where it is: those of its root component, and those whose component is not known or
@@ -195,9 +237,10 @@ fn place(docs: &[Doc], i: usize, at: &[f64; 16], path: &str, depth: usize, used:
     placed_components(&design.occurrences, &mut by_occurrence);
     for (b, comp, name) in &d.bodies {
         let own = match comp { None => true, Some(c) => Some(*c) == design.root || !by_occurrence.contains(c) };
-        if own { out.push((*b, format!("{path}{name}"), *at)); }
+        if own { out.bodies.push((*b, format!("{path}{name}"), *at)); }
     }
-    fn walk(docs: &[Doc], i: usize, list: &[Occ], root: &[f64; 16], at: &[f64; 16], path: &str, depth: usize, used: &mut [bool], out: &mut Vec<(u32, String, [f64; 16])>) {
+    out.sketches_of(docs, i, None, &by_occurrence, path, at);
+    fn walk(docs: &[Doc], i: usize, list: &[Occ], root: &[f64; 16], at: &[f64; 16], path: &str, depth: usize, used: &mut [bool], out: &mut Placed) {
         if depth > 32 { return; }
         for o in list.iter().filter(|o| o.on) {
             let w = match &o.shown_at { Some(m) => mul(root, m), None => mul(at, &o.at) };
@@ -208,14 +251,15 @@ fn place(docs: &[Doc], i: usize, at: &[f64; 16], path: &str, depth: usize, used:
                     place(docs, j, &w, path, depth + 1, used, out);
                 } else {
                     // (Its design is not in the file: told by a row with no body.)
-                    out.push((u32::MAX, format!("{path}{}", o.name), w));
+                    out.bodies.push((u32::MAX, format!("{path}{}", o.name), w));
                 }
                 continue;
             }
             let here = format!("{path}{}/", o.name);
             for (b, comp, name) in &docs[i].bodies {
-                if comp.is_some() && *comp == o.component { out.push((*b, format!("{here}{name}"), w)); }
+                if comp.is_some() && *comp == o.component { out.bodies.push((*b, format!("{here}{name}"), w)); }
             }
+            if o.component.is_some() { out.sketches_of(docs, i, o.component, &[], &here, &w); }
             walk(docs, i, &o.children, root, &w, &here, depth + 1, used, out);
         }
     }
@@ -306,7 +350,20 @@ fn read_design(doc: &F3dFile) -> Option<(Design, HashMap<(String, usize), (Optio
     for (blob, c) in &blob_comp {
         if blob.ends_with(".smbh") { looks.entry((blob.clone(), 0)).or_insert((Some(*c), String::new(), None)); }
     }
-    Some((Design { root, occurrences: occ }, looks, every_shown_found))
+    // Its sketches, in timeline order: what the design's dump says of each (the sketch's curves, points, constraints
+    // and dimensions, in the sketch's own frame), its name, light bulb and component.
+    let mut sketches = Vec::new();
+    for it in v["timeline"]["items"].as_array().into_iter().flatten() {
+        if it["objectType"].as_str() != Some("Sketch") { continue; }
+        let mut s = it["detail"].clone();
+        if !s.is_object() { continue; }
+        s["name"] = it["name"].clone();
+        s["on"] = Value::from(it["props"]["isLightBulbOn"].as_bool() != Some(false));
+        s["component"] = it["_f3d"]["component"].clone();
+        if let Some(m) = s.as_object_mut() { m.remove("referencePlane"); }
+        sketches.push(s);
+    }
+    Some((Design { root, occurrences: occ, sketches, parameters: v["parameters"].clone() }, looks, every_shown_found))
 }
 
 /// One design's current bodies (and its display meshes' boxes), its blob names after `prefix`.

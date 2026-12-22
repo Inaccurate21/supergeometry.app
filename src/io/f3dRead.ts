@@ -46,6 +46,9 @@ export interface F3dContents {
    * (component names, then its own name) and a row-major 4 x 4 in mm. A body with no row is not on show.
    */
   placed: { body: number; path: string; matrix: number[] }[];
+  /** The sketches of the placed components (see io/f3dSketch.ts), each once, and the root design's parameters. */
+  sketches: unknown[];
+  parameters: unknown;
 }
 
 /** Reads the module's output buffer. */
@@ -91,7 +94,13 @@ export function decodeF3d(buf: Uint8Array): F3dContents {
   const shown = list(() => ({ box: Array.from({ length: 6 }, f64), volume: f64() }));
   const designRead = u32() !== 0;
   const placed = list(() => ({ body: u32(), path: str(), matrix: Array.from({ length: 16 }, f64) }));
-  return { notes, bodies, shown, designRead, placed };
+  let more: { sketches?: unknown[]; parameters?: unknown } = {};
+  try {
+    more = JSON.parse(str()) ?? {};
+  } catch {
+    // (None: a module older than the sketches.)
+  }
+  return { notes, bodies, shown, designRead, placed, sketches: Array.isArray(more.sketches) ? more.sketches : [], parameters: more.parameters ?? null };
 }
 
 let compiled: Promise<WebAssembly.Module> | null = null;

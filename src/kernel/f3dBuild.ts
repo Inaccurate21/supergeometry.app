@@ -466,7 +466,7 @@ function placedCopy(shape: unknown, m: number[]): unknown {
  * the display meshes' (where the file has them; they are in each component's own space, so this checks the bodies,
  * not where they stand). `missing`: occurrences of designs that are not in the file (left out).
  */
-export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ bodies: F3dBody[]; notes: string[]; hidden: number; missing: number; check: { shown: number; matched: number } }> {
+export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ bodies: F3dBody[]; notes: string[]; hidden: number; missing: number; check: { shown: number; matched: number }; sketches: unknown[]; parameters: unknown }> {
   const { readF3dBodies } = await import("../io/f3dRead");
   const { cast } = await import("replicad");
   const got = await readF3dBodies(bytes, wasm);
@@ -487,8 +487,9 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
     const path = p.path.includes("/") ? p.path.split("/").filter(Boolean).join(" / ") : "";
     return { shape, solid: b.solid, box: [...lo, ...hi], design: b.design, path };
   });
-  if (!made.length && missing) throw new F3dRefused("its components are other designs, not in the file - save it as an .f3z package with them");
-  if (!made.length) throw new F3dRefused("it has no bodies in it that can be read");
+  const sketched = got.sketches.length > 0;
+  if (!made.length && missing && !sketched) throw new F3dRefused("its components are other designs, not in the file - save it as an .f3z package with them");
+  if (!made.length && !sketched) throw new F3dRefused("it has no bodies in it that can be read");
   const near = (a: number[], b: number[]) => {
     const d = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
     return a.every((v, i) => Math.abs(v - b[i]) <= Math.max(0.05, d * 0.01));
@@ -513,5 +514,7 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
     hidden: all - made.length,
     missing,
     check,
+    sketches: got.sketches,
+    parameters: got.parameters,
   };
 }
