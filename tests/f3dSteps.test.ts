@@ -88,8 +88,9 @@ const byFace = await makeF3dSteps(sk.sketches, [...timeline, face], parameters, 
 check("an extrusion of a body's face the file gives no point of: refused, named", "refused" in byFace && /Extrude3/.test(byFace.refused), JSON.stringify(byFace));
 const tapered = extrude(2, "Extrude1", "NewBodyFeatureOperation", 0, ["c0", "c1", "c2", "c3"], { expression: "20 mm", value: 2 });
 (tapered.detail as any).taperAngleOne = { value: 0.1 };
+(tapered.detail as any).extentType = "SymmetricFeatureExtentType";
 const taper = await makeF3dSteps(sk.sketches, [tapered], parameters, newId);
-check("a taper: refused, said so", "refused" in taper && /taper/.test(taper.refused), JSON.stringify(taper));
+check("a taper both ways (symmetric): refused, said so", "refused" in taper && /taper/.test(taper.refused), JSON.stringify(taper));
 
 
 // Part 2: a body's face pulled, a body moved, a shell, a revolve, a loft; steps after the marker left out.
@@ -136,5 +137,74 @@ if (!("refused" in lo)) {
 }
 const mirrored = await makeF3dSteps(makeF3dSketches([square], parameters).sketches, [tl2[0], { index: 5, name: "Move2", objectType: "MoveFeature", detail: { transform: [[-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], inputEntities: [{ kind: "body", _f3d: { producer: 2 } }] } }], parameters, newId, facesAt);
 check("a move that mirrors: refused, said so", "refused" in mirrored && /mirror/.test(mirrored.refused), JSON.stringify(mirrored));
+
+// Part 3: an extrusion's taper, second side, offset start and thin wall; split, remove, combine; patterns, mirror.
+// (Which way the file's taper leans and which side its thin wall's "Side1" is are taken as our draft out and inside;
+// a file the other way builds other bodies than its own, and its exact bodies come in.)
+const sk3 = makeF3dSketches([square], parameters).sketches;
+const one = async (step: F3dStepJson, more: F3dStepJson[] = []) => {
+  let k = 0;
+  return makeF3dSteps(sk3, [step, ...more], parameters, (t) => `${t}-${++k}`, facesAt);
+};
+const vol = async (r: Awaited<ReturnType<typeof one>>) => ("refused" in r ? [] : (await bodyHealth(r.steps)).map((b) => b.volume ?? NaN));
+const base = (patch: Record<string, unknown>) => {
+  const e = extrude(2, "Extrude1", "NewBodyFeatureOperation", 0, ["c0", "c1", "c2", "c3"], { expression: "20 mm", value: 2 });
+  return { ...e, detail: { ...e.detail, ...patch } } as F3dStepJson;
+};
+{
+  const r = await one(base({ hasTwoExtents: true, extentType: "TwoSidesFeatureExtentType", extentTwo: { _type: "DistanceExtentDefinition", distance: { expression: "5 mm", value: 0.5 } } }));
+  const f = !("refused" in r) ? (r.steps[1] as any) : null;
+  const h = "refused" in r ? [] : await bodyHealth(r.steps);
+  check("two sides, 20 mm up and 5 mm down: from 5 mm below the sketch, 25 mm", f?.start === -5 && f?.distance === 25 && Math.abs((h[0]?.volume ?? 0) - 400 * 25) < 0.01 && Math.abs(h[0]?.box.flat()[2] + 5) < 1e-6, JSON.stringify([f, h.map((b) => b.box)]));
+}
+{
+  const r = await one(base({ startExtent: { _type: "OffsetStartDefinition", offset: { expression: "3 mm", value: 0.3 } } }));
+  const h = "refused" in r ? [] : await bodyHealth(r.steps);
+  check("an offset start, 3 mm: 20 mm from 3 mm above the sketch", !("refused" in r) && (r.steps[1] as any).start === 3 && Math.abs(h[0]?.box.flat()[2] - 3) < 1e-6 && Math.abs(h[0]?.box.flat()[5] - 23) < 1e-6, JSON.stringify(h.map((b) => b.box)));
+}
+{
+  const r = await one(base({ taperAngleOne: { expression: "-5 deg", value: (-5 * Math.PI) / 180 } }));
+  const v = await vol(r);
+  check("a taper of -5°: our draft of 5° in - smaller at the top than straight", !("refused" in r) && (r.steps[1] as any).draft === 5 && v[0] < 8000 && v[0] > 6000, JSON.stringify(["refused" in r ? r : r.steps[1], v]));
+}
+{
+  const r = await one(base({ isThinExtrude: true, thinExtrudeWallLocationOne: "Side1", thinExtrudeWallThicknessOne: { expression: "2 mm", value: 0.2 } }));
+  const v = await vol(r);
+  check("thin, a 2 mm wall inside the outline: a square tube", !("refused" in r) && (r.steps[1] as any).thin === 2 && Math.abs(v[0] - (400 - 256) * 20) < 0.01, JSON.stringify(v));
+}
+const body2 = { kind: "body", _f3d: { producer: 2, body_index: 0 } };
+{
+  const r = await one(base({}), [
+    { index: 3, name: "Split1", objectType: "SplitBodyFeature", detail: { splitBodies: [body2], splittingTool: { kind: "construction_plane", geometry: { type: "Plane", origin: [0.5, 0, 0], normal: [1, 0, 0], uDirection: [0, 1, 0] } } } },
+    { index: 4, name: "RemoveBody1", objectType: "RemoveFeature", detail: { itemToRemove: { kind: "body", _f3d: { producer: 3, body_index: 1 } } } },
+  ]);
+  const h = "refused" in r ? [] : await bodyHealth(r.steps);
+  check("split at x = 5 mm, a piece removed: one body left, a quarter or three quarters of the cube", !("refused" in r) && r.steps.map((x) => x.type).join() === "sketch,extrude,split,delete" && h.length === 1 && [2000, 6000].some((w) => Math.abs((h[0].volume ?? 0) - w) < 0.01), JSON.stringify(["refused" in r ? r : r.steps.map((x) => x.type), h.map((b) => b.volume)]));
+}
+{
+  const r = await one(base({}), [
+    { index: 3, name: "Pattern1", objectType: "CircularPatternFeature", detail: { patternEntityType: "BodiesPatternType", inputEntities: [body2], quantity: { expression: "4", value: 4 }, totalAngle: { expression: "360 deg", value: 2 * Math.PI }, axis: { kind: "construction_axis", origin: "Z" } } },
+    { index: 4, name: "Combine1", objectType: "CombineFeature", detail: { operation: "JoinFeatureOperation", targetBody: body2, toolBodies: [1, 2].map((k) => ({ kind: "body", _f3d: { producer: 3, body_index: k } })), isKeepToolBodies: false } },
+  ]);
+  const h = "refused" in r ? [] : await bodyHealth(r.steps);
+  check("four copies round Z (a 40 mm square in all), three joined: two bodies, 3 cubes and 1", !("refused" in r) && h.length === 2 && h.map((b) => Math.round(b.volume ?? 0)).sort((a, b) => a - b).join() === "8000,24000", JSON.stringify(["refused" in r ? r : r.steps.map((x) => x.type), h.map((b) => b.volume)]));
+}
+{
+  const r = await one(base({}), [{ index: 3, name: "Mirror1", objectType: "MirrorFeature", detail: { patternEntityType: "BodiesPatternType", inputEntities: [body2], mirrorPlane: { kind: "construction_plane", origin: "YZ" }, isCombine: false } }]);
+  const h = "refused" in r ? [] : await bodyHealth(r.steps);
+  check("mirrored in the YZ plane: a second cube from x -20 to 0", h.length === 2 && h.some((b) => Math.abs(b.box.flat()[0] + 20) < 1e-6 && Math.abs(b.box.flat()[3]) < 1e-6), JSON.stringify(h.map((b) => b.box)));
+}
+{
+  // A 4 mm hole cut through the cube at (5, -5), patterned 3 times 5 mm along X: features repeated on the body.
+  const hole: F3dSketchJson = { name: "Hole", index: 3, model_frame: { sketch_to_model: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 2], [0, 0, 0, 1]] }, points: [pt("p1", 0.5, -0.5, { connected: ["c0"] })], curves: [{ id: "c0", type: "SketchCircle", centerSketchPoint: "p1", radius: 0.2 }] };
+  let k = 0;
+  const r = await makeF3dSteps(makeF3dSketches([square, hole], parameters).sketches, [base({}), { ...extrude(4, "Cut1", "CutFeatureOperation", 3, ["c0"], { expression: "-20 mm", value: -2 }) }, { index: 5, name: "Pattern2", objectType: "RectangularPatternFeature", detail: { patternEntityType: "FeaturesPatternType", inputEntities: [{ kind: "feature", timeline_index: 4 }], directionOne: [1, 0, 0], quantityOne: { expression: "3", value: 3 }, distanceOne: { expression: "5 mm", value: 0.5 }, patternDistanceType: "SpacingPatternDistanceType", quantityTwo: { expression: "1", value: 1 } } }], parameters, (t) => `${t}-${++k}`, facesAt);
+  const h = "refused" in r ? [] : await bodyHealth(r.steps);
+  check("a hole patterned 3 times 5 mm along X: the cube less three holes", h.length === 1 && Math.abs((h[0].volume ?? 0) - (8000 - 3 * Math.PI * 4 * 20)) < 0.5, JSON.stringify(["refused" in r ? r : r.steps.map((x) => x.type), h.map((b) => b.volume)]));
+}
+{
+  const r = await one(base({}), [{ index: 3, name: "Pattern3", objectType: "RectangularPatternFeature", detail: { patternEntityType: "BodiesPatternType", inputEntities: [body2], directionOne: [1, 0, 0], directionTwo: [0, 1, 0], quantityOne: { value: 2 }, quantityTwo: { value: 2 }, distanceOne: { value: 3 }, distanceTwo: { value: 3 } } }]);
+  check("a pattern two ways: refused, said so", "refused" in r && /two ways/.test(r.refused), JSON.stringify(r));
+}
 
 done();

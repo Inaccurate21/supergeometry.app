@@ -7,7 +7,7 @@
 // bodies come in instead. Any step we have nothing the same of, and the design comes in as exact bodies: `refused`
 // says which.
 
-import type { AxisRef, EdgeRef, FaceRef, Feature, RegionRef, Vec3 } from "../doc/types";
+import type { AxisRef, EdgeRef, FaceRef, Feature, PlaneDef, RegionRef, Vec3 } from "../doc/types";
 import { arrangement, regionRef } from "../sketch/regions";
 import { formulaOf, parameterTable, variablesFor, type F3dParam, type F3dParameters, type MadeSketch } from "./f3dSketch";
 import type { Variable } from "../doc/types";
@@ -114,6 +114,60 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
     return got.every((g) => g) ? (got as FaceRef[]) : null;
   };
   let later = 0;
+  // An axis a step names: a line of a sketch (followed), the X, Y or Z axis, or the line the file keeps with it (cm).
+  const axisOf = (a: { kind?: string; sketch_timeline_index?: number; id?: string; origin?: string } | undefined, line3?: { origin?: number[]; direction?: number[] }): AxisRef | null => {
+    if (a?.kind === "sketch_entity" && typeof a.sketch_timeline_index === "number" && a.id) {
+      const on = byIndex.get(a.sketch_timeline_index);
+      const line = on?.sketch.entities.find((e) => e.id === a.id);
+      if (on && line?.kind === "line") {
+        const pl = on.sketch.plane;
+        const y = cross(pl.normal, pl.xDir);
+        const w = (p: number[]) => [0, 1, 2].map((k) => pl.origin[k] + pl.xDir[k] * p[0] + y[k] * p[1]) as Vec3;
+        const [p0, p1] = [w(line.a), w(line.b)];
+        const dir = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+        const l = Math.hypot(dir[0], dir[1], dir[2]);
+        if (l > 1e-9) return { origin: p0, dir: dir.map((v) => v / l) as Vec3, ref: { kind: "sketchLine", sketch: on.id, entity: a.id } };
+      }
+    }
+    if (a?.kind === "construction_axis" && ["X", "Y", "Z"].includes(a.origin ?? "")) return { origin: [0, 0, 0], dir: (a.origin === "X" ? [1, 0, 0] : a.origin === "Y" ? [0, 1, 0] : [0, 0, 1]) as Vec3 };
+    if (line3?.origin?.length === 3 && line3.direction?.length === 3) {
+      const l = Math.hypot(line3.direction[0], line3.direction[1], line3.direction[2]);
+      if (l > 1e-9) return { origin: line3.origin.map((v) => v * CM) as Vec3, dir: line3.direction.map((v) => v / l) as Vec3 };
+    }
+    return null;
+  };
+  // A plane a step names: an origin plane, or one whose geometry the file keeps (cm).
+  const planeOf = (r: { origin?: string | null; geometry?: { type?: string; origin?: number[]; normal?: number[]; uDirection?: number[] } } | undefined): PlaneDef | null => {
+    const g = r?.geometry;
+    if (g?.origin?.length === 3 && g.normal?.length === 3 && (!g.type || g.type === "Plane")) {
+      const n = g.normal;
+      const x = g.uDirection?.length === 3 ? g.uDirection : Math.abs(n[0]) < 0.9 ? cross([1, 0, 0], n) : cross([0, 1, 0], n);
+      const nl = Math.hypot(n[0], n[1], n[2]);
+      const xl = Math.hypot(x[0], x[1], x[2]);
+      return { origin: g.origin.map((v) => v * CM) as Vec3, normal: n.map((v) => v / nl) as Vec3, xDir: x.map((v) => v / xl) as Vec3 };
+    }
+    const o = r?.origin;
+    if (o === "XY") return { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] };
+    if (o === "XZ") return { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 1, 0] };
+    if (o === "YZ") return { origin: [0, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] };
+    return null;
+  };
+  // The box round a body moved by `m` (a point's map).
+  const movedBox = (box: number[], m: (p: number[]) => number[]) => {
+    const w = [0, 1, 2, 3, 4, 5, 6, 7].map((c) => m([box[c & 1 ? 3 : 0], box[c & 2 ? 4 : 1], box[c & 4 ? 5 : 2]]));
+    return [0, 1, 2].map((k) => Math.min(...w.map((p) => p[k]))).concat([0, 1, 2].map((k) => Math.max(...w.map((p) => p[k]))));
+  };
+  const turnAbout = (p: number[], o: number[], k: number[], deg: number) => {
+    const t = (deg * Math.PI) / 180;
+    const v = p.map((x, i) => x - o[i]);
+    const c = Math.cos(t);
+    const sn = Math.sin(t);
+    const kv = cross(k, v);
+    const kd = dot(k, v);
+    return v.map((x, i) => o[i] + x * c + kv[i] * sn + k[i] * kd * (1 - c));
+  };
+  // The steps a pattern or mirror of features repeats: ours made from the file's at those places on its timeline.
+  const stepsAt = (ti: number) => out.filter((o) => Math.floor(o.at) === ti && o.f.type !== "sketch").map((o) => o.f.id);
   // Its shapes: the regions of its sketch outlined by the curves of each of its profiles' loops (and their outlines,
   // sketch-local, for the box it fills).
   const shapesOf = (d: Record<string, unknown>, name: string): { sk: { id: string; sketch: MadeSketch }; regions: RegionRef[]; outline: [number, number][] } | { refused: string } => {
@@ -156,14 +210,28 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const ops: Record<string, "new" | "join" | "cut" | "intersect"> = { NewBodyFeatureOperation: "new", JoinFeatureOperation: "join", CutFeatureOperation: "cut", IntersectFeatureOperation: "intersect" };
       const mode = ops[String(d.operation)];
       if (!mode) return { refused: `${name}: ${String(d.operation ?? "its operation")}` };
-      if (d.hasTwoExtents || d.isThinExtrude || d.extentType !== "OneSideFeatureExtentType" && d.extentType !== "SymmetricFeatureExtentType") return { refused: `${name}: its extent` };
-      if (Math.abs(Number((d.taperAngleOne as F3dParam | undefined)?.value ?? 0)) > 1e-9) return { refused: `${name}: a taper` };
-      if ((d.startExtent as { _type?: string } | undefined)?._type !== "ProfilePlaneStartDefinition") return { refused: `${name}: where it starts` };
+      const twoSides = !!d.hasTwoExtents || d.extentType === "TwoSidesFeatureExtentType";
+      if (!["OneSideFeatureExtentType", "SymmetricFeatureExtentType", "TwoSidesFeatureExtentType"].includes(String(d.extentType))) return { refused: `${name}: its extent` };
+      const taperRad = Number((d.taperAngleOne as F3dParam | undefined)?.value ?? 0);
+      const taper2 = Number((d.taperAngleTwo as F3dParam | undefined)?.value ?? 0);
+      const startDef = (d.startExtent ?? {}) as { _type?: string; offset?: F3dParam };
+      if (startDef._type !== "ProfilePlaneStartDefinition" && startDef._type !== "OffsetStartDefinition") return { refused: `${name}: where it starts` };
+      const startAt = startDef._type === "OffsetStartDefinition" ? Number(startDef.offset?.value ?? NaN) * CM : 0;
+      if (!Number.isFinite(startAt)) return { refused: `${name}: where it starts` };
+      // Thin: a wall along the outline, on one side of it or across it.
+      let thin: { thin: number; thinSide: "in" | "out" | "mid" } | null = null;
+      if (d.isThinExtrude) {
+        const t = Number((d.thinExtrudeWallThicknessOne as F3dParam | undefined)?.value ?? NaN) * CM;
+        if (!(t > 0) || (twoSides && d.thinExtrudeWallLocationTwo && d.thinExtrudeWallLocationTwo !== d.thinExtrudeWallLocationOne)) return { refused: `${name}: its wall` };
+        const loc = String(d.thinExtrudeWallLocationOne ?? "Side1");
+        thin = { thin: t, thinSide: loc === "Center" ? "mid" : loc === "Side2" ? "out" : "in" };
+      }
       // Its shapes: the regions of its sketch outlined by the curves of each of its profiles' loops.
       const profiles = (d.profile as { kind?: string; sketch_timeline_index?: number }[] | undefined) ?? [];
       // A body's flat face pulled (its own face, found where the file says it is on the bodies built so far).
       if (profiles.length && profiles.every((p) => p.kind === "face")) {
         if (profiles.length > 1) return { refused: `${name}: more than one face` };
+        if (twoSides || thin || startAt || Math.abs(taperRad) > 1e-9) return { refused: `${name}: its extent` };
         const face = (await facesOf(profiles as F3dFaceRef[]))?.[0];
         if (!face) return { refused: `${name}: the face it pulls` };
         const e1 = (d.extentOne ?? {}) as { _type?: string; distance?: F3dParam; isSymmetric?: boolean };
@@ -195,8 +263,20 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const way = (x.direction_vector?.length === 3 ? Math.sign(dot(x.direction_vector, sk.sketch.plane.normal)) || 1 : 1) * (Math.sign(x.direction ?? 1) || 1);
       const value = through ? 1 : Number(e1.distance?.value ?? NaN) * CM;
       if (!Number.isFinite(value) || Math.abs(value) < 1e-9) return { refused: `${name}: its distance` };
-      const distance = way * value;
-      const expr = !through ? formulaOf(e1.distance, known) : undefined;
+      let distance = way * value;
+      let start = startAt;
+      // Both ways, each its own distance: from the far end of the second side, as far as both (no taper on it).
+      if (twoSides && !symmetric) {
+        const e2 = (d.extentTwo ?? {}) as { _type?: string; distance?: F3dParam };
+        const v2 = Number(e2.distance?.value ?? NaN) * CM;
+        if (e2._type !== "DistanceExtentDefinition" || !Number.isFinite(v2) || through || startAt || Math.abs(taperRad) > 1e-9 || Math.abs(taper2) > 1e-9) return { refused: `${name}: its second side` };
+        start = -way * v2;
+        distance = way * value - start;
+      }
+      // A taper: the sides lean (the file's angle out is our draft in, negative).
+      const draft = (-taperRad * 180) / Math.PI;
+      if (Math.abs(draft) > 1e-9 && (symmetric || through)) return { refused: `${name}: a taper` };
+      const expr = !through && !(twoSides && !symmetric) ? formulaOf(e1.distance, known) : undefined;
       if (expr) exprs.push(expr);
       const id = newId("extrude");
       out.push({
@@ -210,6 +290,10 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
           mode,
           ...(symmetric ? { symmetric: true } : {}),
           ...(through ? { extent: "through" as const } : {}),
+          ...(start ? { start } : {}),
+          ...(Math.abs(draft) > 1e-9 ? { draft } : {}),
+          ...(thin ?? {}),
+          ...(mode === "new" ? { separate: true } : {}),
           // (A formula of the file's against the way: its own sign, ours the other.)
           ...(expr ? { exprs: { distance: way < 0 ? `-(${expr})` : expr } } : {}),
         } as Feature,
@@ -219,13 +303,18 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const y = cross(pl.normal, pl.xDir);
       const reach = through ? 1e6 * Math.sign(distance) : distance;
       const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-      for (const [u, v] of outline)
-        for (const t of symmetric ? [-Math.abs(reach), Math.abs(reach)] : [0, reach]) {
+      const lean = Math.abs(draft) > 1e-9 && draft < 0 ? Math.abs(reach) * Math.tan((-draft * Math.PI) / 180) : 0;
+      for (const [u0, v0] of outline)
+        for (const [u, v] of lean ? [[u0 - lean, v0 - lean], [u0 + lean, v0 + lean]] : [[u0, v0]])
+        for (const t of symmetric ? [-Math.abs(reach), Math.abs(reach)] : [start, start + reach]) {
           const w = [0, 1, 2].map((k) => pl.origin[k] + pl.xDir[k] * u + y[k] * v + pl.normal[k] * t);
           for (let k = 0; k < 3; k++) ((box[k] = Math.min(box[k], w[k])), (box[k + 3] = Math.max(box[k + 3], w[k])));
         }
-      if (mode === "new") bodies.push({ id, box, at: st.index ?? -1 });
-      else if (mode === "join") {
+      if (mode === "new") {
+        // (Shapes apart are a body each: ours `id`, `id:2`... - near enough, each with the box round them all.)
+        bodies.push({ id, box, at: st.index ?? -1 });
+        for (let k = 2; k <= regions.length; k++) bodies.push({ id: `${id}:${k}`, box: [...box], at: st.index ?? -1 });
+      } else if (mode === "join") {
         const b = bodies.find((x) => overlap(x.box, box));
         if (b) for (let k = 0; k < 3; k++) ((b.box[k] = Math.min(b.box[k], box[k])), (b.box[k + 3] = Math.max(b.box[k + 3], box[k + 3])));
       }
@@ -276,22 +365,7 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const { sk, regions } = shapes;
       // Its axis: a line of a sketch (followed, as one picked), or the X, Y or Z axis.
       const a = (d.axis ?? {}) as { kind?: string; sketch_timeline_index?: number; id?: string; origin?: string };
-      let axis: AxisRef | null = null;
-      if (a.kind === "sketch_entity" && typeof a.sketch_timeline_index === "number" && a.id) {
-        const on = byIndex.get(a.sketch_timeline_index);
-        const line = on?.sketch.entities.find((e) => e.id === a.id);
-        if (on && line?.kind === "line") {
-          const pl = on.sketch.plane;
-          const y = cross(pl.normal, pl.xDir);
-          const w = (p: number[]) => [0, 1, 2].map((k) => pl.origin[k] + pl.xDir[k] * p[0] + y[k] * p[1]) as Vec3;
-          const [p0, p1] = [w(line.a), w(line.b)];
-          const dir = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
-          const l = Math.hypot(dir[0], dir[1], dir[2]);
-          if (l > 1e-9) axis = { origin: p0, dir: dir.map((v) => v / l) as Vec3, ref: { kind: "sketchLine", sketch: on.id, entity: a.id } };
-        }
-      } else if (a.kind === "construction_axis" && ["X", "Y", "Z"].includes(a.origin ?? "")) {
-        axis = { origin: [0, 0, 0], dir: (a.origin === "X" ? [1, 0, 0] : a.origin === "Y" ? [0, 1, 0] : [0, 0, 1]) as Vec3 };
-      }
+      const axis = axisOf(a);
       if (!axis) return { refused: `${name}: its axis` };
       const angle = (rad * 180) / Math.PI;
       const expr = formulaOf(ext.angle, known);
@@ -354,11 +428,7 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       if (Math.abs(det - 1) > 1e-6) return { refused: `${name}: a mirror or a scale` };
       const turn = rotationOf(R);
       out.push({ at: st.index ?? Infinity, f: { id: newId("transform"), name, type: "transform", bodies: moved.map((b) => b!.id), copy: false, op: { kind: "move", translate: t, ...(turn ? { rotate: { origin: [0, 0, 0] as Vec3, axis: turn.axis, angle: turn.angle } } : {}) } } as Feature });
-      for (const b of moved) {
-        const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((c) => [b!.box[c & 1 ? 3 : 0], b!.box[c & 2 ? 4 : 1], b!.box[c & 4 ? 5 : 2]]);
-        const w = corners.map((p) => [0, 1, 2].map((i) => R[i][0] * p[0] + R[i][1] * p[1] + R[i][2] * p[2] + t[i]));
-        b!.box = [0, 1, 2].map((k) => Math.min(...w.map((p) => p[k]))).concat([0, 1, 2].map((k) => Math.max(...w.map((p) => p[k]))));
-      }
+      for (const b of moved) b!.box = movedBox(b!.box, (p) => [0, 1, 2].map((i) => R[i][0] * p[0] + R[i][1] * p[1] + R[i][2] * p[2] + t[i]));
       continue;
     }
     if (type === "ShellFeature") {
@@ -381,6 +451,113 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const expr = formulaOf(p, known);
       if (expr) exprs.push(expr);
       out.push({ at: st.index ?? Infinity, f: { id: newId("shell"), name, type: "shell", body, faces, thickness, ...(expr ? { exprs: { thickness: expr } } : {}) } as Feature });
+      continue;
+    }
+    if (type === "SplitBodyFeature") {
+      const refs = (d.splitBodies as F3dBodyRef[] | undefined) ?? [];
+      const b = refs.length === 1 ? bodyOf(refs[0]) : undefined;
+      if (!b) return { refused: `${name}: which body it is on` };
+      const plane = planeOf(d.splittingTool as Parameters<typeof planeOf>[0]);
+      if (!plane) return { refused: `${name}: what it splits with` };
+      const id = newId("split");
+      out.push({ at: st.index ?? Infinity, f: { id, name, type: "split", body: b.id, plane } as Feature });
+      // (Both pieces are the split's now: the body kept the first, the second is new. Each its side of the plane,
+      // where the plane is square to an axis.)
+      const k = plane.normal.findIndex((v) => Math.abs(Math.abs(v) - 1) < 1e-9);
+      const other = [...b.box];
+      if (k >= 0) {
+        const at = plane.origin[k];
+        const [lo, hi] = [[...b.box], [...b.box]];
+        lo[k + 3] = Math.min(lo[k + 3], at);
+        hi[k] = Math.max(hi[k], at);
+        b.box = lo;
+        other.splice(0, 6, ...hi);
+      }
+      b.at = st.index ?? -1;
+      bodies.push({ id, box: other, at: st.index ?? -1 });
+      continue;
+    }
+    if (type === "RemoveFeature") {
+      const b = bodyOf(d.itemToRemove as F3dBodyRef | undefined);
+      if (!b) return { refused: `${name}: what it removes` };
+      out.push({ at: st.index ?? Infinity, f: { id: newId("delete"), name, type: "delete", bodies: [b.id] } as Feature });
+      bodies.splice(bodies.indexOf(b), 1);
+      continue;
+    }
+    if (type === "CombineFeature") {
+      const ops: Record<string, "union" | "subtract" | "intersect"> = { JoinFeatureOperation: "union", CutFeatureOperation: "subtract", IntersectFeatureOperation: "intersect" };
+      const op = ops[String(d.operation)];
+      const target = bodyOf(d.targetBody as F3dBodyRef | undefined);
+      const tools = ((d.toolBodies as F3dBodyRef[] | undefined) ?? []).map(bodyOf);
+      if (!op || d.isNewComponent) return { refused: `${name}: ${String(d.operation ?? "its operation")}` };
+      if (!target || !tools.length || tools.some((t) => !t)) return { refused: `${name}: which bodies` };
+      const keepTools = !!d.isKeepToolBodies;
+      out.push({ at: st.index ?? Infinity, f: { id: newId("boolean"), name, type: "boolean", op, target: target.id, tools: tools.map((t) => t!.id), ...(keepTools ? { keepTools } : {}) } as Feature });
+      if (op === "union") for (const t of tools) target.box = target.box.map((v, k) => (k < 3 ? Math.min(v, t!.box[k]) : Math.max(v, t!.box[k])));
+      if (!keepTools) for (const t of tools) bodies.splice(bodies.indexOf(t!), 1);
+      target.at = st.index ?? -1;
+      continue;
+    }
+    if (type === "RectangularPatternFeature" || type === "CircularPatternFeature" || type === "MirrorFeature") {
+      if ((d.suppressedElementsIds as unknown[] | undefined)?.length) return { refused: `${name}: copies left out` };
+      const kind = String(d.patternEntityType ?? "BodiesPatternType");
+      const inputs = (d.inputEntities as (F3dBodyRef & { timeline_index?: number })[] | undefined) ?? [];
+      if (!inputs.length) return { refused: `${name}: what it copies` };
+      // What it copies: bodies whole, or the steps of features (on the one body they are on).
+      let on: string[] = [];
+      let feats: string[] | undefined;
+      if (kind === "BodiesPatternType" && inputs.every((r) => r.kind === "body")) {
+        const bs = inputs.map(bodyOf);
+        if (bs.some((b) => !b)) return { refused: `${name}: which body it is on` };
+        on = bs.map((b) => b!.id);
+      } else if (kind === "FeaturesPatternType" && inputs.every((r) => typeof r.timeline_index === "number")) {
+        feats = inputs.flatMap((r) => stepsAt(r.timeline_index!));
+        if (!feats.length || bodies.length !== 1) return { refused: `${name}: which body it is on` };
+        on = [bodies[0].id];
+      } else return { refused: `${name}: ${kind.replace(/PatternType$/, "")}` };
+      let op: Extract<Feature, { type: "transform" }>["op"];
+      let maps: ((p: number[]) => number[])[] = [];
+      if (type === "MirrorFeature") {
+        if (d.isCombine && !feats) return { refused: `${name}: joined with what it mirrors` };
+        const plane = planeOf(d.mirrorPlane as Parameters<typeof planeOf>[0]);
+        if (!plane) return { refused: `${name}: its plane` };
+        op = { kind: "mirror", plane };
+        maps = [(p) => p.map((x, i) => x - 2 * dot(p.map((v, j) => v - plane.origin[j]), plane.normal) * plane.normal[i])];
+      } else if (type === "CircularPatternFeature") {
+        if (d.isSymmetric) return { refused: `${name}: both ways` };
+        const axis = axisOf(d.axis as Parameters<typeof axisOf>[0], d._f3d_axis as { origin?: number[]; direction?: number[] } | undefined);
+        const count = Math.round(Number((d.quantity as F3dParam | undefined)?.value ?? NaN));
+        const angle = d.totalAngle ? (Number((d.totalAngle as F3dParam).value) * 180) / Math.PI : 360;
+        if (!axis) return { refused: `${name}: its axis` };
+        if (!(count >= 2) || !Number.isFinite(angle)) return { refused: `${name}: how many` };
+        op = { kind: "circular", axis, count, angle };
+        const full = Math.abs(Math.abs(angle) - 360) < 1e-6;
+        const turn = angle / (full ? count : count - 1);
+        maps = Array.from({ length: count - 1 }, (_, k) => (p: number[]) => turnAbout(p, axis.origin, axis.dir, turn * (k + 1)));
+      } else {
+        const q2 = Math.round(Number((d.quantityTwo as F3dParam | undefined)?.value ?? 1));
+        if (q2 > 1) return { refused: `${name}: two ways` };
+        if (d.isSymmetricInDirectionOne) return { refused: `${name}: both ways` };
+        const dir = d.directionOne as number[] | undefined;
+        const count = Math.round(Number((d.quantityOne as F3dParam | undefined)?.value ?? NaN));
+        const dist = Number((d.distanceOne as F3dParam | undefined)?.value ?? NaN) * CM;
+        if (dir?.length !== 3 || !(Math.hypot(dir[0], dir[1], dir[2]) > 1e-9)) return { refused: `${name}: its direction` };
+        if (!(count >= 2) || !Number.isFinite(dist)) return { refused: `${name}: how many` };
+        const spacing = d.patternDistanceType === "ExtentPatternDistanceType" ? dist / (count - 1) : dist;
+        const l = Math.hypot(dir[0], dir[1], dir[2]);
+        const u = dir.map((v) => v / l) as Vec3;
+        op = { kind: "linear", dir: u, spacing, count };
+        maps = Array.from({ length: count - 1 }, (_, k) => (p: number[]) => p.map((x, i) => x + u[i] * spacing * (k + 1)));
+      }
+      const id = newId("transform");
+      out.push({ at: st.index ?? Infinity, f: { id, name, type: "transform", bodies: on, copy: true, ...(feats ? { steps: feats } : {}), op } as Feature });
+      // (Copies of bodies are bodies of the pattern's, each where it was put.)
+      if (!feats)
+        for (const b of on) {
+          const was = bodies.find((x) => x.id === b)!;
+          maps.forEach((m, k) => bodies.push({ id: `${id}:${b}:${k}`, box: movedBox(was.box, m), at: st.index ?? -1 }));
+        }
+      else if (bodies[0]) for (const m of maps) bodies[0].box = bodies[0].box.map((v, k) => (k < 3 ? Math.min(v, movedBox(bodies[0].box, m)[k]) : Math.max(v, movedBox(bodies[0].box, m)[k])));
       continue;
     }
     return { refused: `${name} (${type.replace(/Feature$/, "")})` };
