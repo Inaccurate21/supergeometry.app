@@ -454,6 +454,53 @@ await item(6, "Szkic › Okrąg › Styczny do 2 (promień) i Styczny do 3", asy
   return `a corner and Promień 5: centre (${r2(c2.center[0])}, ${r2(c2.center[1])}); a triangle's three sides: its incircle r ${r2(c3.radius)}; ${tg} Tangent`;
 });
 
+// Line › construction lines ------------------------------------------------------------------------
+await item(7, "Szkic › Linia › Dwusieczna, Prostopadła przez punkt, Styczna do dwóch okręgów", async () => {
+  await draw(["Rysuj", "Linia"], [[0, 0], [40, 0]]);
+  await noTool();
+  await draw(["Rysuj", "Linia"], [[0, 0], [20, 35]]);
+  await noTool();
+  // Bisector: the two lines from the origin, each tapped along its length.
+  await menu(P(), "Rysuj", "Linia", "Dwusieczna dwóch linii");
+  await sleep(400);
+  let e0 = await ents();
+  await at(30, 0, 500);
+  await at(10, 17.5, 900);
+  const en1 = await english();
+  const b = made(e0, await ents()).find((e) => e.kind === "line");
+  const want = (Math.atan2(35, 20) * 180) / Math.PI / 2;
+  const got = b ? (Math.atan2(b.b[1] - b.a[1], b.b[0] - b.a[0]) * 180) / Math.PI : NaN;
+  check(!en1, `English: ${en1}`);
+  check(b && near(got, want, 0.05) && dist(b.a, [0, 0]) < 0.01, `bisector ${JSON.stringify(b)}, ${r2(got)}° (want ${r2(want)}°)`);
+  await noTool();
+  // Perpendicular through a point: the x axis, then (10, 10).
+  await menu(P(), "Rysuj", "Linia", "Prostopadła przez punkt");
+  await sleep(400);
+  e0 = await ents();
+  await at(30, 0, 500);
+  await at(10, 10, 900);
+  const pp = made(e0, await ents()).find((e) => e.kind === "line");
+  check(pp && dist(pp.a, [10, 10]) < 0.01 && Math.abs(pp.a[0] - pp.b[0]) < 0.01 && near(dist(pp.a, pp.b), 40, 0.05), `perpendicular ${JSON.stringify(pp)}`);
+  await noTool();
+  // Tangent to two circles r 5 round (0, -30) and (30, -30), both tapped on top: y = -25.
+  await draw(["Rysuj", "Okrąg"], [[0, -30], [5, -30]]);
+  await noTool();
+  await draw(["Rysuj", "Okrąg"], [[30, -30], [35, -30]]);
+  await noTool();
+  await menu(P(), "Rysuj", "Linia", "Styczna do dwóch okręgów");
+  await sleep(400);
+  e0 = await ents();
+  await at(0, -25, 500);
+  await at(30, -25, 900);
+  const en3 = await english();
+  const tl = made(e0, await ents()).find((e) => e.kind === "line");
+  check(!en3, `English: ${en3}`);
+  check(tl && near(tl.a[1], -25, 0.01) && near(tl.b[1], -25, 0.01) && near(Math.abs(tl.b[0] - tl.a[0]), 30, 0.01), `tangent ${JSON.stringify(tl)}`);
+  const cs = await P().evaluate(() => (window.sg.app.tool?.constraints ?? []).map((c) => c.type));
+  check(cs.filter((t) => t === "tangent").length >= 2 && cs.includes("perpendicular"), `constraints ${cs.join(",")}`);
+  return `bisector at ${r2(got)}° from the corner; perpendicular through (10, 10), 40 long; tangent to two circles along y = -25 (Tangent ×2, Perpendicular kept)`;
+});
+
 // ------------------------------------------------------------------------------------------------ the end
 const failed = t.finish([]);
 writeFileSync(join(SHOTS, "sketch5-results.json"), JSON.stringify({ results, blocked: [...new Set(blocked)] }, null, 1));

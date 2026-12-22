@@ -408,3 +408,132 @@ export function tangentCircle(entities: SketchEntity[], picks: string[], guess: 
   if (res.error > size * 1e-6) return null;
   return { circle: out, constraints: constraints.filter((c) => c.type === "tangent") };
 }
+
+// ------------------------------------------------------------ construction lines
+
+type Line = Extract<SketchEntity, { kind: "line" }>;
+type Made = { line: SketchEntity; constraints: SketchConstraint[] };
+const lineOf = (entities: SketchEntity[], id: string): Line | null => {
+  const e = entities.find((x) => x.id === id);
+  return e && e.kind === "line" ? e : null;
+};
+const roundOf = (entities: SketchEntity[], id: string): SketchEntity | null => {
+  const e = entities.find((x) => x.id === id);
+  return e && (e.kind === "circle" || e.kind === "arc") ? e : null;
+};
+const unit2 = (v: Vec2): Vec2 => {
+  const l = Math.hypot(v[0], v[1]);
+  return l > 1e-12 ? [v[0] / l, v[1] / l] : [0, 0];
+};
+/** The way of a line from the end farther from `from` (the way out of a corner at `from`). */
+const wayOut = (l: Line, from: Vec2): Vec2 => {
+  const far = dist(l.a, from) > dist(l.b, from) ? l.a : l.b;
+  return unit2([far[0] - from[0], far[1] - from[1]]);
+};
+
+/**
+ * The line halving the angle between two lines, from where they meet (or would) out between the sides tapped -
+ * each line's side nearest its tap. Its start held on both lines. Null for lines that run side by side.
+ */
+export function bisectorLine(entities: SketchEntity[], id1: string, at1: Vec2, id2: string, at2: Vec2, newId: () => string): Made | null {
+  const l1 = lineOf(entities, id1);
+  const l2 = lineOf(entities, id2);
+  if (!l1 || !l2 || id1 === id2) return null;
+  const d1 = unit2([l1.b[0] - l1.a[0], l1.b[1] - l1.a[1]]);
+  const d2 = unit2([l2.b[0] - l2.a[0], l2.b[1] - l2.a[1]]);
+  const den = d1[0] * d2[1] - d1[1] * d2[0];
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((l2.a[0] - l1.a[0]) * d2[1] - (l2.a[1] - l1.a[1]) * d2[0]) / den;
+  const x: Vec2 = [l1.a[0] + d1[0] * t, l1.a[1] + d1[1] * t];
+  // Each side's way: towards where it was tapped (a tap right on the meeting point: the far end).
+  const side = (d: Vec2, at: Vec2, l: Line): Vec2 => {
+    const s = (at[0] - x[0]) * d[0] + (at[1] - x[1]) * d[1];
+    return Math.abs(s) > 1e-9 ? (s > 0 ? d : [-d[0], -d[1]]) : wayOut(l, x);
+  };
+  const u = unit2([side(d1, at1, l1)[0] + side(d2, at2, l2)[0], side(d1, at1, l1)[1] + side(d2, at2, l2)[1]]);
+  if (!u[0] && !u[1]) return null;
+  const len = Math.max(dist(x, at1), dist(x, at2), (dist(l1.a, l1.b) + dist(l2.a, l2.b)) / 4);
+  const line: SketchEntity = { id: newId(), kind: "line", a: x, b: [x[0] + u[0] * len, x[1] + u[1] * len] };
+  return {
+    line,
+    constraints: [
+      { id: newId(), type: "coincident", pts: [{ e: line.id, p: "a" }], curves: [id1] },
+      { id: newId(), type: "coincident", pts: [{ e: line.id, p: "a" }], curves: [id2] },
+    ],
+  };
+}
+
+/**
+ * A line through a point, parallel or square to a line, or at an angle (degrees, anticlockwise from it) - as long
+ * as that line, from the point. Held Parallel / Perpendicular, or by the angle as a size.
+ */
+export function lineThrough(entities: SketchEntity[], ref: string, p: Vec2, how: "parallel" | "perpendicular" | "angle", angleDeg: number, newId: () => string): Made | null {
+  const l = lineOf(entities, ref);
+  if (!l) return null;
+  const d = unit2([l.b[0] - l.a[0], l.b[1] - l.a[1]]);
+  const len = dist(l.a, l.b);
+  if (len < 1e-9) return null;
+  const turn = how === "parallel" ? 0 : how === "perpendicular" ? Math.PI / 2 : (angleDeg * Math.PI) / 180;
+  const u: Vec2 = [d[0] * Math.cos(turn) - d[1] * Math.sin(turn), d[0] * Math.sin(turn) + d[1] * Math.cos(turn)];
+  const line: SketchEntity = { id: newId(), kind: "line", a: [...p] as Vec2, b: [p[0] + u[0] * len, p[1] + u[1] * len] };
+  const constraints: SketchConstraint[] =
+    how === "angle"
+      ? [{ id: newId(), type: "dim", curves: [ref, line.id], prop: "angle", value: ((angleDeg % 360) + 360) % 360 }]
+      : [{ id: newId(), type: how, curves: [ref, line.id] }];
+  return { line, constraints };
+}
+
+/** A circle's or arc's centre and radius. */
+const circleOf = (e: SketchEntity): { c: Vec2; r: number } | null => (e.kind === "circle" ? { c: e.center, r: e.radius } : e.kind === "arc" ? arcFrom3(e.a, e.m, e.b) : null);
+
+/**
+ * A line touching a circle or arc from a point (`from`), or touching two of them (outside or crossing between them):
+ * its ends where it touches - of the two (or four) such lines, the one nearest the taps (`near`: where each circle
+ * was tapped). Held on the circles and Tangent to them.
+ */
+export function tangentLine(entities: SketchEntity[], from: Vec2 | null, rounds: string[], near: Vec2[], newId: () => string): Made | null {
+  const rs = rounds.map((id) => roundOf(entities, id));
+  if (rs.some((r) => !r) || rs.length !== (from ? 1 : 2) || near.length !== rs.length || new Set(rounds).size !== rounds.length) return null;
+  const ks = (rs as SketchEntity[]).map(circleOf);
+  if (ks.some((k) => !k || !(k.r > 1e-12))) return null;
+  const k1 = ks[0]!;
+  let best: { a: Vec2; b: Vec2; score: number } | null = null;
+  const consider = (a: Vec2, b: Vec2, score: number) => {
+    if (dist(a, b) > 1e-9 && (!best || score < best.score)) best = { a, b, score };
+  };
+  if (from) {
+    const d = dist(from, k1.c);
+    if (d <= k1.r * (1 + 1e-9)) return null;
+    const th = Math.atan2(from[1] - k1.c[1], from[0] - k1.c[0]);
+    const al = Math.acos(k1.r / d);
+    for (const s of [1, -1]) {
+      const t: Vec2 = [k1.c[0] + k1.r * Math.cos(th + s * al), k1.c[1] + k1.r * Math.sin(th + s * al)];
+      consider([...from] as Vec2, t, dist(t, near[0]));
+    }
+  } else {
+    const k2 = ks[1]!;
+    const D = dist(k1.c, k2.c);
+    if (D < 1e-12) return null;
+    const u: Vec2 = [(k2.c[0] - k1.c[0]) / D, (k2.c[1] - k1.c[1]) / D];
+    const v: Vec2 = [-u[1], u[0]];
+    for (const r2 of [k2.r, -k2.r]) {
+      const k = (r2 - k1.r) / D;
+      if (Math.abs(k) > 1) continue;
+      const h = Math.sqrt(Math.max(0, 1 - k * k));
+      for (const sg of [1, -1]) {
+        const nrm: Vec2 = [k * u[0] + sg * h * v[0], k * u[1] + sg * h * v[1]];
+        const a: Vec2 = [k1.c[0] - k1.r * nrm[0], k1.c[1] - k1.r * nrm[1]];
+        const b: Vec2 = [k2.c[0] - r2 * nrm[0], k2.c[1] - r2 * nrm[1]];
+        consider(a, b, dist(a, near[0]) + dist(b, near[1]));
+      }
+    }
+  }
+  if (!best) return null;
+  const { a, b } = best as { a: Vec2; b: Vec2 };
+  const line: SketchEntity = { id: newId(), kind: "line", a, b };
+  const onEnd = (p: "a" | "b", id: string): SketchConstraint => ({ id: newId(), type: "coincident", pts: [{ e: line.id, p }], curves: [id] });
+  const constraints: SketchConstraint[] = from
+    ? [onEnd("b", rounds[0]), { id: newId(), type: "tangent", curves: [line.id, rounds[0]] }]
+    : [onEnd("a", rounds[0]), onEnd("b", rounds[1]), { id: newId(), type: "tangent", curves: [line.id, rounds[0]] }, { id: newId(), type: "tangent", curves: [line.id, rounds[1]] }];
+  return { line, constraints };
+}
