@@ -1226,7 +1226,7 @@ export class App implements AppContext {
     // Its meshes under keys no engine gives (theirs count up from 1): the build's own, the same bodies under the
     // same numbers, are drawn afresh - not taken for these. And nothing of it taken into the project (curves the
     // engine moved, patterns used whole): the build brings those.
-    const shown: RegenResult = { ...kept, bodies: kept.bodies.map((b) => ({ ...b, key: --this.keptKey })), sketchEntities: undefined, whole: undefined };
+    const shown: RegenResult = { ...kept, bodies: kept.bodies.map((b) => ({ ...b, key: --this.keptKey })), sketchEntities: undefined, whole: undefined, pieces: undefined };
     this.apply(shown, features);
     this.quietBuild = true;
     this.shownKept = true;
@@ -1348,6 +1348,14 @@ export class App implements AppContext {
       const whole = r.whole;
       this.store.adopt((d) => {
         for (const f of d.features) if ((f.type === "boolean" || f.type === "delete" || f.type === "transform" || f.type === "split") && whole[f.id] && !f.whole) f.whole = whole[f.id];
+      });
+      features = this.store.doc.features;
+    }
+    // Where the bodies a step cut apart stand: kept with it too, so each keeps its name when a size changes.
+    if (r.pieces && features === this.store.doc.features) {
+      const pieces = r.pieces;
+      this.store.adopt((d) => {
+        for (const f of d.features) if (pieces[f.id]) f.pieces = pieces[f.id];
       });
       features = this.store.doc.features;
     }

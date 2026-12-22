@@ -47,6 +47,7 @@ import type {
   FaceRef,
   Feature,
   PathRef,
+  PieceMarks,
   PlaneDef,
   RegionRef,
   SketchEntity,
@@ -276,6 +277,9 @@ interface CacheEntry {
    * tagBody), by its body and the face's surface. `own`: the bodies it names.
    */
   oldNames?: { own: string[]; pairs: [string, string, string][] };
+  /** Where the bodies it left standing apart are (see apartBodies), and the same as the step came with it. */
+  pieces?: PieceMarks;
+  piecesIn?: string;
 }
 
 const meshCache = new WeakMap<Shape3D, BodyMesh>();
@@ -1360,7 +1364,7 @@ export async function regenerate(features: Feature[], saved = false, refuse: str
   const t0 = performance.now();
   refusedIds = new Set(refuse);
   stuckIds = new Set(stuck);
-  const { ctx, errors, numbers, notes, whole } = await run(features, saved);
+  const { ctx, errors, numbers, notes, whole, pieces } = await run(features, saved);
   const names = bodyNames(features, [...ctx.bodies.keys()], numbers);
   const meshes: BodyMesh[] = [];
   for (const [id, shape] of ctx.bodies) {
@@ -1391,7 +1395,7 @@ export async function regenerate(features: Feature[], saved = false, refuse: str
     const f = asGiven.get(id);
     if (f?.type === "sketch" && f.links?.length && s.entities !== f.entities && JSON.stringify(s.entities) !== JSON.stringify(f.entities)) (sketchEntities ??= {})[id] = s.entities;
   }
-  return { bodies: meshes, errors, notes, sketchPlanes, sketchBoundaries, ...(sketchEntities ? { sketchEntities } : {}), ...(loops ? { loops } : {}), ...(whole ? { whole } : {}), planes: [...ctx.planes.values()], axes: [...ctx.axes.values()], ms: performance.now() - t0, ...(features.length && !rebuildStats.kept && !rebuildStats.reused ? { fromNothing: true } : {}) };
+  return { bodies: meshes, errors, notes, sketchPlanes, sketchBoundaries, ...(sketchEntities ? { sketchEntities } : {}), ...(loops ? { loops } : {}), ...(whole ? { whole } : {}), ...(pieces ? { pieces } : {}), planes: [...ctx.planes.values()], axes: [...ctx.axes.values()], ms: performance.now() - t0, ...(features.length && !rebuildStats.kept && !rebuildStats.reused ? { fromNothing: true } : {}) };
 }
 
 /**
@@ -1463,19 +1467,22 @@ async function run(features: Feature[], saved = false) {
     // page: not a change to build again for.)
     // (Nor a step's engine generation where it is today's: a tool's preview has none, and builds today's way. The
     // step put in at the tick has it, and was built all over again - a Shell of half a minute took a minute.)
-    const text = JSON.stringify(((f.type === "boolean" || f.type === "delete") && f.whole) || f.gen === ENGINE_GEN ? { ...f, ...((f.type === "boolean" || f.type === "delete") && f.whole ? { whole: undefined } : {}), ...(f.gen === ENGINE_GEN ? { gen: undefined } : {}) } : f, shortBig);
+    // (Nor where its pieces stand: kept from its last build, and gone by only where they are cut apart again.)
+    const text = JSON.stringify(((f.type === "boolean" || f.type === "delete") && f.whole) || f.gen === ENGINE_GEN || f.pieces ? { ...f, ...(f.pieces ? { pieces: undefined } : {}), ...((f.type === "boolean" || f.type === "delete") && f.whole ? { whole: undefined } : {}), ...(f.gen === ENGINE_GEN ? { gen: undefined } : {}) } : f, shortBig);
     const json = `${hash53(text, 3)}.${text.length}`;
     key = chainKey(key, text);
     let cached: CacheEntry | undefined = !hit || refusedIds.has(f.id) ? undefined : cache[i]?.key === key ? cache[i] : savedCache[i]?.key === key ? savedCache[i] : alsoCache[i]?.key === key ? alsoCache[i] : partCache[i]?.key === key ? partCache[i] : pastCaches.find((p) => p[i]?.key === key)?.[i];
     // (Refused before, by the page's word, and not now: built, not its refusal kept.)
     if (isRefusal(cached?.error) && !crashed.has(key)) cached = undefined;
+    // (Its pieces told apart by other places than the step has now: which of them is the body may not be the same.)
+    if (cached && !samePieces(cached, f)) cached = undefined;
     hit = !!cached;
     let entry: CacheEntry;
     const was = before.get(f.id);
     if (cached) {
       entry = cached;
       rebuildStats.kept++;
-    } else if (was && !f.suppressed && !crashed.has(key) && !refusedIds.has(f.id) && !isRefusal(was.error) && unchangedFor(was, json, ctx, off)) {
+    } else if (was && !f.suppressed && !crashed.has(key) && !refusedIds.has(f.id) && !isRefusal(was.error) && samePieces(was, f) && unchangedFor(was, json, ctx, off)) {
       // Something before it changed, but nothing it read: its result as it was, on the model as it is now.
       const out = fork(ctx);
       for (const [kind, k, v, there] of was.delta!) {
@@ -1677,7 +1684,9 @@ async function run(features: Feature[], saved = false) {
           }
           // A body is one piece: what a step leaves standing apart is a body each (steps of generation 9 on). The
           // piece that was the body stays it; the others are bodies of their own.
-          const pieceOf = genOf(f) >= 9 && f.type !== "import" ? apartBodies(f.id, ctx, out) : new Map<string, string>();
+          // (As they were in one, for what goes by all the step did: a mirror or a pattern of it, and linked bodies.)
+          const inOne = new Map(rawEntries(out.bodies));
+          const pieceOf = genOf(f) >= 9 && f.type !== "import" ? apartBodies(f, ctx, out, entry) : new Map<string, string>();
           // Which step made each face: kept from what it was made from, this step's own otherwise.
           // (Bodies the step names; the others were only there - see tagBody.)
           const named = touchedBodies(f, ctx, false);
@@ -1695,14 +1704,17 @@ async function run(features: Feature[], saved = false) {
           // (A pattern of a hole changes its body's shape, as a cut does: the body's linked ones follow.)
           if (f.type !== "transform" || f.hole || f.steps?.length) {
             reads.all.add("links");
-            followLinks(f.id, ctx, out);
+            followLinks(f.id, ctx, out, pieceOf);
           }
           // What it did to the bodies that were there (a mirror or a pattern of this feature repeats it).
           {
             const did: { body: string; before: Shape3D; after: Shape3D }[] = [];
             for (const [id, after] of rawEntries(out.bodies)) {
               const before = rawGet(ctx.bodies, id);
-              if (before && before !== after) did.push({ body: id, before, after });
+              // (A piece cut off is a body of its own now, not material taken away: a slot through a bar, mirrored, took
+              // the bar's other end off.)
+              if (before && before !== after) did.push({ body: id, before, after: rest.has(id) ? inOne.get(id)! : after });
+            const rest = new Set(pieceOf.values());
             }
             if (did.length) Map.prototype.set.call(out.made, f.id, did);
           }
@@ -1812,8 +1824,14 @@ async function run(features: Feature[], saved = false) {
   // Bodies are numbered in the order they first appeared (a body that's
   // deleted later keeps its number used, so the others don't change names).
   const numbers = new Map<string, number>();
+  // Where the pieces each step cut apart stand now, for the page to keep with the step.
+  let pieces: Record<string, PieceMarks> | undefined;
+  features.forEach((f, i) => {
+    const at = next[i]?.pieces;
+    if (at && !f.suppressed && !next[i].error && JSON.stringify(at) !== JSON.stringify(f.pieces)) (pieces ??= {})[f.id] = at;
+  });
   for (const e of next) for (const id of e.ctx.bodies.keys()) if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
-  return { ctx, errors, numbers, notes, whole };
+  return { ctx, errors, numbers, notes, whole, pieces };
 }
 
 /** The generation of the step being built (see ENGINE_GEN), for the helpers that are not handed the step. */
@@ -5191,7 +5209,7 @@ function shapeThrough(s: Shape3D, m: Affine): Shape3D {
  * new shape, put where the other stands. Moving or turning one of them is its own business: that only changes where it stands. One deleted,
  * or used up by a join, leaves the group; the others stay.
  */
-function followLinks(step: string, before: Ctx, out: Ctx): void {
+function followLinks(step: string, before: Ctx, out: Ctx, pieceOf: Map<string, string>): void {
   const links = rawEntries(before.links);
   if (!links.length) return;
   const done = new Set<string>();
@@ -5211,15 +5229,28 @@ function followLinks(step: string, before: Ctx, out: Ctx): void {
       // (Gone, or changed by this very step itself - a join of two of the group: left as the step left it.)
       if (!was || was !== rawGet(before.bodies, other)) continue;
       const rel = affineThen(back, ol.m);
-      const mended = shapesMended();
-      const s = shapeThrough(now, rel);
       const det = affineDet(rel);
-      // (Mended as it was copied - see mendFlatFaces: not its body's edges in its body's order, and meshed for itself.)
-      if (shapesMended() === mended) movedFrom.set(s, { from: new WeakRef(now), m: rel, flip: det < 0 });
-      movedTags(now, s, step, rel);
-      const v = volumes.get(now);
-      if (v !== undefined) volumes.set(s, v * Math.abs(det));
-      out.bodies.set(other, s);
+      const copy = (from: Shape3D, to: string) => {
+        const mended = shapesMended();
+        const s = shapeThrough(from, rel);
+        // (Mended as it was copied - see mendFlatFaces: not its body's edges in its body's order, and meshed for itself.)
+        if (shapesMended() === mended) movedFrom.set(s, { from: new WeakRef(from), m: rel, flip: det < 0 });
+        movedTags(from, s, step, rel);
+        const v = volumes.get(from);
+        if (v !== undefined) volumes.set(s, v * Math.abs(det));
+        out.bodies.set(to, s);
+      };
+      copy(now, other);
+      // Cut apart by the step: the other body is in the same pieces, each linked to its like. (The other had its
+      // biggest piece only, the rest of it gone.)
+      for (const [pid, of] of pieceOf) {
+        if (of !== id) continue;
+        const k = pid.slice(pid.lastIndexOf(":p") + 1);
+        const group = `${lk.group}|${step}:${k}`;
+        copy(rawGet(out.bodies, pid)!, `${step}:${other}:${k}`);
+        out.links.set(pid, { group, m: lk.m });
+        out.links.set(`${step}:${other}:${k}`, { group, m: ol.m });
+      }
       // (No longer the freeform it was: its shape is the changed body's now.)
       out.freeforms.delete(other);
     }
@@ -8809,8 +8840,12 @@ const TARGET_OFF = "The body it was made for is switched off (the step that made
  * two shapes pulled up at once): a body each. The piece the body was before keeps its id (else the biggest); the
  * others are `<step>:<body>:p<k>`, biggest first. Given back: each new body's id, and the body it came off.
  */
-function apartBodies(step: string, ctx: Ctx, out: Ctx): Map<string, string> {
+function apartBodies(f: Feature, ctx: Ctx, out: Ctx, entry: CacheEntry): Map<string, string> {
+  const step = f.id;
   const of = new Map<string, string>();
+ * Which piece is which is kept with the step from then on, as a place inside each: with a size changed, each keeps
+ * its name wherever it is the biggest or not. (A slot moved along a bar, and the steps after it went on to the
+ * bar's other half.)
   for (const [id, after] of [...out.bodies]) {
     const before = ctx.bodies.get(id);
     if (after === before || out.freeforms.has(id)) continue;
@@ -8845,15 +8880,21 @@ function apartBodies(step: string, ctx: Ctx, out: Ctx): Map<string, string> {
     const ranked = pieces
       .map((q) => ({ q, v: size(q), was: wasIt(q), lo: low(q) }))
       .sort((a, b) => Number(b.was) - Number(a.was) || (Math.abs(b.v - a.v) > 1e-9 * Math.max(a.v, b.v) ? b.v - a.v : 0) || a.lo[0] - b.lo[0] || a.lo[1] - b.lo[1] || a.lo[2] - b.lo[2]);
-    out.bodies.set(id, ranked[0].q);
-    ranked.slice(1).forEach(({ q }, k) => {
-      const pid = `${step}:${id}:p${k + 2}`;
-      out.bodies.set(pid, q);
+    const box = after.boundingBox.bounds as [Vec3, Vec3];
+    const named = namePieces(ranked, box, f.pieces?.[id]);
+    named.forEach((r, k) => {
+      if (!r) return;
+      if (!k) return void out.bodies.set(id, r.q);
+      const pid = `${step}:${id}:p${k + 1}`;
+      out.bodies.set(pid, r.q);
       of.set(pid, id);
     });
     // (What was said of one body in pieces is said of the bodies they are now.)
     for (let i = 0; i < editNotes.length; i++) {
       if (/separate pieces, still one body/.test(editNotes[i])) editNotes[i] = `This cut leaves the body in ${pieces.length} separate pieces: each is a body of its own now.`;
+    const short = (p: Vec3) => p.map((x) => Number(x.toPrecision(7))) as Vec3;
+    entry.piecesIn = JSON.stringify(f.pieces);
+    entry.pieces = { ...f.pieces, ...entry.pieces, [id]: { box: [short(box[0]), short(box[1])], at: named.map((r) => (r ? short(insideSpot(r.q)) : null)) } };
       else if (editNotes[i] === APART_JOIN) editNotes[i] = APART_OWN;
     }
   }
@@ -8862,6 +8903,84 @@ function apartBodies(step: string, ctx: Ctx, out: Ctx): Map<string, string> {
 const APART_OWN = "This doesn't touch the body, so it was made a body of its own - start it on or inside the body to join them.";
 
 /**
+
+/** Whether a step's pieces were told apart by the places it has now, or by ones that give the same (its own). */
+function samePieces(e: CacheEntry, f: Feature): boolean {
+  if (!e.pieces) return true;
+  const now = JSON.stringify(f.pieces);
+  return now === e.piecesIn || now === JSON.stringify(e.pieces);
+}
+
+/** A place well inside a solid. */
+function insideSpot(q: Shape3D): Vec3 {
+  const [lo, hi] = q.boundingBox.bounds as [Vec3, Vec3];
+  const at = (x: number, y: number, z: number): Vec3 => [lo[0] + (hi[0] - lo[0]) * x, lo[1] + (hi[1] - lo[1]) * y, lo[2] + (hi[2] - lo[2]) * z];
+  if (insideOf(q, [at(0.5, 0.5, 0.5)])[0]) return at(0.5, 0.5, 0.5);
+  const t = [0.17, 0.33, 0.5, 0.67, 0.83];
+  const grid = t.flatMap((x) => t.flatMap((y) => t.map((z) => at(x, y, z))));
+  const inside = insideOf(q, grid);
+  const hits = grid.filter((_, i) => inside[i]);
+  // (Too thin for any of them: a hair under one of its faces.)
+  if (!hits.length) {
+    const hair = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 1e-3;
+    const near = spotsOn(q, q.faces[0], 3).flatMap(({ p, n }) => [sub(p, scale(n, hair)), add(p, scale(n, hair))]);
+    const i = insideOf(q, near).indexOf(true);
+    return i < 0 ? at(0.5, 0.5, 0.5) : near[i];
+  }
+  // The one with the most of them round it: nearest their middle.
+  const mid = scale(hits.reduce((s, p) => add(s, p), [0, 0, 0] as Vec3), 1 / hits.length);
+  return hits.reduce((b, p) => (dist(p, mid) < dist(b, mid) - 1e-9 ? p : b));
+}
+
+/**
+ * The pieces in the order of their names: the body itself, then p2, p3... `was`: where each stood when the step was
+ * last built. A piece with such a place in it keeps that name; the names left go to the pieces nearest their place,
+ * and pieces there were none of before take new ones. (Nothing kept: by size, as ranked.)
+ */
+function namePieces<P extends { q: Shape3D; was: boolean; v: number }>(ranked: P[], box: [Vec3, Vec3], kept: PieceMarks[string] | undefined): (P | null)[] {
+  if (!kept?.at?.some((p) => p)) return ranked;
+  const span = (b: [Vec3, Vec3]) => sub(b[1], b[0]);
+  const [s0, s1] = [span(kept.box), span(box)];
+  const same = len(sub(s0, s1)) <= len(s1) * 1e-5;
+  // (The body moved as a whole: the places with it. Another size: where they were, or else as far along it as before.)
+  const moved = (p: Vec3): Vec3 => (same ? add(p, sub(box[0], kept.box[0])) : p);
+  const along = (p: Vec3) => p.map((x, i) => box[0][i] + (s0[i] > 1e-9 ? ((x - kept.box[0][i]) / s0[i]) * s1[i] : 0)) as Vec3;
+  // (Something added beside the body: the body is never the piece added.)
+  const body = ranked.some((r) => r.was) ? (r: P) => r.was : () => true;
+  const claim = (map: (p: Vec3) => Vec3) => {
+    const got: (P | null)[] = kept.at.map(() => null);
+    const pts = kept.at.map((p) => (p ? map(p) : null));
+    const has = ranked.map((r) => insideOf(r.q, pts.map((p) => p ?? ([1e9, 1e9, 1e9] as Vec3))));
+    pts.forEach((p, k) => {
+      if (p) got[k] = ranked.find((r, i) => has[i][k] && !got.includes(r) && (k > 0 || body(r))) ?? null;
+    });
+    return { got, pts, n: got.filter((x) => x).length };
+  };
+  let best = claim(moved);
+  const most = Math.min(ranked.length, kept.at.filter((p) => p).length);
+  if (!same && best.n < most) {
+    const other = claim(along);
+    if (other.n > best.n) best = other;
+  }
+  const { got, pts } = best;
+  const left = () => ranked.filter((r) => !got.includes(r));
+  const middle = (r: P) => scale(add(...(r.q.boundingBox.bounds as [Vec3, Vec3])), 0.5);
+  pts.forEach((p, k) => {
+    if (!p || got[k]) return;
+    const near = left().filter((r) => k > 0 || body(r)).sort((a, b) => dist(middle(a), p) - dist(middle(b), p))[0];
+    if (near) got[k] = near;
+  });
+  // (The piece that was the body is gone: the biggest of the rest is it now.)
+  if (!got[0]) {
+    const first = left().filter(body)[0] ?? ranked.find(body) ?? ranked[0];
+    const k = got.indexOf(first);
+    if (k > 0) got[k] = null;
+    got[0] = first;
+  }
+  for (const r of left()) got.push(r);
+  while (!got[got.length - 1]) got.pop();
+  return got;
+}
  * The solids of a new body that stand apart, each by itself, in the order of the shapes they were made from
  * (`from`: a point inside each shape's own solid): the first shape's is the body, the rest are bodies of their own.
  * Shapes that touch or overlap are one solid, and so one body.
@@ -9794,18 +9913,40 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
   for (const place of places) {
     const was = out;
     for (const part of parts) {
-      if (part.add) out = addOrCut("fuse", out, place(part.add));
-      if (part.cut) out = addOrCut("cut", out, place(part.cut));
+  // (The body the feature was cut in is in pieces by it: a copy that falls on another of them cuts there. It did
+  // nothing, "off the body".)
+  const others = new Map<string, Shape3D>();
+  if (genOf(f) >= 10) for (const step of steps) for (const [k, s] of [...ctx.bodies]) if (k.startsWith(`${step}:${id}:p`)) others.set(k, s);
+  const whole = new Map(others);
+  const lumps = (s: Shape3D) => subShapes(s, "SOLID").length;
+  let loose = false;
+      if (part.add) {
+        const n = lumps(out);
+        out = addOrCut("fuse", out, place(part.add));
+        if (lumps(out) > n) loose = true;
+      }
+      if (part.cut) {
+        out = addOrCut("cut", out, place(part.cut));
+        for (const [k, s] of others) {
+          const cut = addOrCut("cut", s, place(part.cut));
+          if (isEmpty(cut)) throw new Error("That would cut a whole piece of the body away");
+          if (Math.abs(quickVolume(cut) - quickVolume(s)) <= Math.abs(quickVolume(s)) * 1e-9) continue;
+          others.set(k, cut);
+          hit = true;
+        }
+      }
+    let hit = false;
     }
     if (isEmpty(out)) throw new Error("That would cut the whole body away");
-    if (Math.abs(quickVolume(out) - quickVolume(was)) <= Math.abs(quickVolume(was)) * 1e-9) missed++;
+    if (!hit && Math.abs(quickVolume(out) - quickVolume(was)) <= Math.abs(quickVolume(was)) * 1e-9) missed++;
   }
   // (A count of 1: no copies, as said in its note - not "none of them changes the body".)
   if (places.length && missed === places.length) throw new Error(op.kind === "mirror" ? "Mirrored there, the feature changes nothing: it is there already, or off the body" : "None of the copies changes the body: check the direction and the spacing");
   if (missed) editNotes.push(`${missed} of the ${places.length} copies changed nothing: off the body, or there already.`);
   // (A piece added where the body is not: it would be a loose lump - said, not kept as a second solid.)
   // (Only cuts, and more pieces: the copies together cut a piece of the body off - a ring of holes that lap.)
-  if (subShapes(out, "SOLID").length > subShapes(body, "SOLID").length)
+  // (Cut in pieces by the copies, a body each since steps of generation 9: as the feature itself does.)
+  if (lumps(out) > lumps(body) && (loose || genOf(f) < 9))
     throw new Error(parts.some((p) => p.add) ? "There the feature does not touch the body: it would be a loose piece. Check the mirror plane, or the direction and the spacing." : "The copies together cut the body in pieces: space them further apart, or make fewer.");
   const kept = guardEdit(body, out, true);
   if (!kept) throw new Error("That would cut the whole body away");
@@ -9813,6 +9954,13 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
   ctx.bodies.set(id, kept);
   ctx.freeforms.delete(id);
   ctx.repeats.set(f.id, { body: id, maps, at: middleOf(parts[0].add ?? parts[0].cut!) });
+  for (const [k, s] of others) {
+    if (s === whole.get(k)) continue;
+    const good = guardEdit(whole.get(k)!, s, true);
+    if (!good) throw new Error("That would cut a whole piece of the body away");
+    ctx.bodies.set(k, good);
+  }
+  piecesLeft(body, kept);
 }
 
 /**

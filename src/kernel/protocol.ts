@@ -1,7 +1,7 @@
 // Messages between the main thread and the kernel worker. This file is the
 // whole contract: the UI never touches kernel objects directly.
 
-import type { Feature, PlaneDef, SketchEntity, Vec3 } from "../doc/types";
+import type { Feature, PieceMarks, PlaneDef, SketchEntity, Vec3 } from "../doc/types";
 
 export interface FaceInfo {
   center: Vec3;
@@ -101,6 +101,8 @@ export interface RegenResult {
   sketchEntities?: Record<string, SketchEntity[]>;
   /** Subtract / Union / Delete steps that don't say yet which patterns they used whole: those, by step (the page keeps them with the step). */
   whole?: Record<string, string[]>;
+  /** Steps that left bodies standing apart: where each piece is, where that is not what the step says yet (kept with it too). */
+  pieces?: Record<string, PieceMarks>;
   planes: ConstructionInfo[];
   axes: ConstructionInfo[];
   errors: FeatureError[];
