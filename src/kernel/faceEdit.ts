@@ -1692,7 +1692,7 @@ function bigBox(L: number, c: Vec3): Shape3D {
 }
 
 /** Centre, radius and side of a spherical face (from two surface points and their normals). */
-function sphereOf(f: Face): { c: Vec3; r: number; s: number } | null {
+export function sphereOf(f: Face): { c: Vec3; r: number; s: number } | null {
   const at = (u: number, v: number) => {
     const p = tup(f.pointOnSurface(u, v));
     return { p, n: norm(tup(f.normalAt(p))) };

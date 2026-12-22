@@ -82,7 +82,7 @@ import { arrangement, closestOnEntity, onPlane, regionRef, type Region } from ".
 import { isLoop, LOOP, loopKeyLines, loopParent, loopPlanes } from "../sketch/loopPlanes";
 import { isKernelError, kernelRefusal, kernelWords, letGo, seen } from "./kernelErrors";
 
-import { coneOf, cylinderOf, deleteFace,
+import { coneOf, cylinderOf, sphereOf, deleteFace,
  deleteFaces as deleteBodyFaces, fittedNeighbour, editNotes, enclosedFaces, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, roundsMeet, sizeOf, unify, unifyKeeping } from "./faceEdit";
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
@@ -96,6 +96,7 @@ import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
 import { imprint, onFace as linesOnFace, seenFrom, wrapOnto } from "./wrap";
 import { featureLinks } from "../doc/featureFamily";
 import { pairsOf } from "./fits";
+import { linesOver, offBy, runsIn } from "./rayCheck";
 import type { BodyFits, BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewBody, ViewEdge, ViewSpec, ConstructionInfo, EdgeInfo, ExportFormat, FaceInfo, FeatureError, RegenResult } from "./protocol";
 
 /**
@@ -9129,7 +9130,7 @@ function combine(id: string, mode: string, target: string | undefined, solid: Sh
   if (m === "cut" && !isEmpty(result) && pinchedEdges(result) > pinchedEdges(t)) editNotes.push(PINCHED_CUT);
   if (m === "cut" && !isEmpty(result)) piecesLeft(t, result);
   // (Measured to a thousandth first: further apart than that, something was cut - and the exact measure isn't asked for.)
-  if (m === "cut" && !isEmpty(result) && Math.abs(quickVolume(result) - quickVolume(t)) <= Math.abs(quickVolume(t)) * 0.01 && Math.abs(volumeOf(result) - volumeOf(t)) <= Math.abs(volumeOf(t)) * 1e-9) editNotes.push(MISSED_CUT);
+  if (m === "cut" && !notAll.has(result) && sameVolume(t, result)) editNotes.push(MISSED_CUT);
   if (m === "cut" && isEmpty(result)) editNotes.push(WHOLE_CUT);
   if (isEmpty(result)) ctx.bodies.delete(target);
   else ctx.bodies.set(target, result);
@@ -9143,7 +9144,20 @@ function combine(id: string, mode: string, target: string | undefined, solid: Sh
  * here: one aimed at a body, and one that takes whatever it runs into.)
  */
 function checkedBoolean(op: "fuse" | "cut", t: Shape3D, solid: Shape3D): Shape3D {
-  const result = fuzzyBoolean(op, t, solid);
+  let result = fuzzyBoolean(op, t, solid);
+  // (Come back damaged, from two sound solids, or sound but not what the two say it must be: done again another way
+  // before anything is mended or believed. No way gives it: said, since the shape alone doesn't show it. Generation 11.)
+  if (genNow >= 11 && shapeValid(t) && shapeValid(solid)) {
+    const hurt = !isEmpty(result) && !shapeValid(result);
+    if (hurt || ((roundsMeeting(t, solid) || (op === "cut" && sameVolume(t, result))) && !isRight(op, t, solid, result))) {
+      result = anotherWay(op, t, solid, result);
+      if (!isRight(op, t, solid, result)) {
+        notAll.add(result);
+        const say = op === "cut" ? NOT_ALL_CUT : NOT_ALL_JOINED;
+        if (!editNotes.includes(say)) editNotes.push(say);
+      }
+    }
+  }
   // (Since generation 3: an older step keeps being repaired or refused as it was.)
   if (booleanVolumeOk(op, t, solid, result)) return genNow >= 3 && madeWith.set(result, solid), result;
   const plain = op === "fuse" ? t.fuse(solid) : t.cut(solid);
@@ -9152,6 +9166,135 @@ function checkedBoolean(op: "fuse" | "cut", t: Shape3D, solid: Shape3D): Shape3D
   return plain;
 }
 
+/**
+ * A join or a cut whose result came back damaged, done again. First with the solid turned about its own axis, where it
+ * is round: the very same shape, but the line where its surface begins and ends is somewhere else (a cut that runs
+ * over that line, or a ball's pole, is what OpenCascade gets wrong). Then the plain way, then the solid a
+ * ten-thousandth of a mm to one side (two edges that all but touch). The first sound one is taken that is what the two
+ * solids say it must be. None: the one there was, to be mended as before. (A ball cut from a part with cones and balls
+ * in it already: mended, it was sound - and 7 mm3 of the 60 were still there, with no word.)
+ */
+function anotherWay(op: "fuse" | "cut", t: Shape3D, solid: Shape3D, damaged: Shape3D): Shape3D {
+  const step = Math.max(1e-4, sizeOf(solid) * 2e-6);
+  const tools: (() => Shape3D)[] = [
+    ...turnedAlike(solid),
+    () => solid,
+    ...([[1, 0.7, 0.4], [-0.6, -1, 0.5], [0.3, -0.5, -1]] as Vec3[]).map((way) => () => deepCopy(solid).translate(...scale(way, step)) as Shape3D),
+  ];
+  // Last, the tool in two halves, one after the other.
+  const halves = ([[1, 0.13, 0.07], [0.09, 0.11, 1]] as Vec3[]).map((n) => () => {
+    const [lo, hi] = solid.boundingBox.bounds as [Vec3, Vec3];
+    const half = halfSpace({ origin: scale(add(lo, hi), 0.5), normal: norm(n), xDir: xDirFor(norm(n)) }, solid);
+    return [solid.cut(half) as Shape3D, solid.intersect(half) as Shape3D];
+  });
+  for (const make of [...tools, ...halves]) {
+    try {
+      const got = make();
+      const tool = Array.isArray(got) ? solid : got;
+      const made = Array.isArray(got) ? got.reduce((b, h) => fuzzyBoolean(op, b, h), t) : ((tool !== solid ? fuzzyBoolean(op, t, tool) : op === "fuse" ? t.fuse(tool) : t.cut(tool)) as Shape3D);
+      if (isEmpty(made) || !shapeValid(made) || !booleanVolumeOk(op, t, tool, made)) continue;
+      if (isRight(op, t, solid, made)) return made;
+    } catch (err) {
+      if (isFault(err)) throw err;
+      // (The next way.)
+    }
+  }
+  return damaged;
+}
+/** Joins and cuts known not to be what they should: no way of making them gave it. */
+const notAll = new WeakSet<Shape3D>();
+const NOT_ALL_CUT = "The geometry engine got this cut wrong: some of it may be missing, or too much gone. Look at it closely, or move or resize it a little.";
+const NOT_ALL_JOINED = "The geometry engine got this join wrong: some of it may be missing. Look at it closely, or move or resize it a little.";
+/** Whether a cut left the body as it was. */
+const sameVolume = (t: Shape3D, made: Shape3D) =>
+  !isEmpty(made) && Math.abs(quickVolume(made) - quickVolume(t)) <= Math.abs(quickVolume(t)) * 0.01 && Math.abs(volumeOf(made) - volumeOf(t)) <= Math.abs(volumeOf(t)) * 1e-9;
+/** The triangles of a solid for looking through it, kept while it is: the body of one step is the next one's. */
+const seenThrough = new WeakMap<Shape3D, FaceMesh>();
+function throughMesh(s: Shape3D, size: number): FaceMesh {
+  let m = seenThrough.get(s);
+  if (!m) {
+    m = meshFaces(s, size * 5e-4, 0.25);
+    meshOff(s);
+    seenThrough.set(s, m);
+  }
+  return m;
+}
+/**
+ * Whether a join or a cut is what the two solids say it must be, by straight lines through all three (see rayCheck).
+ * Told only where it is plainly not: a good part of the tool is missing, or left. Can't be told: taken as right.
+ */
+function isRight(op: "fuse" | "cut", t: Shape3D, tool: Shape3D, made: Shape3D): boolean {
+  try {
+    if (t.faces.length > 600 || tool.faces.length > 200) return true;
+    const size = sizeOf(t);
+    const [lo, hi] = looseBox(tool) as [Vec3, Vec3];
+    const L = linesOver(lo, hi, 24);
+    const none = { vertices: [], triangles: [] };
+    const see = (s: Shape3D) => runsIn(isEmpty(s) ? none : throughMesh(s, size), L);
+    const off = offBy(op, see(t), see(tool), see(made), L, 3 * Math.sqrt(size * size * 5e-4));
+    return !(off.lines >= 3 && Math.abs(off.volume) > off.tool * 0.01);
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return true;
+  }
+}
+/**
+ * Faces, one of each solid, that may meet where OpenCascade can give back a sound solid that is not the right one: a
+ * ball, a cone, a ring or a free surface with anything (a block cut from a part with a ball on it: "nothing was cut"),
+ * or two cylinders that cross. Flat faces with flat ones and with cylinders, and cylinders side by side or one in the
+ * other, it gets right: not asked about, so holes in a plate cost nothing more.
+ */
+function roundsMeeting(t: Shape3D, solid: Shape3D): boolean {
+  type Kind = { box: [Vec3, Vec3]; flat: boolean; cy: ReturnType<typeof cylinderOf> };
+  const [b0, b1] = looseBox(solid) as [Vec3, Vec3];
+  const meets = (p: [Vec3, Vec3], q: [Vec3, Vec3]) => [0, 1, 2].every((k) => p[0][k] <= q[1][k] && p[1][k] >= q[0][k]);
+  const kind = (f: Face, near?: [Vec3, Vec3]): Kind | null => {
+    const box = looseBox(f as unknown as Shape3D) as [Vec3, Vec3];
+    if (near && !meets(box, near)) return null;
+    return { box, flat: f.geomType === "PLANE", cy: f.geomType === "CYLINDRE" ? cylinderOf(f) : null };
+  };
+  const plain = (k: Kind) => k.flat || !!k.cy;
+  const tools = solid.faces.map((f) => kind(f)!);
+  // (All of it flat or straight round, and so is the tool: only cylinders that cross are left to ask about.)
+  for (const f of t.faces) {
+    const k = kind(f, [b0, b1]);
+    if (!k) continue;
+    if (tools.some((g) => meets(k.box, g.box) && (!plain(k) || !plain(g) || (!!k.cy && !!g.cy && len(cross(k.cy.a, g.cy.a)) > 1e-9)))) return true;
+  }
+  return false;
+}
+/**
+ * A solid that is round about an axis, turned about it: the same shape, its seams elsewhere. A whole ball: turned any
+ * way, its poles elsewhere too. None: it is not round, or not all the way.
+ */
+function turnedAlike(solid: Shape3D): (() => Shape3D)[] {
+  const faces = solid.faces;
+  if (faces.length > 16) return [];
+  try {
+    const ball = faces.map((f) => (f.geomType === "SPHERE" ? sphereOf(f) : null)).find((x) => x);
+    let ways: { c: Vec3; a: Vec3 }[] = [];
+    if (ball && faces.every((f) => f.geomType === "SPHERE")) ways = ([[1, 0, 0], [0.4, 0.7, 0.2], [0, 0, 1]] as Vec3[]).map((a) => ({ c: ball.c, a }));
+    else {
+      const cy = faces.map(cylinderOf).find((x) => x);
+      const co = cy ? null : faces.map(coneOf).find((x) => x);
+      const flat = faces.find((f) => f.geomType === "PLANE");
+      const axis = cy ? { c: cy.c, a: cy.a } : co ? { c: co.apex, a: co.a } : ball && flat ? { c: ball.c, a: planeOf(flat).normal } : null;
+      if (axis) ways = [axis, axis];
+    }
+    const skin = makeCompound(subShapes(solid, "SHELL").map((x) => cast(x) as Shape3D)) as Shape3D;
+    const near = sizeOf(solid) * 1e-6 + 1e-6;
+    return ways.flatMap(({ c, a }, i) => {
+      const by = [37, 71, 113][i];
+      const turn = (s: Shape3D) => s.rotate(by, c, a) as Shape3D;
+      // (Round all the way: places on it, turned, are on it still.)
+      const same = faces.every((f) => ([[0.25, 0.35], [0.5, 0.5], [0.7, 0.62]] as const).every(([x, y]) => { const v = turn(makeVertex(f.pointOnSurface(x, y).toTuple() as Vec3) as unknown as Shape3D); try { return distanceBetween(skin, v) < near; } finally { v.delete(); } }));
+      return same ? [() => turn(deepCopy(solid))] : [];
+    });
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return [];
+  }
+}
 /**
  * The solid a body was joined with or cut by (see checkedBoolean), and how many of that solid's own faces are next
  * to nothing beside the body it went into: those are the shape's, not leftovers of the cut. (A short straight piece

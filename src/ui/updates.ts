@@ -32,6 +32,7 @@ export const UPDATES: Update[] = [
       "Each drawing sheet says which one it is, such as 2/3.",
     ],
     fixed: [
+      "Cuts and joins with balls, cones and slanted cylinders: a few came out with a little too much or too little left. More of them are right now, and the app tells you when it can see that one is not.",
       "A second window left open no longer brings an old version of a project back.",
       "When a cut leaves a body in pieces, no piece is lost by a mirror, a pattern or a linked copy, and each keeps its name when a size changes.",
       "A step on one copy of a pattern stays on that copy when the spacing or the count changes.",
