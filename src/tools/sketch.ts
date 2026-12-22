@@ -87,6 +87,7 @@ import { dotMaterial, sketchToWorld, snapGlyphMaterial, type SnapGlyph } from ".
 import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withoutFills } from "../sketch/fill";
 import { applyRepeats, REPEAT_MOST } from "../sketch/repeat";
 import { gridOutlines, qrModules, type QrLevel } from "../sketch/qrOutline";
+import { nacaPoints } from "../sketch/airfoil";
 import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, smallGaps, spiralPoints } from "../sketch/sketchExtras";
 import { pickFile } from "../io/insert";
 import { sketchApart, type Clip, type ClipSketch } from "../doc/clip";
@@ -1215,6 +1216,33 @@ export class SketchTool implements Tool {
     this.app.ui.toast(`Spiral: ${turns} turns`);
   }
 
+  /** Airfoil: a wing (or a propeller's, a fan's blade) section by its four-digit code, as one closed curve. */
+  private async airfoilAsk(): Promise<void> {
+    const c = this.selPts.length ? pointOf(this.entities.find((e) => e.id === this.selPts[0].e)!, this.selPts[0].p) : null;
+    const got = await this.app.ui.dialog(
+      "Airfoil",
+      [
+        { key: "code", label: "Code (4 digits)", value: "2412" },
+        { key: "chord", label: "Chord length", value: fmtLen(100) },
+        { key: "a", label: "Angle °", value: "0" },
+        { key: "x", label: "Leading edge X", value: fmtLen(c?.[0] ?? 0) },
+        { key: "y", label: "Leading edge Y", value: fmtLen(c?.[1] ?? 0) },
+      ],
+      "The four digits: camber (% of the chord), where it is highest (tenths of the chord), thickness (% of the chord) - 0012 is flat underneath and on top alike, 2412 a usual wing, 4415 a slow one with more lift.",
+    );
+    if (!got) return;
+    const chord = this.lenOf(got.chord, "Chord length");
+    const x = this.lenOf(got.x, "Leading edge X", false);
+    const y = this.lenOf(got.y, "Leading edge Y", false);
+    const a = Number((got.a ?? "0").replace(",", "."));
+    if (chord === null || x === null || y === null) return;
+    if (!Number.isFinite(a)) return this.app.ui.toast("Angle °: not a number", "error");
+    const pts = nacaPoints(got.code ?? "", chord, 40, a, [x, y]);
+    if (!pts) return this.app.ui.toast("The code is four digits, e.g. 0012 or 2412 (a camber needs where it is highest, and the other way round)", "error");
+    this.commit([...this.entities, { id: uid(), kind: "spline", points: pts, closed: false, mode: "fit", ...(this.construction ? { construction: true } : {}) } as SketchEntity]);
+    this.app.ui.toast(`Airfoil ${got.code.trim()}: chord ${fmtLen(chord)}`);
+  }
+
   /** QR Code: a link or a text as a QR code - the dark squares joined into closed outlines, to extrude or cut. */
   private async qrAsk(): Promise<void> {
     const c = this.selPts.length ? pointOf(this.entities.find((e) => e.id === this.selPts[0].e)!, this.selPts[0].p) : null;
@@ -1898,6 +1926,7 @@ export class SketchTool implements Tool {
       }),
       t("text", "Text", "text"),
       { id: "spiral", label: "Spiral", icon: "spline", sub: "flat, even or widening", run: () => void this.spiralAsk() } as ToolItem,
+      { id: "airfoil", label: "Airfoil", icon: "spline", sub: "a wing or blade section, by its four-digit code", run: () => void this.airfoilAsk() } as ToolItem,
       { id: "qrCode", label: "QR Code", icon: "grid", sub: "a link or a text, as outlines to extrude", run: () => void this.qrAsk() } as ToolItem,
       { id: "pointsList", label: "Points from a List", icon: "sketchPoint", sub: "a CSV of X, Y: a curve or a line through them", run: () => void this.pointsListAsk() } as ToolItem,
       t("project", memory.project === "silhouette" ? "Silhouette" : "Project", "project", "P", { sub: memory.project === "silhouette" ? "a body's outline" : "Edges", children: variant("project", "project", [["edges", "Project edges"], ["silhouette", "Silhouette"]]) }),

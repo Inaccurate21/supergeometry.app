@@ -163,6 +163,47 @@ await item(36, "Szkic › Kod QR – pusty tekst i zły rozmiar odrzucone", asyn
   return `empty: nothing made („${m1}”); size -3: nothing made („${m2}”)`;
 });
 
+// L26: airfoil ---------------------------------------------------------------------------------------------------
+await item(26, "Szkic › Profil skrzydła – kod 0012, cięciwa 80, kąt 10°, krawędź natarcia w (5, 5)", async () => {
+  const e0 = await ents();
+  await menu(P(), "Rysuj", "Profil skrzydła");
+  await sleep(500);
+  check(await P().locator(".dialog:visible").count(), "no window");
+  await field("Kod", "0012");
+  await field("Długość cięciwy", 80);
+  await field("Kąt", 10);
+  await field("Krawędź natarcia X", 5);
+  await field("Krawędź natarcia Y", 5);
+  const en = await english();
+  await click(P(), P().locator(".dialog:visible button", { hasText: /^\s*OK/ }).first());
+  await sleep(1000);
+  const msg = await toast();
+  const m = (await ents()).filter((e) => !e0.some((b) => b.id === e.id));
+  check(!en, `English: ${en}`);
+  check(m.length === 1 && m[0].kind === "spline", `made ${m.map((e) => e.kind)}`);
+  const pts = m[0].points;
+  const te = pts[0];
+  const le = pts.reduce((a, b) => (Math.hypot(b[0] - te[0], b[1] - te[1]) > Math.hypot(a[0] - te[0], a[1] - te[1]) ? b : a));
+  const chord = Math.hypot(te[0] - le[0], te[1] - le[1]);
+  const ang = (Math.atan2(te[1] - le[1], te[0] - le[0]) * 180) / Math.PI;
+  // The thickest place, square to the chord: 12% of 80.
+  const ux = [(te[0] - le[0]) / chord, (te[1] - le[1]) / chord];
+  const across = pts.map((p) => -(p[0] - le[0]) * ux[1] + (p[1] - le[1]) * ux[0]);
+  const thick = Math.max(...across) - Math.min(...across);
+  const closed = te[0] === pts.at(-1)[0] && te[1] === pts.at(-1)[1];
+  check(Math.abs(le[0] - 5) < 1e-6 && Math.abs(le[1] - 5) < 1e-6 && Math.abs(chord - 80) < 1e-6 && Math.abs(ang - 10) < 1e-6 && closed, `leading edge ${le}, chord ${chord}, angle ${ang}, closed ${closed}`);
+  check(Math.abs(thick - 9.6) < 0.1, `thickness ${thick}`);
+  await menu(P(), "Rysuj", "Profil skrzydła");
+  await sleep(500);
+  await field("Kod", "24x2");
+  await click(P(), P().locator(".dialog:visible button", { hasText: /^\s*OK/ }).first());
+  await sleep(700);
+  const bad = await toast();
+  const n2 = (await ents()).length - e0.length;
+  check(n2 === 1 && /cztery cyfry/.test(bad), `a wrong code: ${n2 - 1} more made, „${bad}”`);
+  return `0012, 80 mm at 10° from (5, 5): one closed curve, chord ${chord.toFixed(3)} mm at ${ang.toFixed(2)}°, ${thick.toFixed(2)} mm thick (12%); „${msg}”; a wrong code refused („${bad}”)`;
+});
+
 const failed = t.finish([]);
 writeFileSync(join(SHOTS, ONLY.length ? `compare-01-only-${ONLY.join("-")}-results.json` : "compare-01-results.json"), JSON.stringify({ results, blocked: [...new Set(blocked)] }, null, 1));
 if (D) await D.browser.close();

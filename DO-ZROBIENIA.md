@@ -289,3 +289,4 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 
 ## Wdrożone z listy porównania (do listy zmian następnego wydania)
 - L35 Kod QR w szkicu (Rysuj › Kod QR): tekst lub link (także z polskimi literami) jako zamknięte obrysy do wyciągnięcia lub wycięcia; rozmiar, środek, korekcja błędów. Testy: tests/qrsketch.test.ts (10/10), tests/browser/compare-01.real.mjs L35, L36.
+- L26 Profil skrzydła (Rysuj › Profil skrzydła): przekrój według czterocyfrowego kodu (0012, 2412…), cięciwa, kąt, krawędź natarcia; jedna zamknięta krzywa do wyciągnięcia. Testy: tests/airfoil.test.ts (8/8), compare-01 L26.

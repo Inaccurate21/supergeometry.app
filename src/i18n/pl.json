@@ -8627,5 +8627,16 @@
  "The dark squares become closed outlines: extrude them up from a plate, or cut them into a face. Leave a margin of 4 squares round it free for a camera to read it.": "Ciemne kwadraty stają się zamkniętymi obrysami: wyciągnij je w górę z płytki albo wytnij w ścianie. Zostaw dookoła wolny margines szerokości 4 kwadratów, żeby aparat mógł go odczytać.",
  "Type the text or link to put in the code": "Wpisz tekst albo link, który ma być w kodzie",
  "Too long for a QR code: shorten it, or lower the error correction": "Za długie na kod QR: skróć tekst albo zmniejsz korekcję błędów",
- "QR Code: {0} × {1} squares of {2}, {3} outlines": "Kod QR: {0} × {1} kwadratów po {2}, obrysów: {3}"
+ "QR Code: {0} × {1} squares of {2}, {3} outlines": "Kod QR: {0} × {1} kwadratów po {2}, obrysów: {3}",
+ "Airfoil": "Profil skrzydła",
+ "a wing or blade section, by its four-digit code": "przekrój skrzydła lub łopatki według czterocyfrowego kodu",
+ "Code (4 digits)": "Kod (4 cyfry)",
+ "Chord length": "Długość cięciwy",
+ "Leading edge X": "Krawędź natarcia X",
+ "Leading edge Y": "Krawędź natarcia Y",
+ "The four digits: camber (% of the chord), where it is highest (tenths of the chord), thickness (% of the chord) - 0012 is flat underneath and on top alike, 2412 a usual wing, 4415 a slow one with more lift.": "Cztery cyfry: wygięcie (% cięciwy), gdzie jest największe (dziesiąte części cięciwy), grubość (% cięciwy) – 0012 jest jednakowy z góry i z dołu, 2412 to zwykłe skrzydło, 4415 wolne, z większą siłą nośną.",
+ "Angle °: not a number": "Kąt °: to nie jest liczba",
+ "The code is four digits, e.g. 0012 or 2412 (a camber needs where it is highest, and the other way round)": "Kod to cztery cyfry, np. 0012 albo 2412 (wygięcie wymaga podania, gdzie jest największe, i odwrotnie)",
+ "Airfoil {0}: chord {1}": "Profil skrzydła {0}: cięciwa {1}",
+ "Angle °": "Kąt °"
 }
