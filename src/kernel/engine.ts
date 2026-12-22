@@ -83,7 +83,7 @@ import { isLoop, LOOP, loopKeyLines, loopParent, loopPlanes } from "../sketch/lo
 import { isKernelError, kernelRefusal, kernelWords, letGo, seen } from "./kernelErrors";
 
 import { coneOf, cylinderOf, deleteFace,
- deleteFaces as deleteBodyFaces, fittedNeighbour, editNotes, enclosedFaces, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, roundsMeet, sizeOf, unify } from "./faceEdit";
+ deleteFaces as deleteBodyFaces, fittedNeighbour, editNotes, enclosedFaces, freeformFace, sameSizesAgain, sheetFace, sheetFaces, hasBlends, inFlatFace, looseBox, offsetFace, onFace as pointOnFace, planeOf, replaceFacePlane, CLOSES, SIDES_MEET, roundsMeet, sizeOf, unify, unifyKeeping } from "./faceEdit";
 import { threadDepth } from "./threads";
 import { faceMiddle, holeCutter, holeFault, roundCentre } from "./hole";
 import { bossFault, bossOn, bossOverhangs, LINES_INSIDE, lipFault, lipOn, NO_OPENING, offsetFlat, outlinesAsBefore, ribFault, ribOn, snapFault, snapOn } from "./enclosure";
@@ -5833,7 +5833,16 @@ function movePolyhedronPoints(body: Shape3D, moves: [Vec3, Vec3][]): Shape3D | n
   let solid: Shape3D;
   let v: number;
   try {
-    const build = (list: Vec3[][]) => unify(makeSolid(list.map((pl) => makePolygon(pl))) as unknown as Shape3D);
+    // (The lines drawn on its faces stay, wherever their ends are now. Moving one corner took them all off.)
+    const lines = genNow >= 10 ? linesOn(body, () => false).map((e) => [e.startPoint, e.endPoint].map((p) => movedTo(p.toTuple() as Vec3) ?? (p.toTuple() as Vec3))) : [];
+    const kept = (e: Edge) => {
+      const [a, b] = [e.startPoint.toTuple() as Vec3, e.endPoint.toTuple() as Vec3];
+      return lines.some(([p, q]) => (dist(a, p) < tol && dist(b, q) < tol) || (dist(a, q) < tol && dist(b, p) < tol));
+    };
+    const build = (list: Vec3[][]) => {
+      const made = makeSolid(list.map((pl) => makePolygon(pl))) as unknown as Shape3D;
+      return lines.length ? unifyKeeping(made, made.edges.filter(kept)) : unify(made);
+    };
     solid = build(polys);
     v = measureVolume(solid);
     // Inside out: wind every face the other way.
@@ -5923,12 +5932,37 @@ function moveVertexByPlanes(body: Shape3D, at: Vec3, to: Vec3): Shape3D {
 }
 
 /**
+ * The lines on a body that part one flat (or round) surface in two, as an imprint draws them: each edge with the same
+ * kind of face on both sides, running on into one another. (`but`: these lines not.)
+ */
+function linesOn(body: Shape3D, but: (faces: Face[]) => boolean): Edge[] {
+  return body.edges.filter((e) => {
+    const two = facesBeside(body, e);
+    if (two.length !== 2 || two[0].geomType !== two[1].geomType || but(two)) return false;
+    try {
+      const at = e.pointAt(0.5);
+      return dot(norm(two[0].normalAt(at).toTuple() as Vec3), norm(two[1].normalAt(at).toTuple() as Vec3)) > 1 - 1e-9;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** A body with the faces that meet at the picked edge or corner made one, every other line on it kept. */
+function mergedAt(body: Shape3D, faces: Face[]): Shape3D {
+  // (Steps of before: every line on the body went, the ones on its other faces too.)
+  if (genNow < 10) return unify(body);
+  const picked = (f: Face) => faces.some((g) => g.isSame(f));
+  return unifyKeeping(body, linesOn(body, (two) => two.every(picked)));
+}
+
+/**
  * Remove an edge: merge its faces when they lie on one surface, otherwise drop
  * the blend face it bounds (fillet/chamfer) so its neighbours meet again.
  */
 function deleteEdge(body: Shape3D, ref: EdgeRef): Shape3D {
   const edge = resolveEdge(body, ref);
-  const merged = unify(body);
+  const merged = mergedAt(body, body.faces.filter((g) => g.edges.some((e) => e.isSame(edge))));
   if (merged.edges.length < body.edges.length && !hasEdge(merged, ref)) return merged;
   const adjacent = body.faces.filter((g) => g.edges.some((e) => e.isSame(edge)));
   // Try the curved / smaller face first: that's the blend.
@@ -8491,8 +8525,9 @@ function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false,
 
 /** Remove a vertex that only splits an edge or face (merges what it separates). */
 function deleteVertex(body: Shape3D, at: Vec3): Shape3D {
-  const merged = unify(body);
   const tol = 1e-6 * (Math.hypot(body.boundingBox.width, body.boundingBox.height, body.boundingBox.depth) || 1);
+  const ends = (e: Edge) => dist(e.startPoint.toTuple() as Vec3, at) < tol || dist(e.endPoint.toTuple() as Vec3, at) < tol;
+  const merged = mergedAt(body, body.faces.filter((g) => g.edges.some(ends)));
   const still = merged.edges.some((e) => dist(e.startPoint.toTuple() as Vec3, at) < tol || dist(e.endPoint.toTuple() as Vec3, at) < tol);
   if (still) throw new Error("This corner can't be removed - it's where faces meet");
   return merged;

@@ -2125,11 +2125,17 @@ export function unify(body: Shape3D, size?: number, loose?: { linear: number; an
   return unifyOnce(spare, size, loose, true);
 }
 
-function unifyOnce(body: Shape3D, size: number | undefined, loose: { linear: number; angular: number } | undefined, keepRounds: boolean): Shape3D {
+/** The same, but with the edges in `keep` left as they are (lines drawn on a face on purpose, away from the work). */
+export function unifyKeeping(body: Shape3D, keep: Edge[]): Shape3D {
+  return unifyOnce(body, undefined, undefined, true, keep);
+}
+
+function unifyOnce(body: Shape3D, size: number | undefined, loose: { linear: number; angular: number } | undefined, keepRounds: boolean, keep: Edge[] = []): Shape3D {
   const oc = getOC();
   const u = new oc.ShapeUpgrade_UnifySameDomain(body.wrapped, true, true, false);
   try {
     if (keepRounds) for (const e of opposedRounds(body)) u.KeepShape(e);
+    for (const e of keep) u.KeepShape(e.wrapped);
     // Surfaces rebuilt from samples match the originals only to ~1e-9 relative. (`loose`: a mesh's flat faces, their
     // corners as far off their plane as a file's seven digits leave them.)
     u.SetLinearTolerance(loose?.linear ?? (size ?? sizeOf(body)) * 1e-6);
