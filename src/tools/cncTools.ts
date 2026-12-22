@@ -72,11 +72,11 @@ export class RotaryLaserTool implements Tool {
               : `A cylinder Ø${+(2 * f.r0).toFixed(2)} mm, ${+f.side.toFixed(2)} mm long (X along it).`,
             `Set the rotary to Ø${+this.diameter.toFixed(2)} mm: once round is ${+(Math.PI * this.diameter).toFixed(2)} mm of Y.`,
           ];
-    const summary = lines.join("\n");
-    this.app.ui.setHint(summary);
+    // (One note a line: each its own Polish.)
+    this.app.ui.setHint(lines[0]);
     if (this.preview) this.preview.innerHTML = f ? this.svgPreview() : "";
     const items: PanelItem[] = [
-      { type: "note", text: summary },
+      ...lines.map((text): PanelItem => ({ type: "note", text })),
       { type: "number", label: "Rotary's diameter", value: this.diameter, kind: "length", min: 0.1, onInput: (v: number) => v > 0 && ((this.diameter = v), this.show()) },
     ];
     if (f) {
@@ -171,21 +171,21 @@ export class LatheTool implements Tool {
       }
     const t = plan ? turnTime(plan.moves, s) : null;
     const axis = this.part ? "XYZ"[this.part.axis] : "";
-    const summary =
-      this.error ||
-      fault ||
-      (!this.part || !plan || !t
-        ? "Reading the part…"
-        : [
+    const lines =
+      this.error || fault
+        ? [this.error || fault]
+        : !this.part || !plan || !t
+          ? ["Reading the part…"]
+          : [
             `Round about ${axis}: ${+this.part.length.toFixed(2)} mm long, Ø${+(2 * this.part.radius).toFixed(2)} at most; stock Ø${+(2 * plan.stockR).toFixed(2)}`,
             `${plan.moves.filter((m) => m.kind === "rough").length} roughing passes · cut ${(t.cut / 1000).toFixed(2)} m · about ${Math.max(1, Math.round(t.minutes))} min`,
             "X a diameter; Z 0 the part's free end (its high end along the axis), the chuck toward Z-. Bores inside are not turned.",
-          ].join("\n"));
-    this.app.ui.setHint(summary);
+          ];
+    this.app.ui.setHint(lines[0]);
     if (this.preview) this.preview.innerHTML = plan ? this.svg(plan.moves, plan.stockR, plan.length) : "";
     const num = (label: string, k: "stock" | "depth" | "finish" | "feed" | "rpm", min = 0): PanelItem => ({ type: "number", label, value: s[k], kind: k === "feed" || k === "rpm" ? "number" : "length", min, onInput: (v: number) => v >= min && set(k, v) });
     const items: PanelItem[] = [
-      { type: "note", text: summary },
+      ...lines.map((text): PanelItem => ({ type: "note", text })),
       num("Stock on the radius", "stock"),
       num("Pass depth (radius)", "depth", 0.01),
       num("Finishing allowance", "finish"),
