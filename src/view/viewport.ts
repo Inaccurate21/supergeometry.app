@@ -772,6 +772,43 @@ export class Viewport {
     return out.toDataURL("image/jpeg", 0.75);
   }
 
+  /**
+   * One picture of the model from four sides - from the front, from the right, from above, and at a slant - each
+   * fitted and named (for an assistant to look at once). The view itself doesn't move.
+   */
+  fourSides(w: number, h: number, background: string, ink: string): HTMLCanvasElement | null {
+    const W = this.canvas.width, H = this.canvas.height;
+    if (!W || !H) return null;
+    const out = document.createElement("canvas");
+    out.width = 2 * w;
+    out.height = 2 * h;
+    const g = out.getContext("2d")!;
+    g.fillStyle = background;
+    g.fillRect(0, 0, 2 * w, 2 * h);
+    const s = Math.min(W / w, H / h);
+    const [cw, ch] = [w * s, h * s];
+    const side = (1 - cw / W) / 2, top = (1 - ch / H) / 2;
+    const sides: [string, number, number][] = [["Front", -90, 0], ["Right", 0, 0], ["Top", -90, 90], ["From the front right, above", -60, 30]];
+    this.cam.borrow(() => {
+      for (const [i, [name, azimuth, elevation]] of sides.entries()) {
+        this.cam.turnTo(azimuth, elevation);
+        this.cam.fit(this.bounds(), false, { left: side, right: side, top, bottom: top });
+        this.render();
+        const [x, y] = [(i % 2) * w, Math.floor(i / 2) * h];
+        g.drawImage(this.canvas, (W - cw) / 2, (H - ch) / 2, cw, ch, x, y, w, h);
+        g.fillStyle = ink;
+        g.font = "600 13px system-ui, sans-serif";
+        g.fillText(name, x + 10, y + 20);
+        g.strokeStyle = ink;
+        g.globalAlpha = 0.25;
+        g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+        g.globalAlpha = 1;
+      }
+    });
+    this.render();
+    return out;
+  }
+
   /** Zoom to fit everything shown, in the part of the screen the tools leave free. */
   fitAll(animate = true): void {
     this.cam.fit(this.bounds(), animate, this.coveredInsets());

@@ -86,7 +86,7 @@ import { onShortPage } from "./ui/steady";
 import { exportThreeMF, zip, type PrintSettings } from "./io/threemf";
 import { bestPose, laidOut } from "./doc/printPose";
 import { printChoices } from "./ui/printWindow";
-import { fitLines, poseLines, printOptions } from "./ui/printWords";
+import { fitLines, poseLines, printOptions, wallLines } from "./ui/printWords";
 import { glb } from "./io/formats";
 import { sketchToDXF } from "./io/dxf";
 import { sketchToSVG } from "./io/svg";
@@ -535,7 +535,8 @@ export class App implements AppContext {
         for (const h of bodies) for (let k = 0; k < 3; k++) ((lo[k] = Math.min(lo[k], h.box[0][k])), (hi[k] = Math.max(hi[k], h.box[1][k])));
         line(`Size: ${[0, 1, 2].map((k) => fmtLen(hi[k] - lo[k], 1)).join(" x ")}`, true);
         const name = (id: string) => this.store.doc.names?.[id] ?? health.find((h) => h.id === id)?.name ?? id;
-        for (const l of poseLines(this.view.bodyList.filter((b) => bodies.some((h) => h.id === b.id)), settings.value.overhangAngle, name)) line(l, false);
+        const shown = this.view.bodyList.filter((b) => bodies.some((h) => h.id === b.id));
+        for (const l of [...wallLines(shown, name), ...poseLines(shown, settings.value.overhangAngle, name)]) line(l, false);
         // How the parts go together: overlaps, and the room in each fit once it is printed.
         if (bodies.length > 1) {
           const wait = document.createElement("div");

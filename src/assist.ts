@@ -15,6 +15,11 @@ import { newProjectId } from "./doc/library";
 import { headFor, holeFor, screwSize } from "./doc/holeSizes";
 import { nameProblem } from "./doc/renameVariable";
 import { isValue, setVariables } from "./units";
+import { floating, overlaps, verdictWords } from "./doc/fitWords";
+import { bestPose } from "./doc/printPose";
+import { thinnestWall } from "./doc/thinWall";
+import { settings } from "./settings";
+import { sideWords } from "./ui/printWords";
 import { arrangement, resolveRegions } from "./sketch/regions";
 import type { RegionRef, SketchEntity } from "./doc/types";
 
@@ -496,6 +501,7 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
 
   /** The model as it stands, in a few lines: what failed, and each body measured. */
   const report = async () => {
+    if (typeof document !== "undefined") closeWindows();
     await idle();
     const r = app.result;
     const byId = new Map(features().map((f) => [f.id, f.name]));
@@ -534,7 +540,8 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
     return { offerLessons: "This is the first time an assistant has worked in this app in this browser. End your reply with one line offering to teach them the app step by step, at their pace, while they do the tapping (you would then run sg.teach()). Offer once; if they do not take it up, do not mention it again." };
   };
 
-  const closeWindows = () => document.querySelectorAll<HTMLElement>(".dialog-back .library-close").forEach((b) => b.click());
+  const closeWindows = () => document.querySelectorAll(".four-sides").forEach((x) => x.remove());
+  const closeDialogs = () => document.querySelectorAll<HTMLElement>(".dialog-back .library-close").forEach((b) => b.click());
 
   return {
     /**
@@ -542,7 +549,7 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
      * Answers with what was built. For a change to the model that is open, use add / change / remove instead.
      */
     async make(steps: Loose[] | Loose, name?: string) {
-      closeWindows();
+      closeDialogs();
       app.setTool(null);
       // (Anything but a list of steps or a project made an empty project, or threw the language's own words.)
       if (!steps || typeof steps !== "object") throw new Error(`sg.make takes a list of steps (or a whole project) - it was given ${JSON.stringify(steps)?.slice(0, 60)}.`);
@@ -656,6 +663,59 @@ export function assistMethods(app: App, idle: () => Promise<boolean>) {
 
     /** The model as it stands: errors, and each body's size, lowest corner and volume. */
     check: report,
+
+    /**
+     * Whether it would work and print, measured on the solids - for once, when a model of several parts is done: which
+     * bodies run into each other, the room where one goes into another and how that prints, bodies that touch nothing,
+     * and the ones that print better another way up. Short: what is in order is not told.
+     */
+    async inspect() {
+      const base = await report();
+      const kept = new Set(app.view.shownBodies ?? app.view.bodyList.map((b) => b.id));
+      const fits = await app.kernel.fits(features(), [...kept]);
+      const poses = app.view.bodyList.flatMap((b) => {
+        const p = kept.has(b.id) && b.indices.length < 1_500_000 ? bestPose(b, settings.value.overhangAngle) : null;
+        return p?.better ? [{ id: b.id, better: sideWords(p.best.down), supportNow: Math.round(p.now.support), supportThen: Math.round(p.best.support) }] : [];
+      });
+      const hits = fits.pairs.filter((p) => !p.fits.length && overlaps(p)).map((p) => ({ between: [p.a, p.b], shared: r3(p.shared!) }));
+      const joints = fits.pairs.flatMap((p) => p.fits.slice(0, 3).map((f) => ({ between: [p.a, p.b], kind: f.kind, size: r3(f.size), room: r3(f.clearance), printed: verdictWords(f) })));
+      const thinnest = app.view.bodyList.filter((b) => kept.has(b.id) && b.indices.length < 1_500_000).slice(0, 20).flatMap((b) => {
+        const w = thinnestWall(b);
+        return w ? [{ id: b.id, wall: Math.round(w.thick * 100) / 100, at: w.at.map((x) => Math.round(x * 10) / 10) }] : [];
+      });
+      const up = floating(fits).map((x) => ({ id: x.id, above: r3(x.above) }));
+      return {
+        ok: base.ok,
+        ...(base.ok ? {} : { errors: (base as { errors?: unknown }).errors }),
+        overlaps: hits.slice(0, 20),
+        fits: joints.slice(0, 20),
+        ...(up.length ? { touchingNothing: up } : {}),
+        thinnest,
+        ...(poses.length ? { printBetter: poses.slice(0, 20) } : {}),
+        ...(fits.left ? { pairsNotChecked: fits.left } : {}),
+      };
+    },
+
+    /**
+     * The model from four sides in one picture, put over the page for one screenshot; sg.look(false) takes it away
+     * (so does the next change, and half a minute). What numbers do not show - a handle on the wrong side, a part
+     * upside down - is seen at once.
+     */
+    async look(on = true): Promise<string> {
+      document.querySelectorAll(".four-sides").forEach((x) => x.remove());
+      if (!on) return "The picture is away.";
+      await idle();
+      const css = getComputedStyle(document.body);
+      const sheet = app.view.fourSides(480, 340, css.backgroundColor || "#2b2d31", css.color || "#eee");
+      if (!sheet) return "No picture could be taken: the view is not on screen.";
+      const box = document.createElement("div");
+      box.className = "four-sides";
+      box.append(sheet);
+      box.addEventListener("pointerdown", () => box.remove());
+      document.body.append(box);
+      window.setTimeout(() => box.remove(), 30000);
+      return "The model from four sides is over the page for 30 seconds. Take ONE screenshot, then sg.look(false).";
+    },
 
     /**
      * Faces and edges as the references a step takes, picked by words (all must hold):

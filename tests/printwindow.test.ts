@@ -31,7 +31,7 @@ const name = (id: string) => ({ table: "Table", peg: "Peg" })[id] ?? id;
 }
 {
   const l = poseLines(r.bodies, 45, name);
-  check("the table: upside down, no support", l[0] === "Table prints better upside down: it needs no support.", l);
+  check("the table: upside down, no support", l[0] === "Table prints better upside down: it needs no support (Lay the parts out, below, turns it in the 3MF).", l);
 }
 {
   settings.set("printWalls", 4);

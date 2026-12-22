@@ -356,6 +356,12 @@ export class CameraController {
     }
   }
 
+  /** Turned at once to look from there (degrees: round Z, and up from the floor), level. */
+  turnTo(azimuth: number, elevation: number): void {
+    const e = MathUtils.clamp(MathUtils.degToRad(elevation), -Math.PI / 2 + 1e-4, Math.PI / 2 - 1e-4);
+    this.applyState({ target: this.target.clone(), distance: this.distance, azimuth: MathUtils.degToRad(azimuth), elevation: e, roll: 0 });
+  }
+
   savedView(name: string): SavedView {
     // (A view rotated 90 degrees keeps its turn: it came back level.)
     return { name, target: this.target.toArray() as Vec3, distance: this.distance, azimuth: this.azimuth, elevation: this.elevation, ortho: this.ortho, ...(this.roll ? { roll: this.roll } : {}) };

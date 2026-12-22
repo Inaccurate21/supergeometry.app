@@ -64,7 +64,9 @@ X is to the right, Y away from the viewer, Z up. A body's id is the id of the st
 { id: "m", type: "transform", bodies: ["a"], copy: false, op: { kind: "move", translate: [10, 0, 0] } }
 ```
 
-Also there, through `sg.guide`: `revolve`, `variables`, lines / arcs / splines / ellipses in a sketch (`sketch`), `pattern`, and three complete `example`s.
+Also there, through `sg.guide`: `revolve`, `variables`, lines / arcs / splines / ellipses in a sketch (`sketch`), `pattern`, and five `example`s.
+
+Fits? `sg.guide("designing")`.
 
 ## A whole part in one call
 
@@ -83,5 +85,7 @@ await sg.add(...[[22, 12], [-22, 12], [22, -12], [-22, -12]].map(([x, y]) => ({ 
 The last line's value is the answer. If `ok` is false, `errors` says which step failed and why, in words: fix that step with `sg.change`, or `sg.remove` it and add it again.
 
 ## Then
+
+Two bodies or more: once, `await sg.inspect()` (overlaps, fits, thin walls, best way up), then `await sg.look()` and ONE screenshot.
 
 Tell the person in a sentence or two what you made and its size. They can change any step themselves in History, and undo your changes with Ctrl + Z. Remind them once to check sizes before printing; printed holes come out a little tight (0.2 to 0.3 mm more on a diameter is common).

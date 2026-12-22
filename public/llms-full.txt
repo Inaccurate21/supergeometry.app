@@ -257,6 +257,78 @@ Any step can tie a number to a formula with `exprs`, keyed by the field's name: 
 
 The lip is 0.2 mm smaller all round than the box's opening (46 x 36), so the lid drops in. That gap is a typical one for printed parts; ask the person about their printer.
 
+### Designing a part that prints and works
+
+Decide these before the first step; they cost nothing then and a rebuild later.
+
+- **What it must fit.** Ask for the one or two sizes that matter (the screw, the phone, the shelf). Put them in variables, so a wrong one is one change.
+- **Room between parts** (both sides together, so on the diameter): 0.3 mm to slide or turn, 0.2 to push in and hold, 0.4 or more for a pin that must turn freely. A lid's lip: 0.4 in all. Melted plastic is laid a little wide: holes come out small, pegs big.
+- **Walls** at least 1.2 mm, 2 for something handled, 3 or more where a screw pulls on it. Ribs beat thicker walls.
+- **Overhangs.** A face that leans out more than 45 degrees from upright needs support. Bevel the underside of a ledge instead of leaving it flat; a round hole up to about 8 mm lying on its side prints without.
+- **Which way up.** Give the part one large flat face to stand on. Layers pull apart more easily than they break across: a hook or a clip lies on its side.
+- **Inside corners** that carry a load get a fillet of 2 mm or more. The edge on the bed gets a bevel of 0.4, not a round.
+- **Snap arms**: 1.6 to 2 thick, at least 8 long, the hook sticking out about 1. Printed lying down.
+- **Screw thread**: pitch 1.5 or more for plastic on plastic, 0.2 clearance on one of the two. The hole is drawn at the drill size: the screw's diameter less 1.08 x the pitch.
+- **Looks**: soften the edges a hand meets (1 to 2 mm), line things up, keep one or two radii through the whole part.
+
+### Checking it once it is done
+
+For a model of two bodies or more, or one that carries something, once, at the end:
+
+- `await sg.inspect()` measures it on the solids: `overlaps` (bodies that run into each other: almost always a mistake), `fits` (the `room` where one goes into another, and how that goes together as `printed`), `touchingNothing`, `thinnest` (each body's thinnest wall, and where), `printBetter` (bodies that print better another way up). Put right what is wrong with `sg.change`, and tell the person what you left.
+- `await sg.look()` puts the model from four sides over the page: take one screenshot of it, then `sg.look(false)`. For what numbers do not show: a handle on the wrong side, a part upside down. Once a part, not once a change.
+
+Say it as an estimate: the printer rules are rules of thumb, and nothing has been printed. For a fit that matters, suggest printing a small test piece first.
+
+### Example in steps: a hinge with a pin, three bodies
+
+<!-- steps: hinge bodies=3 -->
+```js
+const knuckle = (id, target, x, w) => [
+  { id: "k" + id, type: "sketch", plane: "YZ@" + x, entities: [{ id: "c", kind: "circle", center: [0, 5], radius: 5 }] },
+  { id, type: "extrude", source: { sketch: "k" + id, regions: ["c"] }, distance: w, mode: "join", target },
+];
+await sg.make([
+  // Two leaves, each with tongues that reach in under its own knuckles only.
+  { id: "sa", type: "sketch", plane: "XY", entities: [{ id: "p", kind: "polyline", closed: true, points: [[0, -25], [40, -25], [40, 0], [27, 0], [27, -5.4], [13, -5.4], [13, 0], [0, 0]] }] },
+  { id: "left", type: "extrude", source: { sketch: "sa", regions: ["p"] }, distance: 3 },
+  { id: "sb", type: "sketch", plane: "XY", entities: [{ id: "p", kind: "polyline", closed: true, points: [[0, 25], [40, 25], [40, 5.4], [26.6, 5.4], [26.6, 0], [13.4, 0], [13.4, 5.4], [0, 5.4]] }] },
+  { id: "right", type: "extrude", source: { sketch: "sb", regions: ["p"] }, distance: 3 },
+  ...knuckle("a1", "left", 0, 13), ...knuckle("a2", "left", 27, 13), ...knuckle("b1", "right", 13.4, 13.2),
+  // The pin's hole through all three knuckles, 0.4 wider than the pin.
+  { id: "sh", type: "sketch", plane: "YZ", entities: [{ id: "c", kind: "circle", center: [0, 5], radius: 2.2 }] },
+  { id: "h1", type: "extrude", source: { sketch: "sh", regions: ["c"] }, distance: 40, mode: "cut", target: "left" },
+  { id: "h2", type: "extrude", source: { sketch: "sh", regions: ["c"] }, distance: 40, mode: "cut", target: "right" },
+  { id: "sp", type: "sketch", plane: "YZ", entities: [{ id: "c", kind: "circle", center: [0, 5], radius: 2 }] },
+  { id: "pin", type: "extrude", source: { sketch: "sp", regions: ["c"] }, distance: 40 },
+], "Hinge");
+await sg.inspect();
+```
+
+### Example in steps: a jar with a screw lid
+
+<!-- steps: jar bodies=2 -->
+```js
+await sg.make([
+  { id: "s1", type: "sketch", plane: "XY", entities: [{ id: "c", kind: "circle", center: [0, 0], radius: 20 }] },
+  { id: "jar", type: "extrude", source: { sketch: "s1", regions: ["c"] }, distance: 40 },
+  { id: "s2", type: "sketch", plane: "XY@40", entities: [{ id: "c", kind: "circle", center: [0, 0], radius: 17 }] },
+  { id: "neck", type: "extrude", source: { sketch: "s2", regions: ["c"] }, distance: 10, mode: "join", target: "jar" },
+  { id: "s3", type: "sketch", plane: "XY@50", entities: [{ id: "c", kind: "circle", center: [0, 0], radius: 13 }] },
+  { id: "bore", type: "extrude", source: { sketch: "s3", regions: ["c"] }, distance: -47, mode: "cut", target: "jar" },
+  { id: "s4", type: "sketch", plane: "XY@40.3", entities: [{ id: "c", kind: "circle", center: [0, 0], radius: 21 }] },
+  { id: "lid", type: "extrude", source: { sketch: "s4", regions: ["c"] }, distance: 13 },
+  { id: "s5", type: "sketch", plane: "XY@40.3", entities: [{ id: "c", kind: "circle", center: [0, 0], radius: 15.4 }] },
+  { id: "inside", type: "extrude", source: { sketch: "s5", regions: ["c"] }, distance: 10, mode: "cut", target: "lid" },
+], "Jar and lid");
+const neck = sg.ref.faces("jar", "round").find((f) => f.center[2] > 42);
+const inside = sg.ref.faces("lid", "hole")[0];
+await sg.add({ type: "thread", face: neck, pitch: 3 }, { type: "thread", face: inside, pitch: 3, clearance: 0.2 });
+await sg.inspect();
+```
+
+The neck is 34 across, so with a pitch of 3 the lid's hole is drawn 30.8 across (34 less 1.08 x 3).
+
 ### When something does not work
 
 If a step cannot be built, the app shows that step in History with a red mark and a sentence saying why, and the steps after it wait. The usual causes in a written file:
@@ -281,6 +353,7 @@ If you can run JavaScript in the page, it has a handle called `sg`. Each of thes
 - `await sg.change("id or name", { distance: 30 })` changes a step. A dotted key reaches inside: `{ "entities.0.w": 80 }`.
 - `await sg.remove("id or name")` deletes steps. `await sg.vars({ t: 6, w: "t * 10" })` sets variables (`null` deletes one).
 - `await sg.check()` gives the same answer without changing anything.
+- `await sg.inspect()` measures how the bodies fit and print, `await sg.look()` shows the model from four sides for one screenshot: once each, when the part is done (see "Checking it once it is done").
 - `sg.ref.faces("body", "top")` and `sg.ref.edges("body", "vertical")` give faces and edges as the references steps take. Words for faces: `top bottom left right front back flat round hole largest smallest`; for edges: `top bottom left right front back vertical straight round longest shortest`.
 - `await sg.guide("hole")` gives one part of this page; `await sg.guide()` lists the parts.
 
@@ -288,7 +361,7 @@ Steps given to `sg` may be written short: `plane: "XY"` (or `"XZ"`, `"YZ"`, `"XY
 
 Also there: `sg.steps()` (History: id, name, type, error), `sg.step("id")` (a step as stored), `sg.faces("body")` / `sg.edges("body")` (every face and edge, with type and radius), `sg.undo()`, `sg.save()` (the project as JSON text), `await sg.load(doc, "Name")` (open a whole project as a new one), and `sg.help()`.
 
-Keep the person's cost down: one call per change, several commands in one call where you can, and no screenshots or page reads to check your work, since the answer has the numbers. Exporting (File > Export STL, 3MF or STEP) saves a file to the person's device; ask them to do that.
+Keep the person's cost down: one call per change, several commands in one call where you can, and no screenshots or page reads to check your work, since the answer has the numbers (the one of `sg.look()` at the end is the exception). Exporting (File > Export STL, 3MF or STEP) saves a file to the person's device; ask them to do that.
 
 ---
 

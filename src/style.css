@@ -7856,6 +7856,20 @@ body.headset .sn-compact .sn-end-btn.sn-exit {
 .sn-tag::-webkit-scrollbar {
   display: none;
 }
+/* The model from four sides, for an assistant to look at once (sg.look). */
+.four-sides {
+  position: fixed;
+  inset: 0;
+  z-index: 90003;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg, #1f2126);
+}
+.four-sides canvas {
+  max-width: 96vw;
+  max-height: 96vh;
+}
 /* Print / Share. */
 .dialog.print-share {
   width: min(420px, calc(100vw - 24px));

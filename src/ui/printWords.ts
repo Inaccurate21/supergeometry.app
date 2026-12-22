@@ -6,6 +6,7 @@ import type { BodyFits, BodyMesh } from "../kernel/protocol";
 import type { PrintSettings } from "../io/threemf";
 import { floating, overlaps, ROOM, tightest, verdicts, verdictWords } from "../doc/fitWords";
 import { bestPose } from "../doc/printPose";
+import { thinnestWall } from "../doc/thinWall";
 import { settings } from "../settings";
 import { fmtLen, toDisplay, UNIT_LABEL, units } from "../units";
 
@@ -47,10 +48,21 @@ export function poseLines(bodies: BodyMesh[], angle: number, name: (id: string) 
     const p = bestPose(b, angle);
     if (!p?.better) continue;
     const less = p.now.support > 1 ? (p.best.support < 0.02 * p.now.support ? "needs no support" : `needs about ${Math.round((1 - p.best.support / p.now.support) * 100)}% less support`) : "stands on more of itself";
-    out.push(`${name(b.id)} prints better ${sideWords(p.best.down)}: it ${less}.`);
+    out.push(`${name(b.id)} prints better ${sideWords(p.best.down)}: it ${less}${out.length ? "" : " (Lay the parts out, below, turns it in the 3MF)"}.`);
   }
   if (out.length > 4) out.splice(4, out.length, `${out.length - 4} more would print better another way up.`);
-  if (out.length) out.push("Lay the parts out, below, turns them in the 3MF.");
+  return out;
+}
+
+/** Walls thinner than a printer lays two lines side by side (0.8 mm). */
+export function wallLines(bodies: BodyMesh[], name: (id: string) => string, least = 0.8): string[] {
+  const out: string[] = [];
+  for (const b of bodies) {
+    if (b.indices.length > 1_500_000) continue;
+    const w = thinnestWall(b);
+    if (w && w.thick < least - 0.005) out.push(`${name(b.id)} has a wall only ${fmtLen(w.thick, 2)} thick: most printers want ${fmtLen(least, 2)} or more.`);
+  }
+  if (out.length > 4) out.splice(4, out.length, `${out.length - 4} more have thin walls.`);
   return out;
 }
 
