@@ -332,6 +332,10 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
   oraz w Wyświetlanie › Analiza: L92 Linie odbicia (lampy studia odbite w powierzchni) i L95 Dostępność frezu (z ±X/±Y/±Z albo z dowolnej z sześciu stron: zielone dostępne, czerwone zasłonięte lub odwrócone).
   Testy: tests/inspect.test.ts (21/21), tests/reach.test.ts (7/7), tests/browser/analysis4.real.mjs (8/8; projekt testowy tests/fixtures/analysis4.super z make-analysis4.ts).
 
+## Znalezione przy testach etapu 4 (22.12) – do sprawdzenia, nie związane z analizą
+- [ ] tests/browser/tools-03.real.mjs nr 148 (Szkic › Łuk › Krzywa stożkowa): test nie znajduje sposobu „początek, koniec, potem narożnik…” na liście – sprawdzić, czy lista sposobów łuku się zmieniła (test czy aplikacja).
+- tests/browser/more-13.real.mjs nr 544 i 552: pobrania mają w teście nazwę „download” – znane zachowanie przeglądarki testowej na 127.0.0.1, nie błąd aplikacji.
+
 ## Zgłoszone 2026-12-22: wysyłka z telefonu do slicera na laptopie przez Wi-Fi – ZATWIERDZONE 22.12, zrobione (czeka na wydanie plików odbiornika)
 Pytanie właściciela: czy telefon w tej samej sieci Wi-Fi może wysłać bryłę STEP z aplikacji tak, żeby na laptopie sam uruchomił się slicer z tym plikiem.
 Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomić innego programu, więc na laptopie musi działać mały odbiornik:
