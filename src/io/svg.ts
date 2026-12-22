@@ -8,7 +8,7 @@
 
 import type { SketchEntity, Vec2 } from "../doc/types";
 import { uid } from "../sketch/edit";
-import { entityCorners, entityPrims, samplePrim, splinePoints, type Prim } from "../sketch/curves";
+import { boundsOf, entityCorners, entityPrims, samplePrim, splinePoints, type Prim } from "../sketch/curves";
 import { ellipseSegs } from "./dxf";
 
 /** 2D affine map [a b c d e f]: x' = a x + c y + e, y' = b x + d y + f (SVG's matrix order). */
@@ -153,9 +153,7 @@ export function parseSVG(text: string): SvgImport {
   // Nothing but construction (a file of another program's, with a group so named): plain curves after all.
   if (out.every((e) => e.construction)) for (const e of out) delete e.construction;
   // Centre on the origin.
-  const pts = out.flatMap(samplePoints);
-  const lo: Vec2 = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1]))];
-  const hi: Vec2 = [Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
+  const [lo, hi] = boundsOf(out.flatMap(samplePoints));
   const c: Vec2 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
   return { entities: out.map((e) => shift(e, -c[0], -c[1])), size: [hi[0] - lo[0], hi[1] - lo[1]] };
 }
@@ -213,7 +211,7 @@ function walk(el: El, parent: M, out: SketchEntity[], ids: Map<string, El>, usin
         break;
       }
       case "path":
-        out.push(...pathEntities(c.attrs.d ?? "", m));
+        for (const e of pathEntities(c.attrs.d ?? "", m)) out.push(e);
         break;
       case "line":
         out.push(line(ap(m, [n("x1"), n("y1")]), ap(m, [n("x2"), n("y2")])));
@@ -241,7 +239,7 @@ function walk(el: El, parent: M, out: SketchEntity[], ids: Map<string, El>, usin
           const d = rx || ry
             ? `M${x + rx},${y}H${x + w - rx}A${rx},${ry} 0 0 1 ${x + w},${y + ry}V${y + h - ry}A${rx},${ry} 0 0 1 ${x + w - rx},${y + h}H${x + rx}A${rx},${ry} 0 0 1 ${x},${y + h - ry}V${y + ry}A${rx},${ry} 0 0 1 ${x + rx},${y}Z`
             : `M${x},${y}H${x + w}V${y + h}H${x}Z`;
-          out.push(...pathEntities(d, m));
+          for (const e of pathEntities(d, m)) out.push(e);
         }
         break;
       }

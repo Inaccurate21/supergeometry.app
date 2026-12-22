@@ -280,6 +280,26 @@ function bspline(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, u: number): Vec2 {
   return [b0 * p0[0] + b1 * p1[0] + b2 * p2[0] + b3 * p3[0], b0 * p0[1] + b1 * p1[1] + b2 * p2[1] + b3 * p3[1]];
 }
 
+/** How far a point is from a curve, whatever its number of pieces. */
+export function distanceTo(e: SketchEntity, q: Vec2): number {
+  let d = Infinity;
+  for (const p of entityPrims(e)) d = Math.min(d, closestOnPrim(p, q).d);
+  return d;
+}
+
+/** The box round points: lowest and highest of each. (Point by point: given to Math.min all at once, the 200,000
+ * points of a big drawing were more than a call takes, and it could not be brought in or opened.) */
+export function boundsOf(pts: Iterable<Vec2>): [Vec2, Vec2] {
+  const lo: Vec2 = [Infinity, Infinity];
+  const hi: Vec2 = [-Infinity, -Infinity];
+  for (const p of pts)
+    for (const i of [0, 1] as const) {
+      if (p[i] < lo[i]) lo[i] = p[i];
+      if (p[i] > hi[i]) hi[i] = p[i];
+    }
+  return [lo, hi];
+}
+
 /** Closest parameter on a primitive to a point (coarse sample + refinement). */
 export function closestOnPrim(p: Prim, q: Vec2): { t: number; d: number; pt: Vec2 } {
   const n = Math.max(16, primSegments(p) * 2);

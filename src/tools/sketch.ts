@@ -20,7 +20,7 @@ import { Gimbal, IN_PLANE, type GimbalPart } from "./gimbal";
 import { buildConstraints, CONSTRAINT_BUTTONS, constraintGlyph, ConstraintGlyphs, dimOf, distanceOf, equalKept, existingConstraints, letGoOfMoved, setDim, takenOff } from "./sketchConstraints";
 import { settings } from "../settings";
 import { isCoarse, screenClass } from "../device";
-import { arcFrom3, closestOnPrim, entityPolylines, entityPrims, evalPrim, splineHeights } from "../sketch/curves";
+import { arcFrom3, boundsOf, closestOnPrim, distanceTo, entityPolylines, entityPrims, evalPrim, splineHeights } from "../sketch/curves";
 import {
   offsetChain,
   outlineOffsetCurves,
@@ -518,7 +518,7 @@ export class SketchTool implements Tool {
     let best: { id: string; d: number } | null = null;
     for (const e of [...cur, ...this.boundary]) {
       if (e.construction && !cur.includes(e)) continue;
-      const d = Math.min(...entityPrims(e).map((pr) => closestOnPrim(pr, uv).d));
+      const d = distanceTo(e, uv);
       if (d < tol && (!best || d < best.d)) best = { id: e.id, d };
     }
     if (!best) return;
@@ -1390,11 +1390,10 @@ export class SketchTool implements Tool {
   /** The sketch's drawing (or the face it's on), a little roomy, for the camera to bring into view. */
   private focusBox(p: PlaneDef): Box3 | null {
     const pts: Vec2[] = [];
-    for (const e of this.entities) for (const poly of entityPolylines(e)) pts.push(...poly);
+    for (const e of this.entities) for (const poly of entityPolylines(e)) for (const q of poly) pts.push(q);
     let lo: Vec2, hi: Vec2;
     if (pts.length) {
-      lo = [Math.min(...pts.map((q) => q[0])), Math.min(...pts.map((q) => q[1]))];
-      hi = [Math.max(...pts.map((q) => q[0])), Math.max(...pts.map((q) => q[1]))];
+      [lo, hi] = boundsOf(pts);
     } else if (this.attachedTo) {
       const c = toPlane(p, this.attachedTo.center);
       const r = Math.sqrt(this.attachedTo.area) / 2;
@@ -4101,7 +4100,7 @@ export class SketchTool implements Tool {
           const c = this.curveAt(p);
           const o = this.outlineAt(p);
           const link = c?.id.startsWith("lnk-") ? this.boundary.find((x) => x.id === c.id) : undefined;
-          const nearer = o && link && o.d <= Math.min(...entityPrims(link).map((pr) => closestOnPrim(pr, o.uv).d));
+          const nearer = o && link && o.d <= distanceTo(link, o.uv);
           if (o && (!c || nearer)) {
             this.edit.offsetMore = undefined;
             this.edit.offsetAt = o.uv;
@@ -6528,7 +6527,7 @@ export class SketchTool implements Tool {
     const tol = this.app.view.cam.worldPerPixel(this.app.view.height) * Math.max(8, p.tol);
     let best: { e: SketchEntity; d: number } | null = null;
     for (const e of this.outline) {
-      const d = Math.min(...entityPrims(e).map((pr) => closestOnPrim(pr, uv).d));
+      const d = distanceTo(e, uv);
       if (d < tol && (!best || d < best.d)) best = { e, d };
     }
     return best ? { e: best.e, uv, d: best.d } : null;
@@ -7730,7 +7729,7 @@ export class SketchTool implements Tool {
     const far = (sign: number) => {
       const o = offsetEntity(e, sign * d);
       if (!o) return Infinity;
-      return Math.min(...entityPrims(o).map((pr) => closestOnPrim(pr, mid).d));
+      return distanceTo(o, mid);
     };
     return far(1) <= far(-1) ? d : -d;
   }
