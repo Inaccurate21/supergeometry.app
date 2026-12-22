@@ -83,6 +83,7 @@ import { showInfill } from "./ui/infillWindow";
 import { BoxJointOp } from "./tools/boxJointOp";
 import { LivingHingeOp } from "./tools/livingHingeOp";
 import { BodyCutOp, RouterEdgeOp } from "./tools/woodOps";
+import { RotaryLaserTool } from "./tools/cncTools";
 
 /** A body's print mesh as it goes into a file: thinned out as set (STL), then its texture on it, then its infill inside. */
 function printReady(m: { positions: number[]; indices: number[] }, tex: TextureSpec | undefined, keep = settings.value.stlKeep, fill?: InfillSpec): { positions: number[]; indices: number[] } {
@@ -2630,6 +2631,10 @@ export class App implements AppContext {
           { id: "panelize", label: "Panels", icon: "split", row: "Wood & CNC", sub: "a panel too big for one sheet, cut into pieces that each fit", run: wait("Panels (tap the panel)", ["face", "body"], () => this.setTool(new BodyCutOp(this, bodiesOf(this.selection)[0] ?? "", "panels"))) },
           { id: "slices", label: "Layers", icon: "sheet", row: "Wood & CNC", sub: "a shape cut into layers to cut from sheet and stack", run: wait("Layers (tap the body)", ["face", "body"], () => this.setTool(new BodyCutOp(this, bodiesOf(this.selection)[0] ?? "", "slices"))) },
           { id: "routerEdge", label: "Router Edge", icon: "fillet", row: "Wood & CNC", sub: "a bit's profile along outside edges: round over, cove, chamfer, ogee, rabbet", run: () => this.setTool(new RouterEdgeOp(this, this.selection.flatMap((x) => (x.kind === "edge" ? [{ body: x.body, edge: x.edge }] : [])))) },
+          { id: "rotaryLaser", label: "Laser on a Round Face", icon: "sheet", row: "Wood & CNC", sub: "a cylinder's or cone's face for a laser's rotary attachment, as SVG or DXF", run: wait("Laser on a Round Face (tap a round face)", ["face"], () => {
+            const s = this.selection.find((x) => x.kind === "face");
+            this.setTool(new RotaryLaserTool(this, s ? faceRefOf(this, s) : null));
+          }) },
           { id: "supports", label: "Print Supports", icon: "pipe", row: "Production", sub: "columns under what overhangs", run: wait("Print Supports (tap the part)", ["face", "body"], () => this.setTool(new SupportsOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "mold", label: "Mould", icon: "split", row: "Sheet & Frame", sub: "core and cavity round a part", run: wait("Mould (tap the part)", ["face", "body"], () => this.setTool(new MoldOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           // Making it: a printer too small, a laser cutter, which way up to print.

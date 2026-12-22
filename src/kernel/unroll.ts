@@ -140,3 +140,81 @@ export function coneApexV(ad: { Value(u: number, v: number): { X(): number; Y():
   // (v is distance along the side: the point is that far from v0, the way v goes down if v1 is further from it.)
   return dist(a1, apex) > dist(a0, apex) ? v0 - dist(a0, apex) : v0 + dist(a0, apex);
 }
+
+/** A round face as a rotary attachment on a laser sees it: along its side (x, mm from its narrow end) and round it
+ *  (the angle, radians - times the diameter the rotary is set to, half, it is the mm the laser is told). */
+export interface RotaryFace {
+  kind: "cylinder" | "cone";
+  edges: Vec2[][];
+  /** The radius at each end (narrow first), how long its side is, its half angle (degrees; 0 a cylinder). */
+  r0: number;
+  r1: number;
+  side: number;
+  half: number;
+}
+
+export function rotaryFace(face: Face, perEdge = 96): RotaryFace | null {
+  const oc = getOC();
+  const ad = new oc.BRepAdaptor_Surface(face.wrapped, true);
+  const gc: { delete(): void }[] = [];
+  try {
+    const T = oc.GeomAbs_SurfaceType;
+    const type = ad.GetType();
+    if (type !== T.GeomAbs_Cylinder && type !== T.GeomAbs_Cone) return null;
+    const at = (u: number, v: number): Vec3 => {
+      const p = ad.Value(u, v);
+      const out: Vec3 = [p.X(), p.Y(), p.Z()];
+      p.delete();
+      return out;
+    };
+    const u0 = ad.FirstUParameter();
+    const [v0, v1] = [ad.FirstVParameter(), ad.LastVParameter()];
+    const raw: Vec2[][] = [];
+    const ex = new oc.TopExp_Explorer(face.wrapped, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+    gc.push(ex);
+    let along: (u: number, v: number) => number;
+    let r0: number;
+    let r1: number;
+    let half = 0;
+    if (type === T.GeomAbs_Cylinder) {
+      const r = dist(at(u0, v0), at(u0 + Math.PI, v0)) / 2;
+      along = (_u, v) => v;
+      r0 = r1 = r;
+    } else {
+      const apex = meet(at(u0, v0), at(u0, v1), at(u0 + Math.PI, v0), at(u0 + Math.PI, v1));
+      if (!apex) return null;
+      const k = dist(at(u0, v0), at(u0 + Math.PI, v0)) / 2 / dist(at(u0, v0), apex);
+      half = (Math.asin(Math.min(1, k)) * 180) / Math.PI;
+      along = (u, v) => dist(at(u, v), apex);
+      r0 = r1 = 0;
+      void k;
+    }
+    for (; ex.More(); ex.Next()) {
+      const e = oc.TopoDS.Edge(ex.Current());
+      if (oc.BRep_Tool.Degenerated(e)) continue;
+      const c = new oc.BRepAdaptor_Curve2d(e, face.wrapped);
+      gc.push(c);
+      const t0 = c.FirstParameter();
+      const t1 = c.LastParameter();
+      const pts: Vec2[] = [];
+      for (let i = 0; i <= perEdge; i++) {
+        const p = c.Value(t0 + ((t1 - t0) * i) / perEdge);
+        pts.push([along(p.X(), p.Y()), p.X() - u0]);
+        p.delete();
+      }
+      raw.push(pts);
+    }
+    const xs = raw.flat().map((p) => p[0]);
+    const lo = Math.min(...xs);
+    const hi = Math.max(...xs);
+    if (type === T.GeomAbs_Cone) {
+      const k = Math.sin((half * Math.PI) / 180);
+      r0 = lo * k;
+      r1 = hi * k;
+    }
+    return { kind: type === T.GeomAbs_Cylinder ? "cylinder" : "cone", edges: raw.map((l) => l.map(([x, y]) => [x - lo, y] as Vec2)), r0, r1, side: hi - lo, half };
+  } finally {
+    for (const x of gc) x.delete();
+    ad.delete();
+  }
+}

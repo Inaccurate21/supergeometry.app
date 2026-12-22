@@ -9405,5 +9405,16 @@
  "A router bit runs along an outside edge": "Frez idzie wzdłuż zewnętrznej krawędzi",
  "A router bit runs along straight edges and whole round ones": "Frez idzie wzdłuż prostych krawędzi i całych okrągłych",
  "The bit needs a size": "Frez musi mieć rozmiar",
- "The rabbet needs a depth": "Wręg musi mieć głębokość"
+ "The rabbet needs a depth": "Wręg musi mieć głębokość",
+ "Laser on a Round Face": "Laser na okrągłej ścianie",
+ "Close Laser on a Round Face": "Zamknij Laser na okrągłej ścianie",
+ "Laser on a Round Face (tap a round face)": "Laser na okrągłej ścianie (kliknij okrągłą ścianę)",
+ "a cylinder's or cone's face for a laser's rotary attachment, as SVG or DXF": "ściana walca lub stożka dla obrotnicy lasera, jako SVG albo DXF",
+ "Tap a round face (a cylinder's or a cone's) first": "Najpierw kliknij okrągłą ścianę (walca albo stożka)",
+ "Only a cylinder's or a cone's face goes on a rotary": "Na obrotnicę nadaje się tylko ściana walca albo stożka",
+ "Reading the face…": "Odczyt ściany…",
+ "A cone, Ø{0} to Ø{1} mm: tilt the rotary {2}° so its side lies level; X runs {3} mm along it.": "Stożek, od Ø{0} do Ø{1} mm: pochyl obrotnicę o {2}°, by jego bok leżał poziomo; X biegnie {3} mm wzdłuż niego.",
+ "A cylinder Ø{0} mm, {1} mm long (X along it).": "Walec Ø{0} mm, długość {1} mm (X wzdłuż niego).",
+ "Set the rotary to Ø{0} mm: once round is {1} mm of Y.": "Ustaw obrotnicę na Ø{0} mm: jeden obrót to {1} mm w Y.",
+ "Rotary's diameter": "Średnica na obrotnicy"
 }

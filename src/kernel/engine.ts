@@ -74,7 +74,7 @@ import { buildersFreed, makeBSplineApproximation, useReleases } from "./release"
 import { keepVersions } from "./pastVersions";
 import { meshInertia } from "./inertia";
 import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, normalOnEdge, plainArea as measureArea, quickVolume, quickVolumeSummed, roughVolume, surfaceAt, volumeProperties } from "./ocFree";
-import { coneApexV, unrollFace } from "./unroll";
+import { coneApexV, rotaryFace, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern } from "./sheetMetal";
 import { chainLoops, pinSpots } from "../production/cutting";
@@ -879,6 +879,7 @@ export async function bodyInterference(features: Feature[], only?: string[]): Pr
 /**
  * Questions asked of the bodies as the steps make them, by kind:
  * - "unroll" {face}: the face laid flat (unroll.ts), null where it cannot be without stretching.
+ * - "rotary" {face}: a round face along its side and round it, for a laser's rotary attachment (unroll.ts).
  */
 export async function query(features: Feature[], kind: string, args: unknown): Promise<unknown> {
   // An .f3d file read into bodies (the file's bytes in, each body's BRep text out): no project needed.
@@ -900,6 +901,13 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       const body = ctx.bodies.get(ref.body);
       if (!body) throw new Error("That body is not there");
       return unrollFace(resolveFace(body, ref));
+    }
+    case "rotary": {
+      // {face}: a round face as a laser's rotary attachment sees it (unroll.ts rotaryFace), null if it is not round.
+      const ref = a.face as FaceRef;
+      const body = ctx.bodies.get(ref.body);
+      if (!body) throw new Error("That body is not there");
+      return rotaryFace(resolveFace(body, ref));
     }
     case "cutList": {
       // The frames' members, alike ones counted together (frame.ts).
