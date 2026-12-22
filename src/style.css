@@ -2237,7 +2237,7 @@ kbd.vtag-tab {
   gap: 10px;
   padding: 8px 16px;
   border-radius: 12px;
-  background: var(--panel);
+  background: var(--chrome);
   border: 1px solid var(--line);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   font-size: 15px;
@@ -2675,6 +2675,11 @@ body.items-open #bottom-left {
 }
 .dialog .panel-buttons {
   justify-content: flex-end;
+}
+.dialog .panel-buttons.many {
+  flex-wrap: wrap;
+  max-height: 50dvh;
+  overflow-y: auto;
 }
 /* A button across the top (New Variable). */
 .dialog-action {
