@@ -29,6 +29,8 @@ export interface Settings {
   overhangAngle: number;
   /** Print / Share, for the 3MF: the parts laid out side by side, each the way up that prints best. */
   printLay: boolean;
+  /** Export sketch, Laser cut: how wide the beam cuts (mm). */
+  laserKerf: number;
   /** ...and the print settings put in it (0, or -1 for infill: the slicer's own). Layer height in mm. */
   printWalls: number;
   printInfill: number;
@@ -201,6 +203,7 @@ const DEFAULTS: Settings = {
   analysis: "none",
   overhangAngle: 45,
   printLay: false,
+  laserKerf: 0.15,
   printWalls: 0,
   printInfill: -1,
   printLayer: 0,

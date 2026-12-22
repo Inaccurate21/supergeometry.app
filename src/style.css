@@ -7856,6 +7856,43 @@ body.headset .sn-compact .sn-end-btn.sn-exit {
 .sn-tag::-webkit-scrollbar {
   display: none;
 }
+/* Variables: a slider for each that is a plain number, over the line at the bottom. */
+.var-sliders {
+  position: fixed;
+  left: 50%;
+  bottom: calc(118px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 30;
+  width: min(430px, calc(100vw - 24px));
+  max-height: 34vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--chrome);
+  font-size: 13.5px;
+}
+.var-slide {
+  display: grid;
+  grid-template-columns: minmax(60px, 1fr) 2.4fr minmax(64px, auto);
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+}
+.var-slide input {
+  width: 100%;
+  accent-color: var(--accent, #3b8cff);
+  touch-action: pan-y;
+}
+.var-slide-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.var-slide-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 /* Strength: what came of it, over the line at the bottom. */
 .strength-card {
   position: fixed;

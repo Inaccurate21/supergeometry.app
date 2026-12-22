@@ -86,6 +86,8 @@ import { Install, isInstalled, isIOS, notice } from "./ui/install";
 import { onShortPage } from "./ui/steady";
 import { exportThreeMF, zip, type PrintSettings } from "./io/threemf";
 import { bestPose, laidOut } from "./doc/printPose";
+import { forLaser } from "./io/laser";
+import { lockedStep } from "./ui/choices";
 import { printChoices } from "./ui/printWindow";
 import { fitLines, poseLines, printOptions, wallLines } from "./ui/printWords";
 import { glb } from "./io/formats";
@@ -2809,6 +2811,7 @@ export class App implements AppContext {
     });
     item("m-dxf", () => this.exportDXF());
     item("m-svg", () => this.exportDXF("download", "svg"));
+    item("m-laser", () => void this.exportLaser());
     item("m-timelapse", () => void this.recordTimelapse());
     // A share button at the right of each export (and Save): straight to the share sheet.
     // Only for the file types this browser will really share (Chrome on Android,
@@ -3318,15 +3321,42 @@ export class App implements AppContext {
    * DXF of a sketch: the one open (e.g. picked in Items), or the one whose
    * curves or regions are selected. Without one, say how to pick it.
    */
-  private exportDXF(how: Delivery = "download", as: "dxf" | "svg" = "dxf"): void {
+  private sketchToExport(what: string): SketchFeature | null {
     const fromSel = this.selection.flatMap((s) => (s.kind === "curve" || s.kind === "point" || s.kind === "profile" ? [s.sketch] : []))[0];
     const id = this.tool.activeSketch ?? fromSel;
     const sk = id ? this.store.find<SketchFeature>(id) : undefined;
     if (!sk || sk.type !== "sketch") {
-      this.ui.toast(`Select a sketch first: open Items, tap the sketch, then File → Export sketch → ${as.toUpperCase()}.`);
+      this.ui.toast(`Select a sketch first: open Items, tap the sketch, then File → Export sketch → ${what}.`);
       if (!document.getElementById("items")?.classList.contains("open")) this.items.toggle(true);
-      return;
+      return null;
     }
+    return sk;
+  }
+
+  /** A sketch for a laser cutter: its outlines moved by half the beam's width, so what is cut has the size drawn. */
+  private async exportLaser(): Promise<void> {
+    const sk = this.sketchToExport("Laser cut");
+    if (!sk) return;
+    const v = await this.ui.dialog("Laser cut", [
+      { key: "kerf", label: "Width of the cut (mm)", value: String(settings.value.laserKerf), placeholder: "0.15" },
+    ], "Cut a 20 mm square and measure it: 20 less what it measures is the width. Outlines go out by half of it, holes in.");
+    if (!v) return;
+    const kerf = lockedStep(v.kerf) ?? (v.kerf.trim() === "0" ? 0 : null);
+    if (kerf === null || kerf > 5) return this.ui.toast(`"${v.kerf}" is not a width: type mm, such as 0.15`, "error");
+    settings.set("laserKerf", kerf);
+    const made = forLaser(this.sketchCurves(sk.id), kerf);
+    if (!made.curves.length) return this.ui.toast("That sketch has no closed shape to cut", "error");
+    const as = await this.ui.ask("Laser cut", "Which file does your cutter's program take?", [{ id: "dxf", label: "DXF" }, { id: "svg", label: "SVG", primary: true }]);
+    if (!as) return;
+    const name = `${this.store.doc.name} - ${sk.name}`;
+    const file = as === "svg" ? new Blob([sketchToSVG(made.curves, name)], { type: "image/svg+xml" }) : new Blob([sketchToDXF(made.curves)], { type: "application/dxf" });
+    await this.deliver(file, `${projectFileName(this.store.doc.name, fileNameOf(`${sk.name} laser`, "Laser"))}.${as}`, "download");
+    this.ui.toast(`Exported “${sk.name}” for a cut ${kerf} mm wide` + (made.lost ? `. ${made.lost} hole${made.lost === 1 ? " is" : "s are"} smaller than the cut and left out` : "") + (made.kept ? `. ${made.kept} outline${made.kept === 1 ? "" : "s"} could not be moved and ${made.kept === 1 ? "is" : "are"} as drawn` : ""));
+  }
+
+  private exportDXF(how: Delivery = "download", as: "dxf" | "svg" = "dxf"): void {
+    const sk = this.sketchToExport(as.toUpperCase());
+    if (!sk) return;
     // A sketch on a face: the face's outline and its offsets with its own curves, as its shapes are made of them. (They
     // were left out: a plate's holes came without the plate, and a lip drawn as an offset of the rim was "empty".)
     const curves = this.sketchCurves(sk.id);
