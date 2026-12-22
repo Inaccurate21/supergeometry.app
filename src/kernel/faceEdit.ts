@@ -17,7 +17,7 @@ import { borderPieces, borderThrough, boundaryEdges, limitPoints, subdivide, typ
 import { cageToShape } from "./freeform";
 import { letGo } from "./kernelErrors";
 
-interface Cyl {
+export interface Cyl {
   c: Vec3;
   a: Vec3;
   r: number;

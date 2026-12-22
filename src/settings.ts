@@ -27,6 +27,13 @@ export interface Settings {
   analysis: "none" | "zebra" | "curvature" | "overhang";
   /** Overhang check: how far a face may lean out from upright (degrees) before it needs support to print. */
   overhangAngle: number;
+  /** Print / Share, for the 3MF: the parts laid out side by side, each the way up that prints best. */
+  printLay: boolean;
+  /** ...and the print settings put in it (0, or -1 for infill: the slicer's own). Layer height in mm. */
+  printWalls: number;
+  printInfill: number;
+  printLayer: number;
+  printSupport: "slicer" | "on" | "off";
   zebraStripes: number;
   zebraDirection: "vertical" | "horizontal";
   /** Curvature map: a curve this tight (radius, mm) shows fully red (domed) or blue (hollow). */
@@ -193,6 +200,11 @@ const DEFAULTS: Settings = {
   shader: "shaded",
   analysis: "none",
   overhangAngle: 45,
+  printLay: false,
+  printWalls: 0,
+  printInfill: -1,
+  printLayer: 0,
+  printSupport: "slicer",
   zebraStripes: 16,
   zebraDirection: "vertical",
   curvatureRadius: 10,
@@ -224,6 +236,7 @@ const CHOICES: Partial<Record<keyof Settings, readonly string[]>> = {
   analysis: ["none", "zebra", "curvature", "overhang"],
   zebraDirection: ["vertical", "horizontal"],
   sketchAnchor: ["first", "last"],
+  printSupport: ["slicer", "on", "off"],
   degrees: ["decimal", "fractional"],
 };
 /** The numbers that are sizes or counts: more than 0. */

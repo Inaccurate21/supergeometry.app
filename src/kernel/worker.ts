@@ -6,7 +6,7 @@ import oneUrl from "replicad-opencascadejs/wasm?url";
 import manyUrl from "replicad-opencascadejs/multi/wasm?url";
 import { setOC } from "replicad";
 import { threadsToUse } from "./cores";
-import { askStop, bodyHealth, bodyProperties, bodySizes, commonVolume, projectViews, errorText, exportBodies, KernelFault, rebuildBegins, rebuildEnds, regenerate, resetKernel, setOnStep, Stopped, withFreshKernel } from "./engine";
+import { askStop, bodyFits, bodyHealth, bodyProperties, bodySizes, commonVolume, projectViews, errorText, exportBodies, KernelFault, rebuildBegins, rebuildEnds, regenerate, resetKernel, setOnStep, Stopped, withFreshKernel } from "./engine";
 import { keepVersionsWithin } from "./pastVersions";
 import type { BodyMesh, Envelope, Request, Response } from "./protocol";
 import { kernelStackTakenKB } from "./kernelErrors";
@@ -146,6 +146,9 @@ async function handle(e: MessageEvent<Envelope<Request>>): Promise<void> {
         break;
       case "common":
         reply({ type: "common", volume: await withFreshKernel(load, () => commonVolume(msg.features, msg.a, msg.b)) });
+        break;
+      case "fits":
+        reply({ type: "fits", fits: await withFreshKernel(load, () => bodyFits(msg.features, msg.bodies)) });
         break;
       case "health":
         reply({ type: "health", bodies: await withFreshKernel(load, () => bodyHealth(msg.features)) });

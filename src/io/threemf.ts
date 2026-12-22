@@ -10,11 +10,27 @@ export interface MeshBody {
   color?: string;
 }
 
+/** How the parts are to be printed. Anything not given is the slicer's own. */
+export interface PrintSettings {
+  walls?: number;
+  /** Percent. */
+  infill?: number;
+  /** Layer height, mm. */
+  layer?: number;
+  support?: boolean;
+}
+
+export interface ThreeMFOptions {
+  /** Where each body goes on the bed: turned (rows of the turn), then moved. The model in the project stays as it is. */
+  place?: { turn: [number, number, number][]; move: [number, number, number] }[];
+  print?: PrintSettings;
+}
+
 // (Control characters left out, as in the drawing's SVG: a name with one pasted in made a file that is not XML.)
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "").replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
 const num = (v: number) => (Math.round(v * 1e5) / 1e5).toString();
 
-function modelXml(bodies: MeshBody[], title: string): string {
+function modelXml(bodies: MeshBody[], title: string, place?: ThreeMFOptions["place"]): string {
   const colors = [...new Set(bodies.map((b) => b.color).filter((c): c is string => !!c))];
   const out: string[] = [];
   out.push('<?xml version="1.0" encoding="UTF-8"?>');
@@ -55,9 +71,34 @@ function modelXml(bodies: MeshBody[], title: string): string {
     out.push("</triangles></mesh></object>");
   });
   out.push("</resources><build>");
-  bodies.forEach((_, k) => out.push(`<item objectid="${k + 2}"/>`));
+  // (Points are rows there, p x M: the turn is written column by column.)
+  const at = (k: number) => {
+    const p = place?.[k];
+    return p ? ` transform="${[0, 1, 2].flatMap((c) => p.turn.map((r) => (Math.round(r[c] * 1e9) / 1e9).toString())).concat(p.move.map(num)).join(" ")}"` : "";
+  };
+  bodies.forEach((_, k) => out.push(`<item objectid="${k + 2}"${at(k)}/>`));
   out.push("</build></model>");
   return out.join("\n");
+}
+
+/**
+ * The print settings, a set for each object, as Bambu Studio and OrcaSlicer (both open source) keep an object's own
+ * settings in a project. Other slicers pass the file over. Empty: nothing was asked for.
+ */
+function settingsXml(bodies: MeshBody[], p: PrintSettings): string {
+  const set: [string, string][] = [];
+  if (p.layer && p.layer > 0) set.push(["layer_height", String(p.layer)]);
+  if (p.walls && p.walls > 0) set.push(["wall_loops", String(Math.round(p.walls))]);
+  if (p.infill !== undefined && p.infill >= 0) set.push(["sparse_infill_density", `${Math.min(100, Math.round(p.infill))}%`]);
+  if (p.support !== undefined) set.push(["enable_support", p.support ? "1" : "0"]);
+  if (!set.length) return "";
+  const out = ['<?xml version="1.0" encoding="UTF-8"?>', "<config>"];
+  bodies.forEach((b, k) => {
+    out.push(`<object id="${k + 2}">`, `<metadata key="name" value="${esc(b.name)}"/>`);
+    for (const [key, value] of set) out.push(`<metadata key="${key}" value="${value}"/>`);
+    out.push(`<part id="${k + 2}" subtype="normal_part"><metadata key="name" value="${esc(b.name)}"/></part>`, "</object>");
+  });
+  return [...out, "</config>"].join("\n");
 }
 
 const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8"?>
@@ -65,6 +106,7 @@ const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8"?>
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
 <Default Extension="step" ContentType="application/step"/>
+<Default Extension="config" ContentType="text/xml"/>
 </Types>`;
 
 const RELS = `<?xml version="1.0" encoding="UTF-8"?>
@@ -73,12 +115,14 @@ const RELS = `<?xml version="1.0" encoding="UTF-8"?>
 <Relationship Target="/Attachments/model.step" Id="rel1" Type="http://schemas.supergeometry.app/2025/step"/>
 </Relationships>`;
 
-export async function exportThreeMF(bodies: MeshBody[], title: string, step: Blob): Promise<Blob> {
+export async function exportThreeMF(bodies: MeshBody[], title: string, step: Blob, o: ThreeMFOptions = {}): Promise<Blob> {
   const enc = new TextEncoder();
+  const settings = o.print ? settingsXml(bodies, o.print) : "";
   return zip([
     { name: "[Content_Types].xml", data: enc.encode(CONTENT_TYPES) },
     { name: "_rels/.rels", data: enc.encode(RELS) },
-    { name: "3D/3dmodel.model", data: enc.encode(modelXml(bodies, title)) },
+    { name: "3D/3dmodel.model", data: enc.encode(modelXml(bodies, title, o.place)) },
+    ...(settings ? [{ name: "Metadata/model_settings.config", data: enc.encode(settings) }] : []),
     { name: "Attachments/model.step", data: new Uint8Array(await step.arrayBuffer()) },
   ]);
 }

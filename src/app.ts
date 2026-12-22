@@ -83,7 +83,10 @@ import { comingUpdate, Updates } from "./ui/update";
 import { Offline } from "./ui/offline";
 import { Install, isInstalled, isIOS, notice } from "./ui/install";
 import { onShortPage } from "./ui/steady";
-import { exportThreeMF, zip } from "./io/threemf";
+import { exportThreeMF, zip, type PrintSettings } from "./io/threemf";
+import { bestPose, laidOut } from "./doc/printPose";
+import { printChoices } from "./ui/printWindow";
+import { fitLines, poseLines, printOptions } from "./ui/printWords";
 import { glb } from "./io/formats";
 import { sketchToDXF } from "./io/dxf";
 import { sketchToSVG } from "./io/svg";
@@ -496,11 +499,12 @@ export class App implements AppContext {
       b.addEventListener("click", () => (close(), run()));
       row.append(b);
     };
-    file("3MF", "For 3D printing (keeps sizes and colours)", () => void this.export3mf());
+    file("3MF", "For 3D printing (keeps sizes and colours)", () => void this.export3mf("download", printOptions()));
     file("STL", "For 3D printing (every slicer opens it)", () => void this.export("stl"));
     file("STEP", "For other CAD programs", () => void this.export("step"));
     file("Picture", "A PNG of the view as it is now", () => this.ui.runRight("shot"));
-    box.append(head, check, row);
+    const how = printChoices(this.ui);
+    box.append(head, check, how, row);
     back.append(box);
     back.addEventListener("pointerdown", (e) => e.target === back && close());
     document.body.append(back);
@@ -530,6 +534,22 @@ export class App implements AppContext {
         const hi = [-Infinity, -Infinity, -Infinity];
         for (const h of bodies) for (let k = 0; k < 3; k++) ((lo[k] = Math.min(lo[k], h.box[0][k])), (hi[k] = Math.max(hi[k], h.box[1][k])));
         line(`Size: ${[0, 1, 2].map((k) => fmtLen(hi[k] - lo[k], 1)).join(" x ")}`, true);
+        const name = (id: string) => this.store.doc.names?.[id] ?? health.find((h) => h.id === id)?.name ?? id;
+        for (const l of poseLines(this.view.bodyList.filter((b) => bodies.some((h) => h.id === b.id)), settings.value.overhangAngle, name)) line(l, false);
+        // How the parts go together: overlaps, and the room in each fit once it is printed.
+        if (bodies.length > 1) {
+          const wait = document.createElement("div");
+          wait.className = "print-wait";
+          wait.textContent = "Checking how the parts fit…";
+          check.append(wait);
+          try {
+            const fits = await this.kernel.fits(this.store.doc.features, bodies.map((h) => h.id));
+            for (const l of fitLines(fits, name)) line(l.text, l.ok);
+          } catch {
+            // (Said nothing of: the files are as good without it.)
+          }
+          wait.remove();
+        }
       }
     } catch {
       if (back.isConnected) check.textContent = "The model could not be checked. The files can still be saved.";
@@ -3452,7 +3472,7 @@ export class App implements AppContext {
   }
 
   /** 3MF for slicers: the meshes, with the exact STEP model packed inside. */
-  private async export3mf(how: Delivery = "download"): Promise<void> {
+  private async export3mf(how: Delivery = "download", print?: { lay: boolean; print: PrintSettings }): Promise<void> {
     const ids = chosenBodies(this);
     const bodies = (this.result?.bodies ?? []).filter((b) => (ids.length ? ids.includes(b.id) : !this.view.isHidden(b.id)));
     if (!bodies.length) return this.ui.toast("Nothing to export");
@@ -3462,14 +3482,12 @@ export class App implements AppContext {
       // A fine mesh, as for STL (the view's is coarse: round faces came out faceted in the slicer).
       const fine = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", bodies.map((b) => b.id))).text()) as { id: string; positions: number[]; indices: number[] }[];
       const names = this.store.doc.names ?? {};
-      const blob = await exportThreeMF(
-        bodies.map((b) => {
+      const parts = bodies.map((b) => {
           const m = fine.find((x) => x.id === b.id);
           return { name: names[b.id] ?? b.name, positions: m ? new Float32Array(m.positions) : b.positions, indices: m ? new Uint32Array(m.indices) : b.indices, color: this.shownColors()?.[b.id] };
-        }),
-        this.store.doc.name,
-        step,
-      );
+      });
+      const place = print?.lay ? laidOut(parts.map((m) => ({ mesh: m, turn: bestPose(m, settings.value.overhangAngle)?.best.turn ?? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] }))) : undefined;
+      const blob = await exportThreeMF(parts, this.store.doc.name, step, { place, print: print?.print });
       await this.deliver(blob, `${this.exportName(bodies.map((b) => b.id))}.3mf`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");

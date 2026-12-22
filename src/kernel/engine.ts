@@ -95,7 +95,8 @@ import { stretchShape } from "./stretch";
 import { clearOf, facesNear, farFrom, meshMade } from "./nearFaces";
 import { imprint, onFace as linesOnFace, seenFrom, wrapOnto } from "./wrap";
 import { featureLinks } from "../doc/featureFamily";
-import type { BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewBody, ViewEdge, ViewSpec, ConstructionInfo, EdgeInfo, ExportFormat, FaceInfo, FeatureError, RegenResult } from "./protocol";
+import { pairsOf } from "./fits";
+import type { BodyFits, BodyHealth, BodyMesh, BodyProps, ProjectedView, ViewBody, ViewEdge, ViewSpec, ConstructionInfo, EdgeInfo, ExportFormat, FaceInfo, FeatureError, RegenResult } from "./protocol";
 
 /**
  * A solid of faces and shells. Faces that did not close into one shell (a tube along a path with sharp corners, its
@@ -831,6 +832,26 @@ export async function commonVolume(features: Feature[], a: string, b: string): P
     if (isFault(err)) throw err;
     return null;
   }
+}
+
+/** How the bodies (those named, or all) stand to one another: overlaps, gaps, and the room where one goes into another. */
+export async function bodyFits(features: Feature[], only?: string[]): Promise<BodyFits> {
+  const { ctx } = await run(features);
+  const bodies = [...ctx.bodies.entries()].filter(([id, s]) => (!only || only.includes(id)) && subShapes(s, "SOLID").length > 0);
+  return pairsOf(bodies, {
+    now: () => performance.now(),
+    distance: (a, b) => distanceBetween(a as AnyShape, b as AnyShape),
+    shared: (a, b) => {
+      try {
+        const c = a.intersect(b) as Shape3D;
+        const v = isEmpty(c) ? 0 : Math.abs(measureVolume(c));
+        return Number.isFinite(v) ? v : null;
+      } catch (err) {
+        if (isFault(err)) throw err;
+        return null;
+      }
+    },
+  });
 }
 
 /** Each body's health: valid, closed, solids, faces, volume (for checking a model from the console or the command line). */
