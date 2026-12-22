@@ -88,6 +88,7 @@ export const BANDS: { id: string; label: string; icon: IconName; tools: string[]
   { id: "dr-look", label: "Look", icon: "eye", tools: ["bimMaterials", "renderM", "texture", "isolate"] },
   { id: "pr-print", label: "3D Printing", icon: "rotateAxis", tools: ["printOrient", "faceToBed", "printBeds", "printSplit", "supports", "supportMarks", "infill", "texture"] },
   { id: "pr-cut", label: "Cutting & Milling", icon: "sheet", tools: ["cutLayout", "mill", "boxJoint", "livingHinge"] },
+  { id: "pr-wood", label: "Wood & CNC", icon: "ffBox", tools: ["cabinet"] },
   { id: "pr-out", label: "Output", icon: "share", tools: ["printShare", "share", "saveAs"] },
 ];
 /** The model's tabs as they come: one kind of work each. */
@@ -100,7 +101,7 @@ export const DEFAULT_TABS: RibbonTab[] = [
   { name: "Assembly", panels: ["as-joints", "as-parts", "as-drive", "pick"] },
   { name: "Analysis", panels: ["an-measure", "an-inspect", "an-tools", "pick"] },
   { name: "Drawing", panels: ["dr-docs", "dr-look", "pick"] },
-  { name: "Production", panels: ["pr-print", "pr-cut", "pr-out", "pick"] },
+  { name: "Production", panels: ["pr-print", "pr-cut", "pr-wood", "pr-out", "pick"] },
 ];
 /** Which way the tabs came: saved tabs from before the kinds of work are set aside once (they were the old three). */
 export const TABS_KIND = 2;

@@ -82,6 +82,7 @@ import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pull
 import { bevelSizes, centreDistance, gearFault, gearOutline, helicalTwist, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot, wormSizes } from "./gear";
 import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { planBolt } from "../doc/bolts";
+import { cabinetBoards, cabinetCutList, cabinetSpec } from "./woodGen";
 import { jointPlan, tenonPlan, type TenonSolid } from "./boxJoint";
 import { hingeSlots, kerfLines, kerfPlan } from "./livingHinge";
 import { chainLinks, chainOf, chainPath, sprocketOutline, sprocketSizes } from "./sprocket";
@@ -6065,6 +6066,15 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
         bodies.set(f.id, plate);
         editNotes.push(`${spec.nx} × ${spec.ny} cells: ${W} × ${H} mm, ${+top.toFixed(2)} mm tall.`);
+        return;
+      }
+      if (f.kind === "cabinet") {
+        const boards = cabinetBoards(cabinetSpec(f));
+        boards.forEach((bd, i) => {
+          const [a, b] = [bd.lo, bd.hi];
+          bodies.set(i ? `${f.id}:${i + 1}` : f.id, prism([[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]], a[2], b[2]));
+        });
+        editNotes.push(cabinetCutList(boards).map((c) => `${c.count} × ${c.size.join(" × ")} mm (${c.names.join(", ")})`).join("; "));
         return;
       }
       if (f.kind === "fitTest") {
@@ -15628,6 +15638,19 @@ function bodyNames(features: Feature[], ids: string[], numbers: Map<string, numb
   let freeforms = 0;
   for (const id of order) {
     const f = features.find((x) => x.id === baseId(id));
+    if (f?.type === "generator" && f.kind === "cabinet") {
+      // (A cabinet's boards by what they are: Left side, Shelf 2, Door.)
+      try {
+        const k = Number(/:(\d+)$/.exec(id)?.[1] ?? 1) - 1;
+        const bd = cabinetBoards(cabinetSpec(f))[k];
+        if (bd) {
+          out.set(id, `${f.name ?? "Cabinet"} · ${bd.name}`);
+          continue;
+        }
+      } catch {
+        // (A cabinet that could not be made: named as any body.)
+      }
+    }
     if (f?.type === "import") {
       // (One of several solids of a file: the file's name and which.)
       const part = /:(\d+)$/.exec(id);

@@ -11,6 +11,7 @@ import { CHAINS, chainLinks, chainOf, sprocketSizes } from "../kernel/sprocket";
 import { springFault, springPlan } from "../kernel/spring";
 import { fittingEnds, fittingFault, type FittingSpec } from "../kernel/fitting";
 import { bearingFault, bearingPlan, cycloFault, lanternFault, lanternSizes, binFault, binSizes, fitBar, fitFault, fitHoles, GRID, plateFault, POCKET_H, splineFault, SPLINES } from "../kernel/printGen";
+import { cabinetBoards, cabinetCutList, cabinetFault, cabinetSpec } from "../kernel/woodGen";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
 import { planeSlot } from "./slots";
@@ -25,6 +26,7 @@ const FIRST: Record<GeneratorFeature["kind"], Partial<GeneratorFeature>> = {
   sprocket: { chain: "08B", teeth: 17, hubD: 40, hubL: 10, bore: 12, teeth2: 0, centres: 200, belt: true },
   bin: { cellsX: 2, cellsY: 1, units: 3, thick: 1.2, floor: 1, lip: true, magnets: false, divX: 1, divY: 1 },
   baseplate: { cellsX: 3, cellsY: 3, floor: 0, magnets: false },
+  cabinet: { width: 600, height: 720, deep: 560, thick: 18, back: 3, plinth: 100, toe: 50, shelves: 1, doors: 2, gap: 2 },
   fitTest: { diameter: 8, count: 6, clearance: 0.05, step: 0.05, thick: 5, length: 12, square: false },
   bearing: { bore: 8, diameter: 30, width: 10, clearance: 0.3, count: 0 },
   cycloDrive: { count: 12, diameter: 60, pin: 6, ecc: 1.5, thick: 6, bore: 16, outCount: 6, outPin: 5, outR: 16, wall: 4, clearance: 0.15 },
@@ -33,7 +35,7 @@ const FIRST: Record<GeneratorFeature["kind"], Partial<GeneratorFeature>> = {
   spline: { splineSize: "6×23×26", teeth: 6, minorD: 23, majorD: 26, keyW: 6, clearance: 0.2, length: 40, hubD: 40, hubL: 20 },
 };
 const last: Partial<Record<GeneratorFeature["kind"], Partial<GeneratorFeature>>> = {};
-const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring", fitting: "Pipe Fitting", bin: "Grid Bin", baseplate: "Grid Baseplate", fitTest: "Fit Test", bearing: "Printed Bearing", spline: "Spline Shaft", cycloDrive: "Cycloidal Drive", lantern: "Lantern Gear", crown: "Crown Wheel" };
+const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring", fitting: "Pipe Fitting", bin: "Grid Bin", baseplate: "Grid Baseplate", fitTest: "Fit Test", bearing: "Printed Bearing", spline: "Spline Shaft", cycloDrive: "Cycloidal Drive", lantern: "Lantern Gear", crown: "Crown Wheel", cabinet: "Cabinet" };
 
 export class GeneratorOp extends FeatureOp<GeneratorFeature> {
   readonly id = "generator";
@@ -81,6 +83,8 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
           ? "A ball bearing printed in one go, already together: two rings and the balls between them, a little clearance all round. Print it flat; turn it by hand to free the balls."
         : k === "spline"
           ? "A spline shaft (straight sides, ISO 14 light series or your own sizes) standing on the plane, and a hub beside it with the hole a little bigger to slide on."
+        : k === "cabinet"
+          ? "A cabinet of boards standing on the plane, its front middle at the plane's origin: sides, bottom, top, shelves, a back, a plinth and doors, each its own body, and the cut list below."
         : k === "fitTest"
           ? "A fit test to print: a peg and a bar of holes, each a little looser (from the notch). The tightest hole the peg goes into freely is this printer's clearance - set it in Settings, Printing."
         : k === "spring"
@@ -266,6 +270,24 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
         this.num("Hub length (0: none)", "hubL", "length", { min: 0, onInput: on }),
         this.num("Clearance", "clearance", "length", { min: 0, onInput: on }),
         { type: "chips", label: "Sizes", chips: [], empty: bad ?? `${spec.n} × ${spec.d} × ${spec.D}, ${spec.b}` },
+      ];
+    }
+    if (f.kind === "cabinet") {
+      const spec = cabinetSpec(f);
+      const bad = cabinetFault(spec);
+      const list = bad ? [] : cabinetCutList(cabinetBoards(spec));
+      return [
+        this.num("Width", "width", "length", { min: 1, onInput: on }),
+        this.num("Height", "height", "length", { min: 1, onInput: on }),
+        this.num("Depth", "deep", "length", { min: 1, onInput: on }),
+        this.num("Board thickness", "thick", "length", { min: 1, onInput: on }),
+        this.num("Back (0: none)", "back", "length", { min: 0, onInput: on }),
+        this.num("Plinth (0: none)", "plinth", "length", { min: 0, onInput: on }),
+        this.num("Plinth set back", "toe", "length", { min: 0, onInput: on }),
+        this.num("Shelves", "shelves", "int", { min: 0, onInput: on }),
+        { type: "choice", label: "Doors", value: String(f.doors ?? 2), options: [{ id: "0", label: "None" }, { id: "1", label: "One" }, { id: "2", label: "Two" }], onChange: (v) => ((f.doors = Number(v)), again()) },
+        ...(f.doors ? [this.num("Gap round the doors", "gap", "length", { min: 0, onInput: on })] : []),
+        { type: "chips", label: "Cut list", chips: [], empty: bad ?? list.map((c) => `${c.count} × ${c.size.join(" × ")}`).join(" · ") },
       ];
     }
     if (f.kind === "fitTest") {

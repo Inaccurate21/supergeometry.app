@@ -1328,7 +1328,7 @@ export interface GearFeature extends FeatureBase {
  */
 export interface GeneratorFeature extends FeatureBase {
   type: "generator";
-  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring" | "fitting" | "bin" | "baseplate" | "fitTest" | "bearing" | "spline" | "cycloDrive" | "lantern" | "crown";
+  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring" | "fitting" | "bin" | "baseplate" | "fitTest" | "bearing" | "spline" | "cycloDrive" | "lantern" | "crown" | "cabinet";
   /** Cycloidal drive (kernel/printGen.ts): `count` ring pins on a circle `diameter` across, each `pin` across, the
    *  eccentricity `ecc`; the disc `thick`, its `bore`, `outCount` output holes for pins `outPin` across on a circle
    *  `outR` from the middle; the housing's `wall`. Lantern pinion (`count` pins `pin` across) and its gear (`teeth`)
@@ -1357,6 +1357,16 @@ export interface GeneratorFeature extends FeatureBase {
   magnets?: boolean;
   divX?: number;
   divY?: number;
+  /** Cabinet (kernel/woodGen.ts): `width`, `height`, `deep` (front to back), boards `thick`, the `back`'s thickness (0:
+   *  none), `plinth` height and `toe` (its board set back), `shelves`, `doors` (0-2) and the `gap` round them. */
+  height?: number;
+  deep?: number;
+  back?: number;
+  plinth?: number;
+  toe?: number;
+  shelves?: number;
+  doors?: number;
+  gap?: number;
   /** Fit test: the peg's size (`diameter`), how many holes (`count`), the first clearance to each side
    *  (`clearance`) and the `step` to the next; the bar `thick`, the peg `length` tall; square peg and holes. */
   count?: number;
