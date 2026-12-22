@@ -123,7 +123,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L14 | Konwersja STL → STEP jednym poleceniem | SC | ✓ | Plik › STL na STEP… |
 | L15 | Zapis z podpisem cyfrowym / weryfikacja podpisu | SC | ✗ | niska |
 | L16 | Pakiet rysunków (wszystkie arkusze naraz, PDF + DXF) | MC | **✓** | sprawdzone 22.12: Drukuj / PDF wszystkie i DXF wszystkich w jednym .zip |
-| L17 | Strona przeglądarki do udostępnienia (podgląd modelu w linku) | MC | ✗ | wymaga serwera – raczej nie |
+| L17 | Strona przeglądarki do udostępnienia (podgląd modelu w linku) | MC | ✓ | Plik › Eksportuj › Strona WWW (podgląd 3D): jeden plik .html, bez serwera |
 | L18 | Odzyskiwanie po awarii z listą wersji do wyboru | SC | **✓** | zrobione 22.12: Plik › Przywróć wcześniejszą kopię (8 ostatnich stanów z autozapisu) |
 
 ### B. Szkic
@@ -142,7 +142,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L29 | „Luźne końce” – pokaż i zwiąż otwarte końce | SC | ✓ | Sprawdź szkic: czerwone znaczniki, zaznacz krzywe, Zamknij szczeliny |
 | L30 | Okno „Sprawdź szkic”: stopnie swobody, co nie jest związane | SC | ✓ | Modyfikuj › Sprawdź szkic: swobodne sposoby zmiany, luźne krzywe (zaznaczane), otwarte końce |
 | L31 | Wiązanie krzywizny (G2) między splajnami w szkicu | SC | **✓** | było (wiązanie Gładkie G2), 22.12 sprawdzone testem splajn–splajn |
-| L32 | Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu) | SC | ✗ | dobre na tablet z rysikiem |
+| L32 | Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu) | SC | ✓ | Więcej › Notatki odręczne (pióro, palec, mysz; kolory, gumka) |
 | L33 | Przycinanie przeciągnięciem po ścieżce | SC | ✓/~ | „przeciągnij przez kilka” jest – do sprawdzenia |
 | L34 | Rzutowanie szkicu na powierzchnię zakrzywioną | SC, MC | ~ | mamy owinięcie i wytłoczenie |
 | L35 | Kod QR w tekście szkicu | MC | **✓** | zrobione 22.12; prosty i lubiany przy druku |
@@ -246,7 +246,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L105 | Ściana na stół (wybór ściany leżącej na stole) | SC, MC | **✓** | zrobione 22.12 (etap 1) |
 | L106 | Analiza druku (nawisy, cienkie ścianki razem) | MC | ~ | |
 | L107 | Dostrajanie pasowań drukowanych (wzorzec do wydruku) | MC | **✓** | zrobione 22.12 (Wzorzec pasowań) |
-| L108 | Filament: warianty na drukarkę i dyszę | MC | ✗ | |
+| L108 | Filament: warianty na drukarkę i dyszę | MC | ✓ | Ustawienia › Jednostki i siatka › Drukarka 3D: profile drukarka · dysza · filament |
 | L109 | Toczenie na tokarce (CAM) | MC | ~ | zrobione 22.12: zgrubne + wykańczające po zewnętrznym profilu, czoło, G-code; bez wytaczania, gwintów i geometrii płytki |
 | L110 | Laser na ścianach zakrzywionych (walce, stożki) | MC | **✓** | zrobione 22.12 (obrotnica: SVG/DXF, pochylenie dla stożka) |
 | L111 | Plasterkowanie na warstwy do lasera (section stack) | SC | **✓** | zrobione 22.12 (Warstwy: płaskie do wycięcia, potem rozkrój) |
@@ -269,7 +269,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L120 | Kopiuj / wklej wygląd, „pędzel” wyglądu | SC | **✓** | zrobione 22.12 |
 | L121 | Okluzja otoczenia (AO) w widoku | SC | **✓** | zrobione 22.12: Cieniowanie › Cienie w narożnikach |
 | L122 | Podziałka (scale bar) w widoku | SC | **✓** | zrobione 22.12 |
-| L123 | Kilka widoków naraz, połączone kamery | SC | ✗ | |
+| L123 | Kilka widoków naraz, połączone kamery | SC | ✓ | Cieniowanie › Widoki naraz (2 albo 4), poruszają się razem albo osobno |
 | L124 | Render ze śledzeniem promieni | MC | ✗ | = P10 |
 | L125 | Monitor wydajności (czas każdej cechy) | KE | **✓** | zrobione 22.12: Więcej › Sprawdź › Czas kroków |
 
@@ -306,23 +306,24 @@ Etap 8 planu (powierzchnie i konstrukcja): L59–L66, L68, L69; L51 (gięcie bry
 Etap 9 planu (złożenia i ruch): L80–L83, L85, L90, L91; częściowo L84, L86 (P7), L87; L88 bez zmian.
 Etap 10 planu (widok, praca): L18, L121, L125, L127; L16 i L128 okazały się już u nas; L123, L124 przeniesione do DO-ZROBIENIA.
 Etap 11 planu (pliki): L14, L101; częściowo L9 (bez .e57), L10 (URDF), L11 (VRML); L2–L8, FBX, MJCF/SDF w DO-ZROBIENIA.
+Etap 13 planu (widok, druk, udostępnianie): L123, L108, L32, L17.
 Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i części (L119) – Więcej › Dodatki; P10, P13, P4 w DO-ZROBIENIA.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
-| A. Otwieranie i zapis plików | 5 | 4 | 9 |
-| B. Szkic | 14 | 5 | 2 |
+| A. Otwieranie i zapis plików | 6 | 4 | 8 |
+| B. Szkic | 15 | 5 | 1 |
 | C. Bryły | 15 | 3 | 1 |
 | D. Powierzchnie | 8 | 0 | 0 |
 | E. Geometria konstrukcyjna | 4 | 0 | 0 |
 | F. Blacha i tworzywa | 8 | 1 | 0 |
 | G. Złożenia i ruch | 8 | 4 | 0 |
 | H. Analiza | 10 | 0 | 0 |
-| I. Druk 3D i produkcja | 6 | 3 | 1 |
+| I. Druk 3D i produkcja | 7 | 3 | 0 |
 | J. Elementy gotowe i generatory | 4 | 4 | 0 |
-| K. Wygląd, widok, render | 4 | 0 | 2 |
+| K. Wygląd, widok, render | 5 | 0 | 1 |
 | L. Praca, historia, ustawienia | 2 | 2 | 0 |
-| **Razem** | **88** | **26** | **15** |
+| **Razem** | **92** | **26** | **11** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -336,11 +337,10 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
   inaczej niż w pliku; battery.f3d – brak punktu ściany w pliku.
 
 ### Brak (✗) – według grup
-- **A. Otwieranie i zapis plików**: L2 Parasolid XT (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L6 `.3dm` z bryłami i blokami, L7 `.rvt` z kondygnacjami, L8 `.kicad_pcb` / Gerber jako płytka 3D, L15 Zapis z podpisem cyfrowym / weryfikacja podpisu, L17 Strona przeglądarki do udostępnienia (podgląd modelu w linku)
-- **B. Szkic**: L32 Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu), L37 Szkic główny dla kilku komponentów
+- **A. Otwieranie i zapis plików**: L2 Parasolid XT (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L6 `.3dm` z bryłami i blokami, L7 `.rvt` z kondygnacjami, L8 `.kicad_pcb` / Gerber jako płytka 3D, L15 Zapis z podpisem cyfrowym / weryfikacja podpisu
+- **B. Szkic**: L37 Szkic główny dla kilku komponentów
 - **C. Bryły**: L51 Gięcie bryły wzdłuż osi (flex)
-- **I. Druk 3D i produkcja**: L108 Filament: warianty na drukarkę i dyszę
-- **K. Wygląd, widok, render**: L123 Kilka widoków naraz, połączone kamery, L124 Render ze śledzeniem promieni
+- **K. Wygląd, widok, render**: L124 Render ze śledzeniem promieni
 
 ### Częściowo (~) – według grup
 - **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L9 Chmura punktów (bez .e57), L10 Eksport URDF (MJCF, SDF brak), L11 VRML (FBX brak)

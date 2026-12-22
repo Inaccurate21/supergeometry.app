@@ -105,11 +105,12 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
 ## Plan dalszy (od 22.12 wieczorem): wszystko, co zostało w PORÓWNANIE (✗ i ~), po kolei, bez czekania na zgodę
 Zgoda właściciela 22.12: „rozpisz etapy i rób po kolei, nie przestawaj, nie musisz mnie pytać”.
 
-## Etap 13 – widok, druk, udostępnianie
+## Etap 13 – widok, druk, udostępnianie – ZROBIONY 22.12
 - L123 kilka widoków naraz (2 albo 4), kamery połączone albo osobne.
 - L108 warianty filamentu na drukarkę i dyszę (temperatura, przepływ, luz) w materiałach druku.
 - L32 notatki odręczne „pędzlem” na modelu (rysowane na ścianach, zapisane w projekcie, do ukrycia/usunięcia).
 - L17 podgląd do udostępnienia: jeden plik HTML z modelem i własną przeglądarką 3D (bez internetu, bez serwera).
+- Zakończony 22.12: wszystkie cztery. Testy: view13 (13/13), przeglądarka view13 (4/4).
 
 ## Etap 14 – pliki 2
 - L6 .3dm (biblioteka rhino3dm, MIT, wczytywana przy imporcie): siatki i bryły.
