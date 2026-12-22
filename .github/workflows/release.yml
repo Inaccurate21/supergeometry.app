@@ -1,0 +1,49 @@
+name: Release from latest.json
+on:
+  push:
+    branches: [updates]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(jq -r .version latest.json)
+          ZIP=$(jq -r .zip latest.json)
+          APK=$(jq -r '.apk // empty' latest.json)
+          if gh release view "v$V" >/dev/null 2>&1; then echo "v$V już jest"; exit 0; fi
+          {
+            echo "## Co nowego"; echo
+            jq -r '.notes.pl[] | "- " + .' latest.json
+            echo
+            echo "**Instalacja:** w aplikacji Więcej → Aktualizuj → Pobierz i zainstaluj, albo ręcznie: Ustawienia → Aplikacja → Aktualizacje → Wczytaj własną paczkę (.zip)."
+          } > notes.md
+          gh release create "v$V" "$ZIP" ${APK:+"$APK"} latest.json --title "superGeometry $V" --notes-file notes.md --target updates
+      # The Wi-Fi receiver for the laptop (odbiornik/): its own release, made once per its version - the app's
+      # download buttons point at odbiornik-<version>.
+      - name: Release the receiver
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -f odbiornik/version.json ] || exit 0
+          R=$(jq -r .version odbiornik/version.json)
+          if gh release view "odbiornik-$R" >/dev/null 2>&1; then echo "odbiornik-$R już jest"; exit 0; fi
+          cat > rnotes.md <<'NOTES'
+          Odbiornik na laptopa: telefon z aplikacją superGeometry w tej samej sieci Wi-Fi wysyła bryłę (STEP albo 3MF), a odbiornik otwiera ją w slicerze na komputerze.
+
+          **Instalacja:** otwórz aplikację na laptopie: zębatka › Jednostki i siatka › Komputer w tej sieci › Ustaw… › Pobierz – aplikacja sama wybierze plik dla Twojego systemu. Po pierwszym uruchomieniu odbiornik instaluje się w folderze użytkownika i startuje razem z systemem.
+
+          - Windows: `superGeometry-odbiornik.exe` (plik nie jest podpisany – SmartScreen: „Więcej informacji” › „Uruchom mimo to”).
+          - macOS: `…-macos-apple.zip` (M1 i nowsze) albo `…-macos-intel.zip` – rozpakuj, przy pierwszym otwarciu: prawy przycisk › Otwórz.
+          - Linux: `superGeometry-odbiornik-linux` (nadaj prawo uruchamiania).
+
+          Nic nie idzie przez internet – tylko sieć domowa, pliki szyfrowane kluczem z parowania.
+          NOTES
+          sed -i 's/^          //' rnotes.md
+          gh release create "odbiornik-$R" odbiornik/superGeometry-odbiornik* --title "Odbiornik superGeometry $R" --notes-file rnotes.md --target updates --latest=false

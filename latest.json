@@ -1,0 +1,43 @@
+{
+ "version": "1.10.44.0",
+ "date": "2026-12-22",
+ "notes": {
+  "pl": [
+   "Wyślij do slicera (menu Plik): zaznaczone bryły albo wszystkie widoczne jako STEP (dokładny, domyślnie) albo 3MF – do aplikacji slicera na telefonie albo pobrane na komputerze.",
+   "Wysyłka na komputer w tej samej sieci Wi-Fi: mały odbiornik, instalowany z aplikacji otwartej na laptopie (zębatka › Jednostki i siatka › Komputer w tej sieci › Ustaw…), otwiera plik w slicerze na laptopie. Raz sparuj, skanując jego kod QR w aplikacji na Androida.",
+   "Stoły drukarki zapisane w projekcie: kilka stołów, bryły rozkładane z obrotem 0, 45 lub 90°, kolory brył jako sloty filamentu w 3MF.",
+   "Ściana na stół kładzie stukniętą płaską ścianę na stole; Znaczniki podpór oznaczają ściany „podpory tu” albo „bez podpór”, przenoszone do 3MF.",
+   "Narożnik zaokrągla albo ścina róg, w którym spotykają się trzy krawędzie, ze strzałką wzdłuż każdej krawędzi; Bryła otaczająca robi prostopadłościan albo walec wokół brył.",
+   "Kieszeń na wkładkę na magnes, nakrętkę sześciokątną lub kwadratową albo własny rozmiar, z luzem; Wypełnij wnękę wypełnia kieszeń albo otwór do ściany.",
+   "Wypełnienie przestrzeni robi bryłę z przestrzeni zamkniętej przez bryły; Żebra siatką na płaskiej ścianie, w obie strony albo w jedną.",
+   "Pojemniki i podstawy w siatce 42 mm oraz Wzorzec pasowań do wydruku, żeby znaleźć luz potrzebny Twojej drukarce.",
+   "Łożysko kulkowe drukowane od razu złożone, wałek wielowypustowy z piastą, przekładnia cykloidalna, koło latarniowe i koło koronowe.",
+   "Więcej › Sprawdź: Najmniejszy promień wobec frezu, Ciągłość krawędzi kolorami, Stosy otworów, Sprawdzenie symetrii, Sprawdź geometrię, Krzywe izoparametryczne i Przegląd parametru – każde rysowane na modelu.",
+   "Tryby wyświetlania › Analiza: Linie odbicia oraz Dostępność frezu – z której strony frez dojdzie do każdej ściany.",
+   "Pliki .f3d i .f3z: Wstaw plik wczytuje bryły, komponenty na swoich miejscach, szkice z wiązaniami i wymiarami, parametry jako zmienne i wiele kroków osi czasu jako nasze kroki.",
+   "Szkic: kod QR, profil skrzydła z czterocyfrowego kodu, prostokąt od środka boku, narożnik psia kość pod frez.",
+   "Połączenie płyt na wpust i występ, płaszczyzna styczna do walca, otworu lub kuli, Kopuła na płaskiej ścianie, Identyczne bryły w Sprawdź oraz zmiana zaokrąglenia na fazowanie na karcie bez utraty krawędzi.",
+   "Kopiuj wygląd i Wklej wygląd między bryłami oraz podziałka w rogu widoku (Ustawienia › Wygląd)."
+  ],
+  "en": [
+   "Send to slicer (File menu): the picked bodies, or all shown, as STEP (exact, the default) or 3MF - to a slicer app on the phone, or downloaded on a computer.",
+   "Send to a computer in the same Wi-Fi: a small receiver, installed from the app opened on the laptop (gear › Units & grid › Computer in this network › Set up…), opens the file in the laptop's slicer. Pair once by scanning its QR code in the Android app.",
+   "Print Beds saved in the project: several beds, bodies laid out turned 0, 45 or 90°, body colours as filament slots in 3MF.",
+   "Face to Bed lays a tapped flat face on the bed; Support Marks paint faces \"supports here\" or \"no supports\", carried into 3MF.",
+   "Corner rounds or cuts the corner where three edges meet, with an arrow along each edge; Bounding Body makes a box or a cylinder around bodies.",
+   "Insert Pocket for a magnet, a hex or square nut or your own size, with clearance; Fill Recess fills a pocket or a hole up to its face.",
+   "Boundary Fill makes the space closed in by bodies into a body; Rib Grid on a flat face, both ways or one.",
+   "Grid bins and baseplates on a 42 mm grid, and a Fit Test to print to find the clearance your printer needs.",
+   "A ball bearing printed already assembled, a splined shaft with its hub, a cycloidal drive, a lantern gear and a crown gear.",
+   "More › Inspect: Smallest Radius against a cutter, Edge Continuity in colours, Hole Stacks, Symmetry Check, Check Geometry, Iso Curves and Parameter Sweep - each drawn on the model.",
+   "Display modes › Analysis: Reflection lines, and Tool access - from which side a cutter reaches each face.",
+   ".f3d and .f3z files: Insert File reads the bodies, components in place, sketches with constraints and dimensions, parameters as variables, and many timeline steps as steps of our own.",
+   "Sketch: QR code, airfoil from a four-digit code, rectangle from the middle of a side, dog-bone corner for a cutter.",
+   "Tab and slot joint for plates, a plane tangent to a cylinder, hole or sphere, Dome on a flat face, Identical Bodies in Inspect, and fillet or chamfer switched on the card keeping its edges.",
+   "Copy Look and Paste Look between bodies, and a scale bar in the view's corner (Settings › Appearance)."
+  ]
+ },
+ "zip": "supergeometry-update-1.10.44.0.zip",
+ "apk": "supergeometry.apk",
+ "apkVersion": "0.10.20.0"
+}
