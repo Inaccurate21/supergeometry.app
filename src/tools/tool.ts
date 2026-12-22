@@ -39,6 +39,8 @@ export interface Tool extends PointerHandler {
   undo?(): boolean;
   redo?(): boolean;
   readonly canUndo?: boolean;
+  /** Work that is only in the tool until its tick: leaving the page would lose it, so the browser asks first. */
+  readonly unkept?: boolean;
   readonly canRedo?: boolean;
 }
 

@@ -371,6 +371,9 @@ export class App implements AppContext {
     // A phone may drop the page once it's in the background: save now, undo steps included.
     document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && void this.store.flush());
     window.addEventListener("pagehide", () => void this.store.flush());
+    // The page reloaded or closed with a freeform half shaped: the browser asks first (the shaping is kept at the tick,
+    // and half an hour of it went without a word).
+    window.addEventListener("beforeunload", (e) => this.tool.unkept && e.preventDefault());
     this.wireTopbar();
     this.tool.enter?.();
 

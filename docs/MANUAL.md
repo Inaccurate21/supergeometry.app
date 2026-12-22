@@ -511,7 +511,9 @@ sketch. A sketch stays in view until every region of it is used.
 - **Freeform** - organic shapes: start from a box, sphere, cylinder or plane
   (its size and rows on the line) and pull its cage points, edges and faces.
   The tick on a new shape keeps its size and place and leaves it open to shape
-  straight away; the tick again makes it a body.
+  straight away; the tick again makes it a body. The shaping is saved with the
+  project at the tick, so on a long one tick now and then and carry on with
+  Edit Freeform. Closing the page before the tick, the browser asks first.
   Tap picks the closest point, edge or face, and each tap adds to what is
   picked, as on a body - a point, then an edge, then a face, moved together
   by the gimbal; tap a picked one to let it go (tap a face again where you

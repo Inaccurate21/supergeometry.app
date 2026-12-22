@@ -547,4 +547,17 @@ function pullArrow(A: App, i: number, px: number) {
   check("... an edit after it with other points (an inset): the tick says the change shows only up to it", A.log.toasts.slice(n).some((x) => /keeps the shape it made/.test(x)), A.log.toasts.slice(n));
 }
 
+// Leaving the page asks first while a freeform has shaping that is not kept yet: just opened, no; a face pulled, yes.
+{
+  const A = makeApp([{ id: "F", name: "F", type: "freeform", cage: boxCage([30, 30, 30], 2) }]);
+  await A.build();
+  A.open(new FreeformTool(A.app, { feature: editedStep(A.store.features, "F") as any }));
+  const t: any = A.tool;
+  const before = t.unkept;
+  t.picks = t.cage.faces.flatMap((f: number[], i: number) => (mid(t.cage, f)[2] > 29.9 ? [{ kind: "face", f: i }] : []));
+  t.selectionChanged();
+  pullArrow(A, 2, 30);
+  check("a freeform just opened has nothing to lose; with a face pulled it has", before === false && t.unkept === true, [before, t.unkept]);
+}
+
 done();

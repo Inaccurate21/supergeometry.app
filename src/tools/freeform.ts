@@ -3183,6 +3183,11 @@ export class FreeformTool implements Tool {
   private thickNow(): Thick {
     return { thickness: this.thickness, thickSide: this.thickSide, thickRound: this.thickRound };
   }
+  /** The shaping done since it was opened is in the project only at the tick. */
+  get unkept(): boolean {
+    return this.past.length > 0;
+  }
+
   get canUndo(): boolean {
     return this.past.length > 0;
   }
