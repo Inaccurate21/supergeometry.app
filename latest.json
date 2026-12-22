@@ -1,0 +1,17 @@
+{
+ "version": "1.10.43.1",
+ "date": "2026-12-22",
+ "notes": {
+  "pl": [
+   "Aplikacja nie zawiesza się już przy starcie w języku polskim: jedno tłumaczenie sprawiało, że sprawdzanie długich tekstów pomocy trwało minutami.",
+   "Lista otwarta w szkicu ma polski nagłówek (Rysuj › Linia), a opis lotu w ustawieniach myszy jest przetłumaczony także z dopisanym skrótem."
+  ],
+  "en": [
+   "The app no longer hangs at start in Polish: one translated line made the long help texts take minutes to check.",
+   "A list opened in a sketch is headed in Polish (Draw › Line), and the note on Fly in the mouse settings is translated with its shortcut too."
+  ]
+ },
+ "zip": "supergeometry-update-1.10.43.1.zip",
+ "apk": "supergeometry.apk",
+ "apkVersion": "0.10.18.0"
+}
