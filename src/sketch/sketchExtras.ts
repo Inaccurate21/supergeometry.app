@@ -4,7 +4,7 @@
 
 import type { PointRef, SketchConstraint, SketchEntity, Vec2, Vec3 } from "../doc/types";
 import { entityPrims, evalPrim, primSegments } from "./curves";
-import { definedCurves, pointsOf } from "./constraints";
+import { definedCurves, pointsOf, solve } from "./constraints";
 import { arcFrom3 } from "./curves";
 import { connectedChain, rotateXf, transformEntity, type Xf } from "./edit";
 
@@ -382,4 +382,29 @@ export function arcSlotCurves(p0: Vec2, pm: Vec2, p1: Vec2, r: number, newId: ()
     { id: newId(), type: "equal", curves: [end0.id, end1.id] },
   ];
   return { es: [outer, end1, inner, end0, axis], cs };
+}
+
+// ------------------------------------------------------------ circle touching two or three curves
+
+/**
+ * A circle touching two curves (with its radius `r`) or three (its radius found): lines, arcs and circles of the
+ * sketch, each where it was tapped. Begun at `guess` (where the taps point to) and settled by the solver with the
+ * picked curves held still, so of the circles that touch them the one nearest the taps comes out. Null when it can't
+ * be made (the curves picked can't all be touched, a radius too small for two).
+ */
+export function tangentCircle(entities: SketchEntity[], picks: string[], guess: { c: Vec2; r: number }, r: number | undefined, newId: () => string): { circle: SketchEntity; constraints: SketchConstraint[] } | null {
+  const curves = picks.map((id) => entities.find((e) => e.id === id)).filter((e): e is SketchEntity => !!e && (e.kind === "line" || e.kind === "arc" || e.kind === "circle"));
+  if (curves.length !== picks.length || curves.length < 2 || curves.length > 3 || new Set(picks).size !== picks.length) return null;
+  if (curves.length === 2 && !(r && r > 1e-9)) return null;
+  const circle: SketchEntity = { id: newId(), kind: "circle", center: [...guess.c] as Vec2, radius: r ?? Math.max(1e-6, guess.r) };
+  const constraints: SketchConstraint[] = curves.map((e) => ({ id: newId(), type: "tangent", curves: [circle.id, e.id] }));
+  if (curves.length === 2) constraints.push({ id: newId(), type: "dim", curves: [circle.id], prop: "radius", value: r! });
+  const res = solve([...curves, circle], constraints, { fixed: new Set(picks) });
+  const out = res.entities.find((e) => e.id === circle.id);
+  if (!out || out.kind !== "circle" || !(out.radius > 1e-9) || !Number.isFinite(out.center[0]) || !Number.isFinite(out.center[1])) return null;
+  // (Held to how far it is off: the solver may stop short when the curves can't all be touched.)
+  let size = 1;
+  for (const e of curves) for (const q of pointsOf(e)) size = Math.max(size, Math.abs(q.at[0]), Math.abs(q.at[1]));
+  if (res.error > size * 1e-6) return null;
+  return { circle: out, constraints: constraints.filter((c) => c.type === "tangent") };
 }

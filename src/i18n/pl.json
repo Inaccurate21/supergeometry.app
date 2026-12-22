@@ -9149,7 +9149,19 @@
  "Curves not held completely can still be dragged: add sizes (Dimension) or constraints to hold them, or fix them.": "Krzywe nie w pełni związane można jeszcze przeciągać: dodaj wymiary (Wymiar) lub wiązania albo je zablokuj.",
  "Arc, 3 points": "Łukowa, 3 punkty",
  "Arc slot (3 points)": "Łukowa (3 punkty)",
- "One end's centre placed. Now tap a point the slot's middle line runs through.": "Środek jednego końca postawiony. Teraz kliknij punkt, przez który biegnie linia środkowa rowka.",
+ "One end's centre placed. Now tap a point the slot's middle line runs through.": "Środek jednego końca postawiony. Teraz kliknij punkt, przez który biegnie linia środkowa szczeliny.",
  "Now tap the centre of the other rounded end.": "Teraz kliknij środek drugiego zaokrąglonego końca.",
- "Keep regular": "Zachowaj foremność"
+ "Keep regular": "Zachowaj foremność",
+ "Touching 2": "Styczny do 2",
+ "Touching 3": "Styczny do 3",
+ "Touching 2 (radius)": "Styczny do 2 (promień)",
+ "Tap two lines, arcs or circles, each near where the circle should touch it: a circle of the radius on the card touching both.": "Kliknij dwie linie, łuki lub okręgi, każdy blisko miejsca, w którym okrąg ma go dotknąć: okrąg o promieniu z karty styczny do obu.",
+ "Tap three lines, arcs or circles, each near where the circle should touch it: the circle touching all three.": "Kliknij trzy linie, łuki lub okręgi, każdy blisko miejsca, w którym okrąg ma go dotknąć: okrąg styczny do wszystkich trzech.",
+ "Tap the centre of one rounded end, a point the slot's middle line runs through, the centre of the other end, then tap to set the width.": "Kliknij środek jednego zaokrąglonego końca, punkt, przez który biegnie linia środkowa szczeliny, środek drugiego końca, a potem kliknij, aby ustawić szerokość.",
+ "One more line, arc or circle for it to touch: tap near where it should touch.": "Jeszcze jedna linia, łuk lub okrąg do dotknięcia: kliknij blisko miejsca styku.",
+ "{0} more lines, arcs or circles for it to touch: tap near where it should touch.": "Jeszcze {0} linie, łuki lub okręgi do dotknięcia: kliknij blisko miejsca styku.",
+ "Tap a line, arc or circle for the circle to touch": "Kliknij linię, łuk lub okrąg, którego okrąg ma dotykać",
+ "That one is picked already: tap another": "Ten jest już wybrany: kliknij inny",
+ "No circle of that radius touches both: change the radius, or tap them nearer where it should touch": "Żaden okrąg o tym promieniu nie dotyka obu: zmień promień albo kliknij bliżej miejsca styku",
+ "No circle touches all three there: tap them nearer where it should touch": "Żaden okrąg nie dotyka tam wszystkich trzech: kliknij bliżej miejsca styku"
 }

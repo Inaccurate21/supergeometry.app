@@ -416,6 +416,44 @@ await item(5, "Szkic › Modyfikuj › Sprawdź szkic", async () => {
   return `a lone line: free ${d.free}, loose ${d.loose}, open ends ${d.open} (marked red); its button picked the line; closed, the marks gone`;
 });
 
+// Circle › Touching 2 / Touching 3 -------------------------------------------------------------------
+await item(6, "Szkic › Okrąg › Styczny do 2 (promień) i Styczny do 3", async () => {
+  // (A triangle of three lines: along y = 0 and x = 0 from the origin, and x + y = 40 - its corners on the grid.)
+  await draw(["Rysuj", "Linia"], [[0, 0], [40, 0]]);
+  await noTool();
+  await draw(["Rysuj", "Linia"], [[0, 0], [0, 40]]);
+  await noTool();
+  await draw(["Rysuj", "Linia"], [[40, 0], [0, 40]]);
+  await noTool();
+  await menu(P(), "Rysuj", "Okrąg", "Styczny do 2 (promień)");
+  await sleep(400);
+  await val("Promień", 5);
+  const e0 = await ents();
+  await at(12, 0, 500);
+  await at(0, 12, 900);
+  const en1 = await english();
+  const c2 = made(e0, await ents()).find((e) => e.kind === "circle");
+  const why = c2 ? "" : `${await toastText()} | card: ${await cardText()} | ${JSON.stringify(await P().evaluate(() => ({ kind: window.sg.app.tool?.kind, picks: window.sg.app.tool?.tanPicks })))}`;
+  check(!en1, `English: ${en1}`);
+  check(c2 && near(c2.radius, 5, 0.01) && near(c2.center[0], 5, 0.05) && near(c2.center[1], 5, 0.05), `circle ${JSON.stringify(c2)} ${why}`);
+  await noTool();
+  await menu(P(), "Rysuj", "Okrąg", "Styczny do 3");
+  await sleep(400);
+  const e1 = await ents();
+  await at(20, 0, 500);
+  await at(0, 20, 500);
+  await at(20, 20, 1000);
+  const en2 = await english();
+  const c3 = made(e1, await ents()).find((e) => e.kind === "circle");
+  const why3 = c3 ? "" : `${await toastText()} | card: ${await cardText()} | ${JSON.stringify(await P().evaluate(() => ({ kind: window.sg.app.tool?.kind, picks: window.sg.app.tool?.tanPicks })))}`;
+  const ri = 40 - 20 * Math.SQRT2;
+  check(!en2, `English: ${en2}`);
+  check(c3 && near(c3.radius, ri, 0.05) && near(c3.center[0], ri, 0.05) && near(c3.center[1], ri, 0.05), `circle ${JSON.stringify(c3)} (want r ${r2(ri)}) ${why3}`);
+  const tg = await P().evaluate(() => (window.sg.app.tool?.constraints ?? []).filter((c) => c.type === "tangent").length);
+  check(tg >= 5, `tangent constraints ${tg}`);
+  return `a corner and Promień 5: centre (${r2(c2.center[0])}, ${r2(c2.center[1])}); a triangle's three sides: its incircle r ${r2(c3.radius)}; ${tg} Tangent`;
+});
+
 // ------------------------------------------------------------------------------------------------ the end
 const failed = t.finish([]);
 writeFileSync(join(SHOTS, "sketch5-results.json"), JSON.stringify({ results, blocked: [...new Set(blocked)] }, null, 1));

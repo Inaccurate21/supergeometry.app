@@ -93,7 +93,7 @@ import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withou
 import { applyRepeats, REPEAT_MOST } from "../sketch/repeat";
 import { gridOutlines, qrModules, type QrLevel } from "../sketch/qrOutline";
 import { nacaPoints } from "../sketch/airfoil";
-import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, arcSlotCurves, sketchReport, smallGaps, spiralPoints } from "../sketch/sketchExtras";
+import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, arcSlotCurves, sketchReport, smallGaps, spiralPoints, tangentCircle } from "../sketch/sketchExtras";
 import { pickFile } from "../io/insert";
 import { sketchApart, type Clip, type ClipSketch } from "../doc/clip";
 import { edgeRefOf, edgesOfFace, hitToSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tool";
@@ -214,6 +214,9 @@ function hintOf(kind: Kind): string {
   if (kind === "rect" && memory.rect === "mid") return "Tap the middle of one side, then a corner of the side across.";
   if (kind === "circle" && memory.circle === "2pt") return "Tap two points on opposite sides of the circle.";
   if (kind === "circle" && memory.circle === "3pt") return "Tap three points on the circle's edge.";
+  if (kind === "circle" && memory.circle === "tan2") return "Tap two lines, arcs or circles, each near where the circle should touch it: a circle of the radius on the card touching both.";
+  if (kind === "circle" && memory.circle === "tan3") return "Tap three lines, arcs or circles, each near where the circle should touch it: the circle touching all three.";
+  if (kind === "slot" && memory.slot === "arc3") return "Tap the centre of one rounded end, a point the slot's middle line runs through, the centre of the other end, then tap to set the width.";
   if (kind === "fillet" && memory.corner === "chamfer") return "Tap a corner where two lines meet to cut it off straight.";
   if (kind === "fillet" && memory.corner === "dogbone") return "Tap an inside corner: a round relief of the cutter's radius, so a square part fits in a milled or cut pocket.";
   if (kind === "spline" && memory.spline === "control") return "Tap points that pull the curve towards them. Tap the first to close it, or double-tap to stop.";
@@ -238,7 +241,7 @@ function describePieces(es: SketchEntity[]): string {
   return [part(n("line"), "line", "lines"), part(n("arc"), "arc", "arcs"), part(n("circle"), "circle", "circles"), part(n("spline"), "curve", "curves")].filter(Boolean).join(", ");
 }
 
-const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt", corner: "round" as "round" | "chamfer" | "dogbone", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center" | "arc3", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette" | "section" | "faceCurves", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge", polygonRegular: false };
+const memory = { line: "2pt" as "2pt" | "mid", arc: "3pt" as "3pt" | "center" | "conic", rho: 0.5, circle: "center" as "center" | "2pt" | "3pt" | "tan2" | "tan3", tanR: 5, corner: "round" as "round" | "chamfer" | "dogbone", textFont: "roboto", trim: "cut" as "cut" | "join", offsetMode: "chain" as "edge" | "chain", pattern: "patternLinear" as "patternLinear" | "patternCircular", rect: "center" as "diagonal" | "center" | "3pt" | "mid", ellipse: "center" as "center" | "axis" | "box", slot: "cc" as "cc" | "overall" | "center" | "arc3", spline: "fit" as "fit" | "control" | "draw", sides: 6, fillet: 2, offset: 2, textSize: storedTextSize(), textAlign: "left" as TextAlign, textSpacing: 0, textUnder: false, textGap: 0, textShift: 0, split: "middle" as "middle" | "point", project: "edges" as "edges" | "silhouette" | "section" | "faceCurves", polygon: "inscribed" as "inscribed" | "circumscribed" | "edge", polygonRegular: false };
 
 /** The last equation curve typed: the next starts from it. */
 let equationMemory = { x: "20*cos(t)", y: "10*sin(t)", t0: "0", t1: "2*pi", n: "48" };
@@ -251,7 +254,7 @@ const fillMemory: Omit<SketchFill, "id" | "at"> = { kind: "lines", spacing: 5, a
  * The way each tool draws (Rectangle: Center, Diagonal...) survives a reload:
  * a window drawn all by centre rectangles came back to Diagonal halfway through.
  */
-const VARIANTS: Record<string, readonly string[]> = { line: ["2pt", "mid"], ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center", "arc3"], rect: ["diagonal", "center", "3pt", "mid"], circle: ["center", "2pt", "3pt"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer", "dogbone"], trim: ["cut", "join"], split: ["middle", "point"], project: ["edges", "silhouette", "section", "faceCurves"], polygon: ["inscribed", "circumscribed", "edge"] };
+const VARIANTS: Record<string, readonly string[]> = { line: ["2pt", "mid"], ellipse: ["center", "axis", "box"], slot: ["cc", "overall", "center", "arc3"], rect: ["diagonal", "center", "3pt", "mid"], circle: ["center", "2pt", "3pt", "tan2", "tan3"], arc: ["3pt", "center", "conic"], spline: ["fit", "control", "draw"], corner: ["round", "chamfer", "dogbone"], trim: ["cut", "join"], split: ["middle", "point"], project: ["edges", "silhouette", "section", "faceCurves"], polygon: ["inscribed", "circumscribed", "edge"] };
 try {
   const saved = JSON.parse(localStorage.getItem("sg.sketchVariants") ?? "{}") as Record<string, string>;
   for (const [k, v] of Object.entries(saved)) if (VARIANTS[k]?.includes(v)) (memory as unknown as Record<string, string>)[k] = v;
@@ -1946,7 +1949,7 @@ export class SketchTool implements Tool {
         ],
       }),
       t("rect", "Rectangle", "rect", "R", { sub: { diagonal: "Diagonal", center: "Center", "3pt": "3 Points", mid: "From a side's middle" }[memory.rect], children: variant("rect", "rect", [["center", "Center"], ["diagonal", "Diagonal"], ["3pt", "3 Points"], ["mid", "From a side's middle"]]) }),
-      t("circle", "Circle", "circle", "C", { sub: { center: "Center", "2pt": "2 Points", "3pt": "3 Points" }[memory.circle], children: variant("circle", "circle", [["center", "Center"], ["2pt", "2 Points"], ["3pt", "3 Points"]]) }),
+      t("circle", "Circle", "circle", "C", { sub: { center: "Center", "2pt": "2 Points", "3pt": "3 Points", tan2: "Touching 2", tan3: "Touching 3" }[memory.circle], children: variant("circle", "circle", [["center", "Center"], ["2pt", "2 Points"], ["3pt", "3 Points"], ["tan2", "Touching 2 (radius)"], ["tan3", "Touching 3"]]) }),
       t("ellipse", "Ellipse", "ellipse", undefined, { sub: { center: "Center", axis: "Axis ends", box: "In a box" }[memory.ellipse], children: variant("ellipse", "ellipse", [["center", "Center"], ["axis", "Axis ends"], ["box", "In a box (2 corners)"]]) }),
       t("slot", "Slot", "slot", undefined, { sub: { cc: "Centre to centre", overall: "Overall", center: "Center", arc3: "Arc, 3 points" }[memory.slot], children: variant("slot", "slot", [["cc", "Centre to centre"], ["overall", "Overall (end to end)"], ["center", "Center"], ["arc3", "Arc slot (3 points)"]]) }),
       t("point", "Point", "sketchPoint"),
@@ -2245,6 +2248,10 @@ export class SketchTool implements Tool {
     const typed = isTouchDevice ? "or type it in Values" : "or type it";
     const k = this.kind;
     // (The second point down: what the third is. The whole way was said again, from the first tap.)
+    if (k === "circle" && (memory.circle === "tan2" || memory.circle === "tan3")) {
+      const left = (memory.circle === "tan2" ? 2 : 3) - this.tanPicks.length;
+      return this.tanPicks.length ? `${left === 1 ? "One more line, arc or circle" : `${left} more lines, arcs or circles`} for it to touch: tap near where it should touch.` : undefined;
+    }
     if (k === "slot" && memory.slot === "arc3" && this.pts.length === 2) return "Now tap the centre of the other rounded end.";
     if (k === "slot" && memory.slot === "arc3" && this.pts.length === 3) return `Now tap to set the width, ${typed}.`;
     if (this.pts.length === 2) {
@@ -2774,6 +2781,7 @@ export class SketchTool implements Tool {
         else if (this.pts.length === 2 && memory.rect === "3pt") items.push(lock("h", "Height"));
         break;
       case "circle":
+        if (memory.circle === "tan2") items.push({ type: "number", label: "Radius", value: memory.tanR, kind: "length", min: 0, onInput: (v) => ((memory.tanR = Math.max(1e-6, v)), this.updatePanel()) } as PanelItem);
         if (this.pts.length === 1 && memory.circle !== "3pt") items.push(lock("r", "Diameter"));
         else if (this.pts.length === 1) items.push(lock("len", "Length"), lock("ang", "Angle", "angle"));
         break;
@@ -3366,6 +3374,8 @@ export class SketchTool implements Tool {
       this.refreshPreview(p);
       return true;
     }
+    // (Circle › Touching 2 / 3 takes curves tapped, not points: no press-and-drag circle.)
+    if (this.kind === "circle" && (memory.circle === "tan2" || memory.circle === "tan3")) return false;
     if (!["line", "rect", "circle", "polygon", "ellipse", "arc"].includes(this.kind) || this.pts.length) return false;
     const s = this.snap(p);
     if (!s) return false;
@@ -5056,10 +5066,45 @@ export class SketchTool implements Tool {
       case "project":
         return this.tapProject(p);
     }
+    if (this.kind === "circle" && (memory.circle === "tan2" || memory.circle === "tan3")) return this.tapTangentCircle(p);
     const s = this.snap(p);
     if (!s) return;
     this.cursor = s;
     this.addPoint(s.uv, count);
+  }
+
+  /** Circle › Touching 2 / Touching 3: the curves tapped so far (each where it was tapped). */
+  private tanPicks: { id: string; uv: Vec2 }[] = [];
+
+  /**
+   * Circle › Touching 2 (its radius on the card) or Touching 3: each tap a line, arc or circle for it to touch, near
+   * where it should touch; the last one makes it, Tangent to each.
+   */
+  private tapTangentCircle(p: ToolPointer): void {
+    const c = this.curveAt(p);
+    const e = c && this.entities.find((x) => x.id === c.id);
+    if (!c || !e || !["line", "arc", "circle"].includes(e.kind)) return this.app.ui.toast("Tap a line, arc or circle for the circle to touch");
+    if (this.tanPicks.some((q) => q.id === c.id)) return this.app.ui.toast("That one is picked already: tap another");
+    this.tanPicks.push(c);
+    const need = memory.circle === "tan2" ? 2 : 3;
+    if (this.tanPicks.length < need) {
+      this.updatePanel();
+      this.refreshPreview();
+      return;
+    }
+    const picks = this.tanPicks;
+    this.tanPicks = [];
+    const n = picks.length;
+    const g: Vec2 = [picks.reduce((s, q) => s + q.uv[0], 0) / n, picks.reduce((s, q) => s + q.uv[1], 0) / n];
+    const gr = picks.reduce((s, q) => s + Math.hypot(q.uv[0] - g[0], q.uv[1] - g[1]), 0) / n / 2;
+    const out = tangentCircle(this.entities, picks.map((q) => q.id), { c: g, r: gr || memory.tanR }, need === 2 ? memory.tanR : undefined, uid);
+    if (!out) {
+      this.updatePanel();
+      return this.app.ui.toast(need === 2 ? "No circle of that radius touches both: change the radius, or tap them nearer where it should touch" : "No circle touches all three there: tap them nearer where it should touch");
+    }
+    this.commitAdd([out.circle], out.constraints);
+    this.updatePanel();
+    this.refreshPreview();
   }
 
   /**
@@ -6525,6 +6570,7 @@ export class SketchTool implements Tool {
 
   private resetDrawing(): void {
     this.pts = [];
+    this.tanPicks = [];
     this.arcM = null;
     this.arcBend = null;
     this.locks = {};
