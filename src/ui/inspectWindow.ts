@@ -2,6 +2,7 @@
 // and the bodies that run into each other (Interference), each pair with what is in both. In a window of its own,
 // over the model, worked out on the solids.
 
+import { identicalGroups } from "../doc/sameBodies";
 import { fmtArea, fmtMass, fmtVolume, massOf, materialOf } from "../bim/materials";
 import type { BodyProps, Interference } from "../kernel/protocol";
 import { bodiesOf, type AppContext } from "../tools/tool";
@@ -162,4 +163,34 @@ export async function showInterference(app: AppContext): Promise<void> {
     w.append(b);
   }
   w.append(el("div", "var-empty", `${pairs.length} ${tr(pairs.length === 1 ? "pair overlaps" : "pairs overlap")} - ${tr("tap one to pick its bodies.")}`));
+}
+
+/** Find Identical Bodies: the same part however placed or turned (volume, area and inertia alike), in groups. */
+export async function showIdentical(app: AppContext): Promise<void> {
+  const w = frame(tr("Identical Bodies"));
+  w.append(el("div", "var-empty", tr("Checking…")));
+  let groups: string[][];
+  try {
+    groups = identicalGroups(await app.kernel.properties(app.store.doc.features as never));
+  } catch (e) {
+    if (win === w) w.lastElementChild!.textContent = String((e as Error).message ?? e);
+    return;
+  }
+  if (win !== w) return;
+  w.lastElementChild!.remove();
+  const name = (id: string) => app.store.doc.names?.[id] ?? tr(app.result?.bodies.find((b) => b.id === id)?.name ?? id);
+  if (!groups.length) {
+    w.append(el("div", "inspect-ok", tr("No two bodies are the same.")));
+    return;
+  }
+  for (const g of groups) {
+    const b = el("button", "inspect-body inspect-pair");
+    b.append(el("div", "inspect-name", g.map(name).join(", ")));
+    b.append(row(tr("Copies"), String(g.length)));
+    b.title = tr("Pick them");
+    b.dataset.ids = g.join(",");
+    b.addEventListener("click", () => app.setSelection(g.map((body) => ({ kind: "body" as const, body }))));
+    w.append(b);
+  }
+  w.append(el("div", "var-empty", tr("The same volume, area and inertia: the same part, however placed or turned. Tap a group to pick its bodies.")));
 }

@@ -296,6 +296,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - L46 Psia kość (Szkic › Modyfikuj › Zaokrąglenie › Psia kość (pod frez)): w narożniku wewnętrznym okrągłe podcięcie o promieniu frezu, przechodzące przez dawny narożnik – kwadratowa część wchodzi do frezowanej kieszeni. Promień frezu zapamiętany. Testy: tests/dogbone.test.ts (8/8), sketch-08 nr 2046.
 - L47 Wpust i występ (Utwórz › Połączenie na wczepy / jaskółczy ogon › Rodzaj: Wpust i występ): płyta z występami (liczba, szerokość) przez drugą płytę – ta dostaje zamknięte szczeliny, z luzem. Testy: tests/tabslot.test.ts (8/8, objętości z jądra), compare-01 L47.
 - L67 Płaszczyzna styczna (Konstrukcja › Płaszczyzna › Styczna): dotyka wałka, otworu lub kuli w klikniętym miejscu; punkt i kierunek liczone dokładnie z powierzchni, nie z siatki trójkątów. Testy: tests/tangentplane.test.ts (7/7), compare-01 L67.
+- L89 Identyczne bryły (Więcej › Sprawdź › Identyczne bryły): grupy brył o tej samej objętości, polu i momentach bezwładności – ta sama część, jakkolwiek ustawiona czy obrócona; kliknięcie grupy ją zaznacza. Testy: tests/samebodies.test.ts (3/3), compare-01 L89.
 
 ## Pomysł właściciela na później (22.12.2026): analiza przepływu powietrza (aerodynamika)
 - Obok analizy nacisku (siła na powierzchnię) dodać analizę strumienia powietrza opływającego bryłę: linie prądu, ciśnienie na ścianach kolorami, opór i siła nośna (np. dla profilu skrzydła z L26, śmigła, obudowy z wentylatorem).

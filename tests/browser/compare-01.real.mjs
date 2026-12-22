@@ -430,6 +430,26 @@ await item(67, "Konstrukcja › Płaszczyzna › Styczna – dotyka walca ⌀20 
   return `a shaft ⌀20 × 30, Styczna tapped on its side: a plane through (${o.map((v) => v.toFixed(2))}), ${r.toFixed(6)} from the axis, square to the radius (normal ${n.map((v) => v.toFixed(3))})`;
 }, { sketch: false });
 
+// L89: identical bodies --------------------------------------------------------------------------------------------
+await item(89, "Więcej › Sprawdź › Identyczne bryły – dwie takie same kostki znalezione, trzecia inna nie", async () => {
+  await box(-40, { "Szerokość (X)": 20, "Głębokość (Y)": 10, "Wysokość": 5 });
+  await box(0, { "Szerokość (X)": 10, "Głębokość (Y)": 20, "Wysokość": 5 }); // the same part, turned
+  await box(40, { "Szerokość (X)": 20, "Głębokość (Y)": 10, "Wysokość": 6 }); // a millimetre higher
+  await menu(P(), "Więcej", "Sprawdź", "Identyczne bryły");
+  await P().evaluate(() => window.sg.idle(30000));
+  await sleep(1500);
+  const groups = await P().evaluate(() => [...document.querySelectorAll("button.inspect-pair")].filter((b) => b.getClientRects().length).map((b) => ({ ids: b.dataset.ids, text: b.innerText.replace(/\s+/g, " ") })));
+  const ids = await P().evaluate(() => window.sg.app.store.doc.features.filter((f) => f.type !== "sketch").map((f) => f.id));
+  const en = await P().evaluate(() => [...document.querySelectorAll(".inspect-win, .var-win, [class*=inspect]")].filter((e) => e.getClientRects().length).map((e) => e.innerText).join(" "));
+  check(groups.length === 1 && groups[0].ids.split(",").length === 2, `groups ${JSON.stringify(groups)} (bodies ${ids})`);
+  check(!/\b(the|same|copies|pick|no two)\b/i.test(en), `English: ${en.slice(0, 200)}`);
+  await click(P(), P().locator("button.inspect-pair:visible").first());
+  await sleep(600);
+  const sel = await P().evaluate(() => window.sg.app.selection.map((s) => s.body));
+  check(sel.length === 2 && groups[0].ids.split(",").every((id) => sel.includes(id)), `picked ${sel}`);
+  return `boxes 20×10×5, 10×20×5 (the same, turned) and 20×10×6: one group „${groups[0]?.text}”; tapped: both picked`;
+}, { sketch: false });
+
 const failed = t.finish([]);
 writeFileSync(join(SHOTS, ONLY.length ? `compare-01-only-${ONLY.join("-")}-results.json` : "compare-01-results.json"), JSON.stringify({ results, blocked: [...new Set(blocked)] }, null, 1));
 if (D) await D.browser.close();

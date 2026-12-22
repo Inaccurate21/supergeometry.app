@@ -66,7 +66,7 @@ import { BoltOp, fitCalculator, GearOp, StdPartOp } from "./tools/mechOps";
 import { GeneratorOp, ListPatternOp, SupportsOp } from "./tools/generatorOps";
 import { backupAll, present, restoreAll, toggleVoice, workspaces } from "./ui/extras";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
-import { showInterference, showProperties } from "./ui/inspectWindow";
+import { showIdentical, showInterference, showProperties } from "./ui/inspectWindow";
 import { showStackup } from "./ui/stackWindow";
 import { ConstructPointOp } from "./tools/axisOps";
 import { decimate, stlOf } from "./io/decimate";
@@ -2763,6 +2763,7 @@ export class App implements AppContext {
             children: [
               { id: "massProps", label: "Physical Properties", icon: "massProps", sub: "mass, volume, area, centre of mass", run: () => void showProperties(this) },
               { id: "interference", label: "Interference", icon: "interference", sub: "bodies that run into each other", run: () => void showInterference(this) },
+              { id: "identical", label: "Identical Bodies", icon: "massProps", sub: "the same part drawn more than once", run: () => void showIdentical(this) },
               { id: "stackup", label: "Tolerance stack-up", icon: "ruler", sub: "worst case and statistical, of a chain of sizes", run: () => showStackup() },
             ],
           },
