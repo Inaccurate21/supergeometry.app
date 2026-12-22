@@ -321,6 +321,16 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - L102 / L13 / P5 Stoły drukarki (Utwórz › Stoły drukarki; Więcej › Drukuj / Udostępnij › Stoły drukarki): kilka stołów zapisanych w projekcie (rozmiar, odstęp, obracanie: nie / 0°-90° / 0°-45°-90°); bryły kładzione na stół i rozkładane bez nakładania – to, co się nie mieści, trafia na następny stół (nowy, gdy trzeba), za duże są wymienione; podgląd stołu w rogu. Stół zapisany jako 3MF albo wysłany do slicera – bryły tam, gdzie je rozłożono, na Z 0. Każdy kolor ma slot filamentu (ustawiany ręcznie albo kolejno), zapisany w 3MF w dwóch plikach ustawień, które czytają slicery (także przy zwykłym eksporcie 3MF, gdy kolorów jest kilka). Testy: tests/printBeds.test.ts, tests/browser/printbeds.real.mjs (4/4).
 - L105 Ściana na stół (Utwórz › Ściana na stół): stuknięta płaska ściana kładzie się na stole – bryła obrócona i postawiona na Z 0 (krok Przesuń, cofany). Testy: tests/printBeds.test.ts (obrót), tests/browser/printfaces.real.mjs krok 1.
 - L104 Znaczniki podpór (Utwórz › Znaczniki podpór): stukane ściany „podpory tu” (zielone) albo „bez podpór” (czerwone), zapisane w projekcie; w 3MF trójkąty tych ścian są pomalowane tak, jak malują je slicery (zamiast modyfikatorów – malowanie jest dokładniejsze i slicery je czytają). Bryła z teksturą lub wypełnieniem ma inne trójkąty – jej znaczniki nie są wtedy zapisywane. Testy: tests/printBeds.test.ts, tests/browser/printfaces.real.mjs krok 2.
+- Etap 4 – analiza (Więcej › Sprawdź; okno nad modelem, wynik rysowany na modelu, znika po zamknięciu):
+  L94 Najmniejszy promień (wklęsły i wypukły każdej bryły; wpisany promień frezu – ściany ciaśniejsze na czerwono, mieszczące się na zielono; stuknięcie zaznacza czerwone ściany),
+  L97 Ciągłość krawędzi (krawędzie: czerwone załamanie G0, żółte styczne G1, zielone gładkie G2; liczby, zaznaczanie),
+  L99 Stosy otworów (otwory w jednej osi przez kilka brył, średnice i długości; różne średnice na czerwono, oś narysowana),
+  L96 Sprawdzenie symetrii (bryła z odbiciem w płaszczyźnie przez środek ⊥ X/Y/Z: procent, objętości różnic na czerwono i niebiesko),
+  L100 Sprawdź geometrię (kontrola jądra, błędne ściany/krawędzie, szczeliny, krawędzie z >2 ścianami, kilka brył w jednej, krótkie krawędzie, luźna tolerancja, wywinięcie; przycisk Napraw bryłę),
+  L93 Krzywe izoparametryczne (linie u/v na ścianach, liczba, też płaskie),
+  L98 Przegląd parametru (zmienna od–do, do 12 wartości: objętość, masa, wymiary; „Użyj” ustawia wartość; projekt się nie zmienia),
+  oraz w Wyświetlanie › Analiza: L92 Linie odbicia (lampy studia odbite w powierzchni) i L95 Dostępność frezu (z ±X/±Y/±Z albo z dowolnej z sześciu stron: zielone dostępne, czerwone zasłonięte lub odwrócone).
+  Testy: tests/inspect.test.ts (21/21), tests/reach.test.ts (7/7), tests/browser/analysis4.real.mjs (8/8; projekt testowy tests/fixtures/analysis4.super z make-analysis4.ts).
 
 ## Zgłoszone 2026-12-22: wysyłka z telefonu do slicera na laptopie przez Wi-Fi – ZATWIERDZONE 22.12, zrobione (czeka na wydanie plików odbiornika)
 Pytanie właściciela: czy telefon w tej samej sieci Wi-Fi może wysłać bryłę STEP z aplikacji tak, żeby na laptopie sam uruchomił się slicer z tym plikiem.

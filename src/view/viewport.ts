@@ -61,7 +61,7 @@ import { entityPolylines, splineHeights, splineHeightSamples } from "../sketch/c
 import { arrangement } from "../sketch/regions";
 import { CameraController, type Insets } from "./camera";
 import { AdaptiveGrid } from "./grid";
-import { analysisMaterial, curvatureOf, thicknessOf } from "./analysis";
+import { analysisMaterial, curvatureOf, reachOf, thicknessOf } from "./analysis";
 import { SCENE } from "../theme";
 
 export type PickHit =
@@ -517,7 +517,7 @@ export class Viewport {
       return;
     }
     const m = (this.anaMat ??= analysisMaterial());
-    m.uniforms.uKind.value = s.analysis === "zebra" ? 0 : s.analysis === "overhang" ? 2 : s.analysis === "draft" ? 3 : s.analysis === "thickness" ? 4 : 1;
+    m.uniforms.uKind.value = s.analysis === "zebra" ? 0 : s.analysis === "overhang" ? 2 : s.analysis === "draft" ? 3 : s.analysis === "thickness" ? 4 : s.analysis === "reflection" ? 5 : s.analysis === "access" ? 6 : 1;
     const axis = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[s.draftPull[1] as "x" | "y" | "z"] ?? [0, 0, 1];
     (m.uniforms.uPull.value as Vector3).set(axis[0], axis[1], axis[2]).multiplyScalar(s.draftPull[0] === "-" ? -1 : 1);
     m.uniforms.uDraft.value = Math.sin((Math.max(0, Math.min(30, s.draftAngle)) * Math.PI) / 180);
@@ -545,6 +545,11 @@ export class Viewport {
       if (!g.getAttribute("thick")) g.setAttribute("thick", new BufferAttribute(s.analysis === "thickness" ? thicknessOf(b.data.positions, b.data.normals, b.data.indices) : new Float32Array(b.data.positions.length / 3), 1));
       else if (s.analysis === "thickness" && !g.userData.thickDone) g.setAttribute("thick", new BufferAttribute(thicknessOf(b.data.positions, b.data.normals, b.data.indices), 1));
       if (s.analysis === "thickness") g.userData.thickDone = true;
+      // (Tool access: worked out for the side asked, again when another is.)
+      if (s.analysis === "access" && g.userData.reachFor !== s.accessFrom) {
+        g.setAttribute("reach", new BufferAttribute(reachOf(b.data.positions, b.data.normals, b.data.indices, s.accessFrom), 1));
+        g.userData.reachFor = s.accessFrom;
+      } else if (!g.getAttribute("reach")) g.setAttribute("reach", new BufferAttribute(new Float32Array(b.data.positions.length / 3), 1));
       b.mesh.material = m;
     }
     this.dirty = true;
@@ -650,6 +655,37 @@ export class Viewport {
       this.resultMesh = m;
     }
     this.requestRender();
+  }
+
+  private inspectLines: LineSegments | null = null;
+
+  /**
+   * Inspect's lines over the model (edges coloured by how smoothly faces meet, iso lines, holes' axes): segments as
+   * pairs of points, each point's colour (r, g, b 0..1); null clears them.
+   */
+  setInspectLines(segs: Float32Array | null, colors?: Float32Array): void {
+    if (this.inspectLines) {
+      this.overlay.remove(this.inspectLines);
+      this.inspectLines.geometry.dispose();
+      (this.inspectLines.material as LineBasicMaterial).dispose();
+      this.inspectLines = null;
+    }
+    if (segs && segs.length) {
+      const g = new BufferGeometry();
+      g.setAttribute("position", new Float32BufferAttribute(segs, 3));
+      if (colors) g.setAttribute("color", new Float32BufferAttribute(colors, 3));
+      const l = new LineSegments(g, new LineBasicMaterial({ color: colors ? 0xffffff : 0x2a7de1, vertexColors: !!colors, depthTest: true, transparent: true }));
+      l.renderOrder = 9;
+      l.raycast = () => {};
+      this.overlay.add(l);
+      this.inspectLines = l;
+    }
+    this.requestRender();
+  }
+
+  /** Whether Inspect's lines are shown (and how many segments). */
+  inspectLineCount(): number {
+    return this.inspectLines ? (this.inspectLines.geometry.getAttribute("position").count / 2) | 0 : 0;
   }
 
   private combLines: LineSegments | null = null;

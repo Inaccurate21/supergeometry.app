@@ -231,7 +231,9 @@ export interface Settings {
   ortho: boolean;
   shader: "shaded" | "wireframe" | "xray";
   /** Surface analysis on the bodies (Display modes): zebra stripes or a curvature map. */
-  analysis: "none" | "zebra" | "curvature" | "overhang" | "draft" | "thickness";
+  analysis: "none" | "zebra" | "curvature" | "overhang" | "draft" | "thickness" | "reflection" | "access";
+  /** Tool access: the side the cutter comes from ("any": any of the six). */
+  accessFrom: "+z" | "-z" | "+x" | "-x" | "+y" | "-y" | "any";
   /** Draft analysis: the least draft wanted (degrees) and the way the mould opens. */
   draftAngle: number;
   draftPull: "+z" | "-z" | "+y" | "-y" | "+x" | "-x";
@@ -586,6 +588,7 @@ const DEFAULTS: Settings = {
   ortho: true,
   shader: "shaded",
   analysis: "none",
+  accessFrom: "+z",
   overhangAngle: 45,
   draftAngle: 1,
   draftPull: "+z",
@@ -624,7 +627,8 @@ const CHOICES: Partial<Record<keyof Settings, readonly string[]>> = {
   // (STL was offered once: one saved as STL is STEP now, as asked.)
   slicerFormat: ["step", "3mf"],
   shader: ["shaded", "wireframe", "xray"],
-  analysis: ["none", "zebra", "curvature", "overhang", "draft", "thickness"],
+  analysis: ["none", "zebra", "curvature", "overhang", "draft", "thickness", "reflection", "access"],
+  accessFrom: ["+z", "-z", "+x", "-x", "+y", "-y", "any"],
   zebraDirection: ["vertical", "horizontal"],
   sketchAnchor: ["first", "last"],
   degrees: ["decimal", "fractional"],

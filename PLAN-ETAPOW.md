@@ -22,7 +22,7 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
 - L115 pojemniki i podstawy w siatce 42 mm, L113 łożyska do druku, L114 wielowypusty,
   L112 koła cykloidalne, koronowe, latarniowe, tarcze hipocykloidalne, L107 wzorzec pasowań do wydruku.
 
-## Etap 4 – analiza – W TOKU (zatwierdzony 22.12; razem z nim: odbiornik Wi-Fi na laptopie – zrobiony)
+## Etap 4 – analiza – ZROBIONY 22.12 (czeka na zatwierdzenie; razem z nim: odbiornik Wi-Fi na laptopie – zrobiony)
 - L94 najmniejszy promień, L92 linie odbicia, L96 sprawdzenie symetrii, L93 krzywe izoparametryczne,
   L97 ciągłość krawędzi kolorami, L99 stosy otworów, L95 dostępność frezu, L98 przegląd parametru, L100 sprawdź geometrię.
 

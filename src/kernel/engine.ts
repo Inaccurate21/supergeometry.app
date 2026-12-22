@@ -90,6 +90,7 @@ import { bearingFault, bearingPlan, cycloFault, cycloidOutline, lanternFault, la
 import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
+import { checkGeometry, edgeContinuity, faceRadii, holeStacks, isoCurves } from "./inspect";
 import { hasCurveOn, hasPointEdgeIn, mendFlatFaces, plainCopies, shapesMended } from "./health";
 import { edgesAlong, seamsAway, smoothRun } from "./seam";
 import { railLoft } from "./loftRails";
@@ -908,6 +909,49 @@ export async function query(features: Feature[], kind: string, args: unknown): P
         });
       }
       return cutList(items);
+    }
+    // Inspect › analysis (inspect.ts): {bodies?} - each over the bodies named, else all.
+    case "radii":
+      return faceRadii(ctx.bodies as Map<string, Shape3D>, a.bodies as string[] | undefined);
+    case "continuity":
+      return edgeContinuity(ctx.bodies as Map<string, Shape3D>, a.bodies as string[] | undefined, (a.angle as number) ?? 0.5);
+    case "holeStacks":
+      return holeStacks(ctx.bodies as Map<string, Shape3D>, a.bodies as string[] | undefined, (a.tol as number) ?? 0.05, !!a.all);
+    case "checkGeometry":
+      return checkGeometry(ctx.bodies as Map<string, Shape3D>, a.bodies as string[] | undefined);
+    case "isoCurves":
+      return isoCurves(ctx.bodies as Map<string, Shape3D>, a.bodies as string[] | undefined, (a.n as number) ?? 5, !!a.flat);
+    case "symmetry": {
+      // {body, axis: 0|1|2, at?}: the body against its mirror image in the plane square to that axis, through `at`
+      // (else its middle). What is only on one side or only on the other, as volumes and meshes to draw.
+      const id = a.body as string;
+      const body = ctx.bodies.get(id) as Shape3D | undefined;
+      if (!body) throw new Error("That body is not there");
+      const k = Math.max(0, Math.min(2, (a.axis as number) ?? 0));
+      const box = body.boundingBox.bounds as [Vec3, Vec3];
+      const at = typeof a.at === "number" ? a.at : (box[0][k] + box[1][k]) / 2;
+      const nrm: Vec3 = [0, 0, 0];
+      nrm[k] = 1;
+      const origin: Vec3 = [0, 0, 0];
+      origin[k] = at;
+      const mirrored = body.clone().mirror(nrm, origin) as Shape3D;
+      const vol = (x: Shape3D | null) => {
+        try {
+          return x && !isEmpty(x) ? Math.abs(measureVolume(x)) : 0;
+        } catch {
+          return 0;
+        }
+      };
+      const meshOf = (x: Shape3D | null) => {
+        if (!x || isEmpty(x) || !x.faces.length) return null;
+        const m = x.mesh({ tolerance: 0.05, angularTolerance: 0.3 });
+        return { positions: Array.from(m.vertices), indices: Array.from(m.triangles) };
+      };
+      const onlyHere = fuzzyBoolean("cut", body, mirrored) as Shape3D | null;
+      const onlyThere = fuzzyBoolean("cut", mirrored, body) as Shape3D | null;
+      const volume = vol(body);
+      const off = vol(onlyHere);
+      return { volume, at, axis: k, off, offMirror: vol(onlyThere), symmetric: volume > 0 ? Math.max(0, 1 - off / volume) : 0, meshHere: meshOf(onlyHere), meshThere: meshOf(onlyThere) };
     }
     case "compare": {
       // {a, b?, at?}: body A against body B, or against itself as it was after step number `at` (an earlier

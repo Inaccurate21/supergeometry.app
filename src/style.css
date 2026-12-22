@@ -13949,3 +13949,46 @@ body.d2-on #toast {
   border: 2px solid currentColor;
   border-top: none;
 }
+
+/* Inspect › analyses (ui/analysisWindow.ts). */
+.analysis-win .analysis-num {
+  width: 5.5em;
+}
+.analysis-swatch {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+.analysis-axes,
+.analysis-vars {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 6px;
+  margin: 4px 0;
+}
+.analysis-axes .active,
+.analysis-vars .active {
+  outline: 2px solid var(--accent, #3a7bd5);
+}
+.analysis-issue {
+  color: var(--danger, #e05050);
+}
+.analysis-table {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.analysis-tr {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 0.8fr 1.8fr auto;
+  gap: 6px;
+  align-items: center;
+}
+.analysis-th {
+  font-weight: 600;
+  opacity: 0.8;
+}

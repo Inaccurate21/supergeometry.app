@@ -226,15 +226,15 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 ### H. Analiza
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
-| L92 | Linie odbicia (mapa otoczenia) | SC, MC | ✗ | mamy zebrę i mapę krzywizny |
-| L93 | Krzywe izoparametryczne na ścianach | SC, MC | ✗ | |
-| L94 | Najmniejszy promień | SC, MC | ✗ | ważne przy frezowaniu |
-| L95 | Dostępność narzędzia (z których stron frez dojdzie) | SC, MC | ✗ | |
-| L96 | Sprawdzenie symetrii | MC | ✗ | |
-| L97 | Analiza ciągłości krawędzi (G0/G1/G2 kolorami) | SC, MC | ~ | |
-| L98 | Przegląd parametru (seria wariantów i porównanie) | SC | ✗ | |
-| L99 | Stosy otworów (otwory w osi przez kilka części) | SC | ✗ | |
-| L100 | Sprawdź geometrię (błędy B-rep) | MC | ~ | mamy „Napraw bryłę” |
+| L92 | Linie odbicia (mapa otoczenia) | SC, MC | **✓** | zrobione 22.12 (Wyświetlanie › Analiza › Linie odbicia) |
+| L93 | Krzywe izoparametryczne na ścianach | SC, MC | **✓** | zrobione 22.12 (Więcej › Sprawdź) |
+| L94 | Najmniejszy promień | SC, MC | **✓** | zrobione 22.12: wklęsły i wypukły, ściany ciaśniejsze niż frez na czerwono |
+| L95 | Dostępność narzędzia (z których stron frez dojdzie) | SC, MC | **✓** | zrobione 22.12 (Analiza › Dostępność frezu: ±X/±Y/±Z lub dowolna z sześciu stron) |
+| L96 | Sprawdzenie symetrii | MC | **✓** | zrobione 22.12: procent, różnice w kolorach |
+| L97 | Analiza ciągłości krawędzi (G0/G1/G2 kolorami) | SC, MC | **✓** | zrobione 22.12 |
+| L98 | Przegląd parametru (seria wariantów i porównanie) | SC | **✓** | zrobione 22.12: do 12 wartości, objętość, masa, wymiary, „Użyj” |
+| L99 | Stosy otworów (otwory w osi przez kilka części) | SC | **✓** | zrobione 22.12: różne średnice zaznaczone |
+| L100 | Sprawdź geometrię (błędy B-rep) | MC | **✓** | zrobione 22.12, z przejściem do „Napraw bryłę” |
 | L101 | Okno porównania z drugim plikiem | KE | ~ | = P7 |
 
 ### I. Druk 3D i produkcja
@@ -299,6 +299,7 @@ Od rana zrobione: L21, L26, L35, L41, L44, L46, L47, L67, L89, L120, L122, a L1 
 Etap 1 planu (PLAN-ETAPOW.md, druk 3D): L12, L13, L102, L104, L105.
 Etap 2 planu (bryły): L40, L42, L43, L45, L53, L55.
 Etap 3 planu (generatory do druku): L107, L112, L113, L114, L115.
+Etap 4 planu (analiza): L92–L100.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
@@ -309,12 +310,12 @@ Etap 3 planu (generatory do druku): L107, L112, L113, L114, L115.
 | E. Geometria konstrukcyjna | 2 | 2 | 0 |
 | F. Blacha i tworzywa | 0 | 4 | 5 |
 | G. Złożenia i ruch | 1 | 3 | 8 |
-| H. Analiza | 0 | 3 | 7 |
+| H. Analiza | 9 | 1 | 0 |
 | I. Druk 3D i produkcja | 4 | 2 | 4 |
 | J. Elementy gotowe i generatory | 4 | 3 | 1 |
 | K. Wygląd, widok, render | 2 | 1 | 3 |
 | L. Praca, historia, ustawienia | 0 | 3 | 1 |
-| **Razem** | **30** | **43** | **56** |
+| **Razem** | **39** | **41** | **49** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -334,7 +335,6 @@ Etap 3 planu (generatory do druku): L107, L112, L113, L114, L115.
 - **D. Powierzchnie**: L59 Powierzchnia brzegowa (boundary) z 3–4 krawędzi, L61 Dopasuj powierzchnię do krawędzi (match), L62 Powierzchnia środkowa (midsurface), L63 Morfowanie / wygładzanie (fair) powierzchni, L64 Przywróć przyciętą powierzchnię (untrim)
 - **F. Blacha i tworzywa**: L71 Przetłoczenie (bead), L73 Wciskane elementy złączne (nakrętki/kołki w blachę), L74 Kołnierz po ścieżce, L75 Perforacja (otwory w siatce na blasze), L76 Rozpoznaj blachę w zwykłej bryle
 - **G. Złożenia i ruch**: L80 Grupa sztywna, L81 Przegub „jak zbudowane” (bez przesuwania części), L83 Znajdź granice przegubu (do kolizji), L84 Wykres ruchu (położenie/prędkość w czasie) i ślad punktu, L85 Zestawy kontaktów (które części mogą się stykać), L86 Symulacja fizyczna, L87 Elastyczne podzespoły, pozy złożenia, L90 Nadpisanie masy komponentu
-- **H. Analiza**: L92 Linie odbicia (mapa otoczenia), L93 Krzywe izoparametryczne na ścianach, L94 Najmniejszy promień, L95 Dostępność narzędzia (z których stron frez dojdzie), L96 Sprawdzenie symetrii, L98 Przegląd parametru (seria wariantów i porównanie), L99 Stosy otworów (otwory w osi przez kilka części)
 - **I. Druk 3D i produkcja**: L108 Filament: warianty na drukarkę i dyszę, L109 Toczenie na tokarce (CAM), L110 Laser na ścianach zakrzywionych (walce, stożki), L111 Plasterkowanie na warstwy do lasera (section stack)
 - **J. Elementy gotowe i generatory**: L117 Konstrukcje drewniane (meble, szafki, ramy z bali)
 - **K. Wygląd, widok, render**: L121 Okluzja otoczenia (AO) w widoku, L123 Kilka widoków naraz, połączone kamery, L124 Render ze śledzeniem promieni
@@ -348,13 +348,12 @@ Etap 3 planu (generatory do druku): L107, L112, L113, L114, L115.
 - **E. Geometria konstrukcyjna**: L68 Płaszczyzna przez 2 krawędzie / przez oś i punkt / przez punkt prostopadle do linii, L69 Punkty: na ścieżce, średnia punktów, krawędź∩płaszczyzna, 3 płaszczyzny, 2 krawędzie, środek okręgu/kuli
 - **F. Blacha i tworzywa**: L72 Połączenie narożników blachy (corner join / relief), L77 Tabela gięcia (eksport) i biblioteka reguł blachy, L78 Ponowne zagięcie (refold) i odgięcie części, L79 Tworzywa: „Rest” (wybranie pod drugą część), reguły ścianek
 - **G. Złożenia i ruch**: L82 Zębatka–zębnik, krzywka jako przeguby z przełożeniem, L88 Edycja komponentu w miejscu, wyodrębnij do pliku, L91 Zapamiętaj / przywróć położenie
-- **H. Analiza**: L97 Analiza ciągłości krawędzi (G0/G1/G2 kolorami), L100 Sprawdź geometrię (błędy B-rep), L101 Okno porównania z drugim plikiem
+- **H. Analiza**: L101 Okno porównania z drugim plikiem
 - **I. Druk 3D i produkcja**: L103 Malowanie ścian na kolory filamentów / regiony druku, L106 Analiza druku (nawisy, cienkie ścianki razem)
 - **J. Elementy gotowe i generatory**: L116 Siłowniki pneumatyczne, profile aluminiowe, elementy z katalogów, L118 Ramy: zaślepka, blacha montażowa, cięcie rury pod rurę z szablonem DXF, L119 Paczki części do instalacji / biblioteka społeczności
 - **K. Wygląd, widok, render**: L125 Monitor wydajności (czas każdej cechy)
 - **L. Praca, historia, ustawienia**: L126 Foldery na osi czasu, zależności cechy, L127 Profile ustawień (zapisz/wczytaj zestaw), L129 Kursy w aplikacji (kilka minut każdy)
 
 ### Propozycja na następne kroki
-1. Średnie, bardzo przydatne: L94 najmniejszy
-   promień, L92 linie odbicia, L96 sprawdzenie symetrii, L27 przekrój siatki jako szkic.
+1. Średnie, bardzo przydatne: L27 przekrój siatki jako szkic (etap 5).
 2. Duże: L2–L4 (Parasolid XT i pliki, które go zawierają), P7 symulacja, P12 render, P10, P13, P14.

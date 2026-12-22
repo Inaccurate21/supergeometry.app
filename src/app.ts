@@ -71,6 +71,7 @@ import { GeneratorOp, ListPatternOp, SupportsOp } from "./tools/generatorOps";
 import { backupAll, present, restoreAll, toggleVoice, workspaces } from "./ui/extras";
 import { DraftOp, PipeOp } from "./tools/draftPipe";
 import { showIdentical, showInterference, showProperties } from "./ui/inspectWindow";
+import { showCheck, showContinuity, showHoleStacks, showIso, showRadii, showSweep, showSymmetry } from "./ui/analysisWindow";
 import { showStackup } from "./ui/stackWindow";
 import { ConstructPointOp } from "./tools/axisOps";
 import { decimate, stlOf } from "./io/decimate";
@@ -2835,6 +2836,14 @@ export class App implements AppContext {
               { id: "interference", label: "Interference", icon: "interference", sub: "bodies that run into each other", run: () => void showInterference(this) },
               { id: "identical", label: "Identical Bodies", icon: "massProps", sub: "the same part drawn more than once", run: () => void showIdentical(this) },
               { id: "stackup", label: "Tolerance stack-up", icon: "ruler", sub: "worst case and statistical, of a chain of sizes", run: () => showStackup() },
+              // Analysis on the solids (ui/analysisWindow.ts, kernel/inspect.ts): each in a window, drawn on the model.
+              { id: "minRadius", label: "Smallest Radius", icon: "fillet", sub: "the tightest hollow bend, against a cutter's radius", run: () => void showRadii(this) },
+              { id: "edgeContinuity", label: "Edge Continuity", icon: "zebra", sub: "edges coloured: crease, tangent, smooth bend", run: () => void showContinuity(this) },
+              { id: "holeStacks", label: "Hole Stacks", icon: "hole", sub: "holes in line through several bodies", run: () => void showHoleStacks(this) },
+              { id: "symmetry", label: "Symmetry Check", icon: "mirror", sub: "a body against its mirror image", run: () => void showSymmetry(this) },
+              { id: "checkGeometry", label: "Check Geometry", icon: "check", sub: "what the kernel finds wrong in a body", run: () => void showCheck(this, (ids) => (this.store.add({ ...this.store.newIdentity("repair"), type: "repair", bodies: ids }), this.ui.toast("Repair added to History - it notes what it fixed"))) },
+              { id: "isoCurves", label: "Iso Curves", icon: "grid", sub: "lines along each face's own directions", run: () => void showIso(this) },
+              { id: "paramSweep", label: "Parameter Sweep", icon: "variable", sub: "a variable stepped through values, the model compared", run: () => void showSweep(this) },
             ],
           },
           {
