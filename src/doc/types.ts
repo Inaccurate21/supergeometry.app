@@ -215,6 +215,8 @@ export interface SketchConstraint {
   atExpr?: (string | null)[];
   /** pattern: "turn" - the copy is the original turned `value` degrees round `at`; else moved by `at`. */
   turn?: boolean;
+  /** pattern: an ellipse's copy leans as its original does (patterns made since that was so). */
+  lean?: boolean;
   /** dim: put on by Lock (a locked circle keeps its size) - Unlock takes it off with the lock. */
   held?: boolean;
   /**

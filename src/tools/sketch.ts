@@ -7258,7 +7258,7 @@ export class SketchTool implements Tool {
     const step = this.edit.patAngle / (full ? this.edit.count : Math.max(1, this.edit.count - 1));
     return results.map((e, i) => {
       const k = Math.floor(i / sel.length) + 1;
-      const base = { id: uid(), type: "pattern" as const, curves: [sel[i % sel.length].id, e.id] };
+      const base = { id: uid(), type: "pattern" as const, curves: [sel[i % sel.length].id, e.id], ...(e.kind === "ellipse" ? { lean: true } : {}) };
       return this.kind === "patternLinear" ? { ...base, at: [this.edit.dx * k, this.edit.dy * k] as Vec2 } : { ...base, turn: true, at: this.edit.pivot ?? ([0, 0] as Vec2), value: step * k };
     });
   }

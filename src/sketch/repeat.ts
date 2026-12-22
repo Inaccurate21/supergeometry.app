@@ -70,7 +70,7 @@ export function repeatCurves(entities: SketchEntity[], r: SketchRepeat): { curve
       const id = `${REPEAT_PREFIX}${r.id}-${k}-${i}`;
       const xf = r.kind === "linear" ? translateXf(r.step![0] * k, r.step![1] * k) : rotateXf(r.at!, (turn * k * Math.PI) / 180);
       curves.push({ ...transformEntity(e, xf, true), id });
-      const base = { id: `${LINK_PREFIX}${r.id}-${k}-${i}`, type: "pattern" as const, curves: [e.id, id] };
+      const base = { id: `${LINK_PREFIX}${r.id}-${k}-${i}`, type: "pattern" as const, curves: [e.id, id], ...(e.kind === "ellipse" ? { lean: true } : {}) };
       links.push(r.kind === "linear" ? { ...base, at: [r.step![0] * k, r.step![1] * k] } : { ...base, turn: true, at: r.at!, value: turn * k });
     });
   }
