@@ -981,4 +981,37 @@ function appWith(features: any[]) {
   check("a threaded hole and a hole through the block's side, each opened and closed three times: neither moved", moved.every((d) => d < 1e-6), moved);
 }
 
+// A hole's distance from an edge typed as a variable: the hole follows it, and the other distance stays. Put somewhere
+// else by hand, it follows no more. (Only the number of the day was kept.)
+{
+  const s = appWith([...block("B", 40, 30, 20)]);
+  s.store.commit((d: any) => (d.variables = [{ name: "gap", expr: "12" }]));
+  const top = (await s.build()).bodies[0].faces.find((f: any) => f.normal[2] > 0.99);
+  const face = { body: "B", center: top.center, normal: top.normal, area: top.area, step: top.step };
+  const h: any = new HoleOp(s.app, face as any, [6, 9, 20], 0);
+  s.open(h);
+  await s.settle();
+  h.place([6, 9, 20], 0);
+  h.typed(0, 12, "gap");
+  const f = structuredClone(h.feature);
+  const { resolveDoc } = await import("../src/doc/params");
+  const at = async (gap: string) => {
+    const doc: any = { ...s.store.doc, variables: [{ name: "gap", expr: gap }], features: [...block("B", 40, 30, 20), structuredClone(f)] };
+    const problems = resolveDoc(doc);
+    const { regenerate } = await import("../src/kernel/engine");
+    const r = await regenerate(doc.features);
+    const wall = r.bodies[0].faces.find((g: any) => g.round?.hole);
+    const c = wall?.axis ?? wall?.center ?? [NaN, NaN];
+    return { problems, c: [c[0], c[1]].map((x: number) => Math.round(x * 1e4) / 1e4) };
+  };
+  const [a, b] = [await at("12"), await at("15")];
+  const along = a.c.findIndex((x, i) => Math.abs(x - b.c[i]) > 1e-3);
+  check("a hole 12 from an edge by a variable, the variable then 15: 3 further from it, as far from the other", !a.problems.length && !b.problems.length && along >= 0 && Math.abs(Math.abs(a.c[along] - b.c[along]) - 3) < 1e-3 && Math.abs(a.c[1 - along] - b.c[1 - along]) < 1e-3, { a, b, exprs: f.exprs, from: f.from });
+  h.typed(1, 8, "8");
+  const kept = structuredClone(h.feature.exprs);
+  h.place([20, 20, 20], 0);
+  check("... the other typed as a number: still following; tapped somewhere else: following nothing", kept?.["from.0.d"] !== undefined && kept?.["from.1.d"] === undefined && !Object.keys(h.feature.exprs ?? {}).some((k: string) => k.startsWith("from.")), { kept, now: h.feature.exprs });
+  s.app.setTool(null);
+}
+
 done();
