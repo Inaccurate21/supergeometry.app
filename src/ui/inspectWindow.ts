@@ -3,7 +3,7 @@
 // over the model, worked out on the solids.
 
 import { identicalGroups } from "../doc/sameBodies";
-import { fmtArea, fmtMass, fmtVolume, massOf, materialOf } from "../bim/materials";
+import { fmtArea, fmtMass, fmtVolume, bodyMass, materialOf } from "../bim/materials";
 import type { BodyProps, Interference } from "../kernel/protocol";
 import { bodiesOf, type AppContext } from "../tools/tool";
 import { fmtLen } from "../units";
@@ -95,11 +95,27 @@ export async function showProperties(app: AppContext): Promise<void> {
   const parts: { t: Mat3; kg: number; c: number[] }[] = [];
   for (const p of list) {
     const m = materialOf(app.store.doc, p.id);
-    const kg = m ? massOf(m, p.volume) : null;
+    const given = app.store.doc.massOverride?.[p.id];
+    const kg = bodyMass(app.store.doc, p.id, p.volume);
     const box = el("div", "inspect-body");
     box.append(el("div", "inspect-name", p.name));
     box.append(row(tr("Material"), m ? m.name : tr("none (More → BIM → Materials)")));
-    if (kg !== null) box.append(row(tr("Mass"), fmtMass(kg)));
+    if (kg !== null) box.append(row(tr("Mass"), `${fmtMass(kg)}${given ? ` (${tr("given")})` : ""}`));
+    // The mass given by hand (a bought part, a part not modelled inside): used in place of its material's.
+    const set = el("button", "sel-filter-btn inspect-mass-btn", tr(given ? "Change given mass…" : "Give mass…"));
+    set.addEventListener("click", async () => {
+      const got = await app.ui.dialog("Mass", [{ key: "kg", label: "Mass (kg) - empty: by material", value: given ? String(given) : "" }]);
+      if (!got) return;
+      const v = Number(String(got.kg ?? "").replace(",", "."));
+      app.store.commit((d) => {
+        d.massOverride ??= {};
+        if (v > 0) d.massOverride[p.id] = v;
+        else delete d.massOverride[p.id];
+        if (!Object.keys(d.massOverride).length) delete d.massOverride;
+      });
+      void showProperties(app);
+    });
+    box.append(set);
     box.append(row(tr("Volume"), p.volume > 0 ? fmtVolume(p.volume) : tr("open surface")));
     box.append(row(tr("Area"), fmtArea(p.area)));
     if (p.volume > 0) box.append(row(tr("Centre of mass"), xyz(p.center)));

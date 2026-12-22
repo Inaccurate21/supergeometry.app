@@ -15,7 +15,7 @@ import { textField } from "../ui/textField";
 import { trim, UNIT_LABEL, UNIT_MM, units } from "../units";
 import type { AppContext } from "../tools/tool";
 import { dataTable, fmtArea, fmtMass, fmtVolume, measureBodies } from "./bimTool";
-import { csvNumber, csvText, massOf, materialOf } from "./materials";
+import { csvNumber, csvText, bodyMass, materialOf } from "./materials";
 
 /** One row of the parts list. */
 export interface PartRow {
@@ -46,7 +46,7 @@ export function partsList(app: AppContext, props: Map<string, BodyProps>): PartR
         material: m?.name ?? "",
         volume: p.volume,
         area: p.area,
-        mass: m ? massOf(m, p.volume) : undefined,
+        mass: bodyMass(doc, b.id, p.volume) ?? undefined,
         center: p.center,
         size: [p.box[1][0] - p.box[0][0], p.box[1][1] - p.box[0][1], p.box[1][2] - p.box[0][2]],
       };

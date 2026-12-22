@@ -2021,6 +2021,14 @@ export interface ProjectDoc {
   pose?: { values: Record<string, number>; exploded?: number };
   /** Assemblies: key poses over time, played as a motion (see assembly/motion.ts). */
   motion?: import("../assembly/motion").MotionKey[];
+  /** Assemblies: bodies that move as one (see assembly/assembly9.ts). */
+  rigidGroups?: import("../assembly/assembly9").RigidGroup[];
+  /** Assemblies: poses kept by name, to go back to. */
+  poses?: import("../assembly/assembly9").NamedPose[];
+  /** Assemblies: only these bodies are checked for running into each other (missing or fewer than 2: all). */
+  contactSet?: string[];
+  /** A body's mass given (kg), in place of its material's density times its volume. */
+  massOverride?: Record<string, number>;
 }
 
 /** A version of the part: its variables' values, and the steps (of those there were) switched off in it. */

@@ -26,6 +26,13 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
   - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
+## Z etapu 9 – większe (przeniesione 22.12)
+- L84 wykres ruchu na ekranie (położenie i prędkość w czasie) – teraz jest ślad punktu na modelu i CSV.
+- L86 / P7 prawdziwa symulacja fizyczna (siły, tarcie, odbicia, przechylanie) – teraz tylko spadanie w dół aż do
+  oparcia („Upuść luźne części”).
+- L87 elastyczne podzespoły (ten sam komponent w różnych pozach w kilku miejscach).
+- L88 edycja komponentu w miejscu i wyodrębnienie do osobnego pliku.
+
 ## Z etapu 8 – większe (przeniesione 22.12)
 - L51 gięcie bryły wzdłuż osi (flex): jądro w przeglądarce nie ma zamiany bryły na NURBS (BRepBuilderAPI_NurbsConvert)
   – trzeba by dołożyć to wiązanie do własnej kompilacji jądra albo giąć przez siatkę (traci dokładność).

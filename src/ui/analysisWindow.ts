@@ -14,7 +14,7 @@ import type { Feature, Vec3 } from "../doc/types";
 import type { BodyMesh } from "../kernel/protocol";
 import { bodiesOf, type AppContext } from "../tools/tool";
 import { fmtLen } from "../units";
-import { fmtVolume, massOf, materialOf } from "../bim/materials";
+import { fmtVolume, bodyMass } from "../bim/materials";
 import { tr } from "../i18n";
 import { el } from "./ui";
 import { textField } from "./textField";
@@ -417,8 +417,8 @@ export async function showSweep(app: AppContext): Promise<void> {
         let kg = 0;
         let massed = 0;
         for (const p of props) {
-          const m = materialOf(doc, p.id);
-          if (m) (kg += massOf(m, p.volume)), massed++;
+          const m = bodyMass(doc, p.id, p.volume);
+          if (m !== null) (kg += m), massed++;
         }
         const lo = [0, 1, 2].map((k) => Math.min(...props.map((p) => p.box[0][k])));
         const hi = [0, 1, 2].map((k) => Math.max(...props.map((p) => p.box[1][k])));

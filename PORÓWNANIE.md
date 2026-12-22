@@ -210,18 +210,18 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 ### G. Złożenia i ruch
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
-| L80 | Grupa sztywna | SC | ✗ | |
-| L81 | Przegub „jak zbudowane” (bez przesuwania części) | SC | ✗ | |
-| L82 | Zębatka–zębnik, krzywka jako przeguby z przełożeniem | SC | ~ | mamy przełożenie i krzywkę |
-| L83 | Znajdź granice przegubu (do kolizji) | SC | ✗ | |
-| L84 | Wykres ruchu (położenie/prędkość w czasie) i ślad punktu | SC | ✗ | |
-| L85 | Zestawy kontaktów (które części mogą się stykać) | SC, MC | ✗ | razem z P5 |
-| L86 | Symulacja fizyczna | KE, SC | ✗ | = P5 |
-| L87 | Elastyczne podzespoły, pozy złożenia | MC | ✗ | |
+| L80 | Grupa sztywna | SC | **✓** | zrobione 22.12 (etap 9) |
+| L81 | Przegub „jak zbudowane” (bez przesuwania części) | SC | **✓** | u nas każde złącze takie jest: części zostają tam, gdzie je zamodelowano |
+| L82 | Zębatka–zębnik, krzywka jako przeguby z przełożeniem | SC | **✓** | zrobione 22.12: zębatka–zębnik ze średnicy podziałowej; krzywka i przełożenie były |
+| L83 | Znajdź granice przegubu (do kolizji) | SC | **✓** | zrobione 22.12: jedno złącze albo wszystkie naraz |
+| L84 | Wykres ruchu (położenie/prędkość w czasie) i ślad punktu | SC | ~ | 22.12: ślad punktu na modelu, długość i prędkość, CSV; bez wykresu na ekranie |
+| L85 | Zestawy kontaktów (które części mogą się stykać) | SC, MC | **✓** | zrobione 22.12 |
+| L86 | Symulacja fizyczna | KE, SC | ~ | 22.12: „Upuść luźne części” – grawitacja na próbę (spadają, aż się oprą); bez sił i odbić |
+| L87 | Elastyczne podzespoły, pozy złożenia | MC | ~ | 22.12: pozy z nazwą; elastycznych podzespołów brak |
 | L88 | Edycja komponentu w miejscu, wyodrębnij do pliku | SC | ~ | |
 | L89 | Znajdź identyczne kopie | SC | **✓** | zrobione 22.12 |
-| L90 | Nadpisanie masy komponentu | SC | ✗ | |
-| L91 | Zapamiętaj / przywróć położenie | SC, MC | ~ | |
+| L90 | Nadpisanie masy komponentu | SC | **✓** | zrobione 22.12 (Właściwości fizyczne › Podaj masę) |
+| L91 | Zapamiętaj / przywróć położenie | SC, MC | **✓** | zrobione 22.12: pozy z nazwą (Zapisz pozę, Przejdź do tej pozy) |
 
 ### H. Analiza
 | # | Funkcja | Kto | My | Uwagi |
@@ -303,6 +303,7 @@ Etap 4 planu (analiza): L92–L100.
 Etap 6 planu (drewno, CNC, laser): L48, L49, L50, L52, L110, L111; częściowo L109, L117.
 Etap 7 planu (blacha i tworzywa): L71–L77, L79; L78 nadal częściowo.
 Etap 8 planu (powierzchnie i konstrukcja): L59–L66, L68, L69; L51 (gięcie bryły) przeniesione do DO-ZROBIENIA.
+Etap 9 planu (złożenia i ruch): L80–L83, L85, L90, L91; częściowo L84, L86 (P7), L87; L88 bez zmian.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
@@ -312,13 +313,13 @@ Etap 8 planu (powierzchnie i konstrukcja): L59–L66, L68, L69; L51 (gięcie bry
 | D. Powierzchnie | 8 | 0 | 0 |
 | E. Geometria konstrukcyjna | 4 | 0 | 0 |
 | F. Blacha i tworzywa | 8 | 1 | 0 |
-| G. Złożenia i ruch | 1 | 3 | 8 |
+| G. Złożenia i ruch | 8 | 4 | 0 |
 | H. Analiza | 9 | 1 | 0 |
 | I. Druk 3D i produkcja | 6 | 3 | 1 |
 | J. Elementy gotowe i generatory | 4 | 4 | 0 |
 | K. Wygląd, widok, render | 2 | 1 | 3 |
 | L. Praca, historia, ustawienia | 0 | 3 | 1 |
-| **Razem** | **73** | **28** | **28** |
+| **Razem** | **80** | **29** | **20** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -335,7 +336,6 @@ Etap 8 planu (powierzchnie i konstrukcja): L59–L66, L68, L69; L51 (gięcie bry
 - **A. Otwieranie i zapis plików**: L2 Parasolid XT (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L6 `.3dm` z bryłami i blokami, L7 `.rvt` z kondygnacjami, L8 `.kicad_pcb` / Gerber jako płytka 3D, L9 Chmura punktów (`.ply`, `.xyz`, `.e57`): wstaw, wyrównaj, odchyłka od bryły, L10 Eksport URDF (robotyka), MJCF, SDF, L11 Eksport FBX, VRML, L15 Zapis z podpisem cyfrowym / weryfikacja podpisu, L17 Strona przeglądarki do udostępnienia (podgląd modelu w linku)
 - **B. Szkic**: L32 Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu), L37 Szkic główny dla kilku komponentów
 - **C. Bryły**: L51 Gięcie bryły wzdłuż osi (flex)
-- **G. Złożenia i ruch**: L80 Grupa sztywna, L81 Przegub „jak zbudowane” (bez przesuwania części), L83 Znajdź granice przegubu (do kolizji), L84 Wykres ruchu (położenie/prędkość w czasie) i ślad punktu, L85 Zestawy kontaktów (które części mogą się stykać), L86 Symulacja fizyczna, L87 Elastyczne podzespoły, pozy złożenia, L90 Nadpisanie masy komponentu
 - **I. Druk 3D i produkcja**: L108 Filament: warianty na drukarkę i dyszę
 - **K. Wygląd, widok, render**: L121 Okluzja otoczenia (AO) w widoku, L123 Kilka widoków naraz, połączone kamery, L124 Render ze śledzeniem promieni
 - **L. Praca, historia, ustawienia**: L128 Zgłoś problem z aplikacji
@@ -345,7 +345,7 @@ Etap 8 planu (powierzchnie i konstrukcja): L59–L66, L68, L69; L51 (gięcie bry
 - **B. Szkic**: L23 Splajn: stopień 5, z węzłami, „w tolerancji” z punktów, L24 Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności, L28 Profil obrotowy (sylwetka bryły obrotowej), L34 Rzutowanie szkicu na powierzchnię zakrzywioną, L36 Bloki w szkicu (grupa krzywych wstawiana wiele razy)
 - **C. Bryły**: L54 Siatka komórek (cell grid) jako cecha, L56 Klon bryły (powiązana kopia), L57 Wyrównaj (Align) bryłę do bryły
 - **F. Blacha i tworzywa**: L78 Ponowne zagięcie (refold) i odgięcie części
-- **G. Złożenia i ruch**: L82 Zębatka–zębnik, krzywka jako przeguby z przełożeniem, L88 Edycja komponentu w miejscu, wyodrębnij do pliku, L91 Zapamiętaj / przywróć położenie
+- **G. Złożenia i ruch**: L84 Wykres ruchu i ślad punktu (ślad jest, wykresu brak), L86 Symulacja fizyczna (tylko grawitacja na próbę), L87 Pozy złożenia (elastycznych podzespołów brak), L88 Edycja komponentu w miejscu, wyodrębnij do pliku
 - **H. Analiza**: L101 Okno porównania z drugim plikiem
 - **I. Druk 3D i produkcja**: L103 Malowanie ścian na kolory filamentów / regiony druku, L106 Analiza druku (nawisy, cienkie ścianki razem), L109 Toczenie na tokarce (CAM)
 - **J. Elementy gotowe i generatory**: L117 Konstrukcje drewniane (meble, szafki, ramy z bali), L116 Siłowniki pneumatyczne, profile aluminiowe, elementy z katalogów, L118 Ramy: zaślepka, blacha montażowa, cięcie rury pod rurę z szablonem DXF, L119 Paczki części do instalacji / biblioteka społeczności

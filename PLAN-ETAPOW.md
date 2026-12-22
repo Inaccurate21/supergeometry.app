@@ -59,10 +59,16 @@ Numery L z PORÓWNANIE.md (sekcja 4 i 7), P z DO-ZROBIENIA.md.
   Punkt: 7 rodzajów). L51 gięcie bryły nie zrobione – jądro w przeglądarce nie ma zamiany bryły na NURBS potrzebnej
   do wygięcia (DO-ZROBIENIA). Testy: surface8 45/45, przeglądarka surface8 5/5; surfaces 10/10 bez zmian.
 
-## Etap 9 – złożenia i ruch
+## Etap 9 – złożenia i ruch – ZROBIONY 22.12
 - L80 grupa sztywna, L81 przegub „jak zbudowane”, L83 granice przegubu, L84 wykres ruchu i ślad punktu,
   L85 zestawy kontaktów, L87 elastyczne podzespoły i pozy, L90 nadpisanie masy, L82, L88, L91 (dokończenie).
 - P7 / L86 symulacja fizyczna „na próbę”.
+- **Zakończony 22.12**: w Złożeniach: Grupa sztywna, Znajdź granice (jednego złącza i wszystkich), Zębatka
+  i zębnik, Ślad punktu (rysowany, długość, prędkość, CSV), Zestaw kontaktów, Zapisz pozę / Przejdź do tej pozy,
+  Upuść luźne części (grawitacja na próbę, krok Przesuń). Właściwości fizyczne › Podaj masę. L81 było już takie.
+  Częściowo: L84 (bez wykresu na ekranie), L86 (bez sił), L87 (bez elastycznych podzespołów), L88 bez zmian
+  (DO-ZROBIENIA). Testy: assembly9 17/17, przeglądarka asm9 6/6; assemblytool, joints, jointsmore, motion
+  i przeglądarka asm-render-16 (591–593) bez zmian.
 
 ## Etap 10 – widok, render, praca
 - L121 okluzja otoczenia, L123 kilka widoków, P12 / L124 render ze śledzeniem promieni, L125 czas każdej cechy,

@@ -16,7 +16,7 @@ import { icons } from "../ui/icons";
 import type { ToolPointer } from "../view/input";
 import { hitToSel, type AppContext, type Sel, type Tool } from "../tools/tool";
 import { refreshProperties } from "../ui/inspectWindow";
-import { allMaterials, assignMaterial, fmtMass, fmtVolume, massOf, MATERIAL_CLASSES, materialOf, materialRows, printable, printCost, printEstimate } from "./materials";
+import { allMaterials, assignMaterial, fmtMass, fmtVolume, bodyMass, MATERIAL_CLASSES, materialOf, materialRows, printable, printCost, printEstimate } from "./materials";
 import { settings } from "../settings";
 
 export { fmtArea, fmtMass, fmtVolume } from "./materials";
@@ -250,7 +250,7 @@ export class BimTool implements Tool {
       dot.style.background = bodyColor(colorOf(doc, b.id)) ?? "#b9bec7";
       const text = el("span", "bim-body-text");
       text.append(el("span", "bim-body-name", `${i + 1}. ${doc.names?.[b.id] ?? tr(b.name)}`), el("span", "bim-sub", m ? m.name : "No material yet"));
-      const mass = el("span", "bim-mass", m && p ? fmtMass(massOf(m, p.volume)) : p ? fmtVolume(p.volume) : "");
+      const mass = el("span", "bim-mass", p && bodyMass(doc, b.id, p.volume) !== null ? fmtMass(bodyMass(doc, b.id, p.volume)!) : p ? fmtVolume(p.volume) : "");
       row.append(dot, text, mass);
       row.addEventListener("click", () => {
         this.app.setSelection([{ kind: "body", body: b.id }]);
@@ -273,11 +273,10 @@ export class BimTool implements Tool {
     if (!sel.length) info.append(el("span", "bim-sub", "Tap a body, or its row, to give it a material."));
     else {
       const kg = sel.reduce((s, id) => {
-        const m = materialOf(doc, id);
         const p = this.props.get(id);
-        return m && p ? s + massOf(m, p.volume) : s;
+        return s + (p ? (bodyMass(doc, id, p.volume) ?? 0) : 0);
       }, 0);
-      const known = sel.every((id) => materialOf(doc, id) && this.props.get(id));
+      const known = sel.every((id) => this.props.get(id) && bodyMass(doc, id, this.props.get(id)!.volume) !== null);
       info.append(el("span", "", `${sel.length === 1 ? "1 body" : `${sel.length} bodies`} picked${known ? ` · ${fmtMass(kg)}` : ""}`));
       if (now.some(Boolean)) {
         const off = el("button", "text-btn", "Take off material");

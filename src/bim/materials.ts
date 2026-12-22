@@ -179,6 +179,14 @@ export function massOf(m: MaterialDef, volumeMM3: number): number {
   return volumeMM3 * 1e-9 * m.density;
 }
 
+/** A body's mass (kg): the one given for it, else its material's density times its volume; null with neither. */
+export function bodyMass(doc: ProjectDoc, body: string, volumeMM3: number): number | null {
+  const given = doc.massOverride?.[body];
+  if (Number.isFinite(given) && given! > 0) return given!;
+  const m = materialOf(doc, body);
+  return m ? massOf(m, volumeMM3) : null;
+}
+
 /** A mass for people: g under a kilo, kg up to a tonne, t above. */
 export function fmtMass(kg: number): string {
   if (kg < 1) return `${kg < 0.001 ? figures(kg * 1000) : trim(kg * 1000, 1)} g`;

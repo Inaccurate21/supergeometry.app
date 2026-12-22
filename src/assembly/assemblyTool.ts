@@ -6,7 +6,7 @@
 // every body where it was modelled again.
 
 import { BufferGeometry, Line, LineBasicMaterial, Vector3 } from "three";
-import type { FaceRef, ThreadFeature, Vec3 } from "../doc/types";
+import type { FaceRef, ThreadFeature, TransformFeature, Vec3 } from "../doc/types";
 import { add, cross, dot, len, norm, scale, sub } from "../geom";
 import { fmtDeg, fmtLen } from "../units";
 import type { PanelItem } from "../ui/ui";
@@ -19,6 +19,7 @@ import { duration, firstContact, motionCsv, nextAt, playTime, sorted, valuesAt, 
 import { saveFile } from "../io/save";
 import { across, apply, camTable, driverOf, effective, EXTRA, faceOfRef, turnsFirst, JOINT_NAMES, mirroredSince, mirrorsOf, newJointName, poseWithout, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 import { tr } from "../i18n";
+import { dropDistance, findLimits, momentsOf, rackRatio, rigidJoints, traceCsv, tracePath, type Trace } from "./assembly9";
 
 interface Pick {
   body: string;
@@ -40,7 +41,12 @@ export class AssemblyTool implements Tool {
   private values: Record<string, number> = {};
   /** 0 to 1: how far the bodies are pulled apart. */
   private exploded = 0;
-  private mode: "list" | "add" | "edit" = "list";
+  private mode: "list" | "add" | "edit" | "group" | "contact" | "trace" = "list";
+  /** A rigid group being picked: its parts so far. */
+  private grouping: string[] = [];
+  /** A point followed through the motion: its path, drawn. */
+  private trace: Trace | null = null;
+  private traceLine: Line | null = null;
   private first: Pick | null = null;
   private editing: string | null = null;
   private axisLine: Line | null = null;
@@ -120,6 +126,7 @@ export class AssemblyTool implements Tool {
   }
 
   exit(): void {
+    this.dropTrace();
     // (The parts stay as they were left: the app shows the project's pose while nothing is being worked on. Kept
     // first, as Exit Assemblies does: another tool picked from the bar lost an Explode slid and not kept yet.)
     this.save();
@@ -153,7 +160,7 @@ export class AssemblyTool implements Tool {
   /** The project's pose, for the app to show when Assemblies is not open (null: all as modelled). */
   static posesOf(app: AppContext): Map<string, Mat4> | null {
     const pose = app.store.doc.pose;
-    if (!pose || !app.store.doc.joints?.length) return null;
+    if (!pose || !(app.store.doc.joints?.length || app.store.doc.rigidGroups?.length)) return null;
     const t = new AssemblyTool(app);
     t.values = { ...pose.values };
     t.exploded = pose.exploded ?? 0;
@@ -186,7 +193,7 @@ export class AssemblyTool implements Tool {
    * follows it: a part dragged, or its value typed, is set the way the parts shown are moved.
    */
   private liveJoints(): Joint[] {
-    return present(this.joints, this.bodies).map((j) => this.live(j));
+    return [...present(this.joints, this.bodies).map((j) => this.live(j)), ...rigidJoints(this.app.store.doc.rigidGroups, this.bodies)];
   }
 
   private measure(body: string): { center: Vec3; size: number } | null {
@@ -203,7 +210,7 @@ export class AssemblyTool implements Tool {
     return m;
   }
 
-  private poses(): Map<string, Mat4> {
+  private poses(over?: Joint): Map<string, Mat4> {
     const bodies = this.bodies;
     const centers: Record<string, Vec3> = {};
     const sizes: Record<string, number> = {};
@@ -213,7 +220,8 @@ export class AssemblyTool implements Tool {
         if (m) (centers[b] = m.center), (sizes[b] = m.size);
       }
     }
-    return solve(this.liveJoints(), bodies, this.values, this.app.store.doc.ground, this.exploded > 0 ? { factor: this.exploded * 0.8, centers, sizes } : undefined);
+    const joints = over ? this.liveJoints().map((j) => (j.id === over.id ? { ...j, min: over.min, max: over.max } : j)) : this.liveJoints();
+    return solve(joints, bodies, this.values, this.app.store.doc.ground, this.exploded > 0 ? { factor: this.exploded * 0.8, centers, sizes } : undefined);
   }
 
   /**
@@ -251,7 +259,9 @@ export class AssemblyTool implements Tool {
 
   /** Each pair of bodies shown: how the second stands against the first (the second's move, seen from the first). */
   private standing(poses: Map<string, Mat4>): Map<string, Mat4> {
-    const ids = this.bodies.filter((b) => !this.app.view.isHidden(b));
+    // (A contact set: only its parts are asked about.)
+    const set = this.app.store.doc.contactSet;
+    const ids = this.bodies.filter((b) => !this.app.view.isHidden(b) && (!set || set.length < 2 || set.includes(b)));
     const out = new Map<string, Mat4>();
     const I: Mat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     for (let i = 0; i < ids.length; i++)
@@ -392,6 +402,29 @@ export class AssemblyTool implements Tool {
 
   tap(p: ToolPointer): void {
     const h = this.faceAt(p);
+    if (this.mode === "group") {
+      if (!h) return;
+      this.grouping = this.grouping.includes(h.body) ? this.grouping.filter((b) => b !== h.body) : [...this.grouping, h.body];
+      this.app.setSelection(this.grouping.map((body) => ({ kind: "body", body })));
+      return this.render();
+    }
+    if (this.mode === "contact") {
+      if (!h) return;
+      this.app.store.commit((d) => {
+        const now = d.contactSet ?? [];
+        const next = now.includes(h.body) ? now.filter((b) => b !== h.body) : [...now, h.body];
+        if (next.length) d.contactSet = next;
+        else delete d.contactSet;
+      });
+      this.app.setSelection((this.app.store.doc.contactSet ?? []).map((body) => ({ kind: "body", body })));
+      return this.render();
+    }
+    if (this.mode === "trace") {
+      if (!h) return;
+      this.followPoint(h.body, h.point);
+      this.mode = "list";
+      return this.render();
+    }
     if (this.mode === "add") {
       if (!h) return;
       if (!this.first) {
@@ -734,6 +767,193 @@ export class AssemblyTool implements Tool {
     saveFile(blob, `${this.app.store.doc.name} motion.${rec.ext}`);
   }
 
+  private async groupMenu(id: string): Promise<void> {
+    const g = this.app.store.doc.rigidGroups?.find((x) => x.id === id);
+    if (!g) return;
+    const what = await this.app.ui.ask(tr(g.name), g.bodies.map((b) => this.nameOf(b)).join(", "), [
+      { id: "delete", label: "Delete group" },
+      { id: "close", label: "Close", primary: true },
+    ]);
+    if (what !== "delete") return;
+    this.app.store.commit((d) => {
+      d.rigidGroups = (d.rigidGroups ?? []).filter((x) => x.id !== id);
+      if (!d.rigidGroups.length) delete d.rigidGroups;
+    });
+    this.show();
+    this.render();
+  }
+
+  private async savePose(): Promise<void> {
+    const n = (this.app.store.doc.poses?.length ?? 0) + 1;
+    const got = await this.app.ui.dialog("Save pose", [{ key: "name", label: "Name", value: `${tr("Pose")} ${n}` }]);
+    const name = String(got?.name ?? "").trim();
+    if (!got || !name) return;
+    const values = { ...this.values };
+    this.app.store.commit((d) => {
+      d.poses ??= [];
+      const i = d.poses.findIndex((q) => q.name === name);
+      if (i >= 0) d.poses[i] = { name, values };
+      else d.poses.push({ name, values });
+    });
+    this.render();
+  }
+
+  private async poseMenu(i: number): Promise<void> {
+    const q = this.app.store.doc.poses?.[i];
+    if (!q) return;
+    const what = await this.app.ui.ask(q.name, "", [
+      { id: "go", label: "Go to this pose", primary: true },
+      { id: "now", label: "Set to the pose now" },
+      { id: "delete", label: "Delete" },
+      { id: "close", label: "Close" },
+    ]);
+    if (what === "go") {
+      this.values = { ...q.values };
+      this.show();
+      this.save();
+    } else if (what === "now") {
+      const values = { ...this.values };
+      this.app.store.commit((d) => void (d.poses![i] = { ...d.poses![i], values }));
+    } else if (what === "delete") {
+      this.app.store.commit((d) => {
+        d.poses!.splice(i, 1);
+        if (!d.poses!.length) delete d.poses;
+      });
+    }
+    this.render();
+  }
+
+  /** Every joint that moves one way: its limits found. */
+  private limitsOfAll(): void {
+    const js = this.joints.filter((j) => j.type !== "fixed" && !EXTRA[j.type] && !j.drive);
+    if (!js.length) return this.app.ui.toast("No joint to find limits of", "error");
+    for (const j of js) this.findLimitsOf(this.joints.find((x) => x.id === j.id)!);
+  }
+
+  /** A joint run each way from where it is until its parts run into something: its limits set there. */
+  private findLimitsOf(j: Joint): void {
+    const turns = turnsFirst(j.type);
+    const keep = { ...this.values };
+    const free: Joint = { ...j, min: undefined, max: undefined };
+    const start = effective(this.liveJoints(), this.values)[j.id] ?? 0;
+    const base = this.standing(this.poses(free));
+    const already = this.clashes(base);
+    const size = Math.max(1, ...[j.a, j.b].map((b) => this.measure(b)?.size ?? 0));
+    const reach = turns ? 360 : 4 * size;
+    const blocked = (v: number) => {
+      this.values = { ...keep, [j.id]: v };
+      return this.clashes(this.standing(this.poses(free)), base, already).size > 0;
+    };
+    let [lo, hi] = findLimits(blocked, start, turns ? 2 : Math.max(0.25, reach / 200), reach, turns ? 0.1 : 0.02);
+    // (A slide counts as in the other part only past the contact tolerance: taken back, it stops touching.)
+    if (!turns) {
+      if (lo > start - reach + 1e-9) lo = Math.min(start, lo + CONTACT_TOL);
+      if (hi < start + reach - 1e-9) hi = Math.max(start, hi - CONTACT_TOL);
+    }
+    this.values = keep;
+    const round = (v: number) => Math.round(v * 100) / 100;
+    const openLo = lo <= start - reach + 1e-9;
+    const openHi = hi >= start + reach - 1e-9;
+    if (openLo && openHi) {
+      this.show();
+      return this.app.ui.toast("Nothing is in its way all round: no limits set");
+    }
+    this.patch(j.id, { min: openLo ? undefined : round(lo), max: openHi ? undefined : round(hi) });
+    const f = (v: number) => (turns ? fmtDeg(v) : fmtLen(v));
+    this.app.ui.toast(`Limits: ${openLo ? "—" : f(lo)} to ${openHi ? "—" : f(hi)}`);
+  }
+
+  /** Rack and pinion: the slide moves the pinion's pitch circle's length for each turn (the ratio set from its size). */
+  private async rackAndPinion(j: Joint, lead: Joint): Promise<void> {
+    const got = await this.app.ui.dialog("Rack and pinion", [{ key: "d", label: "Pinion's pitch diameter (mm)", value: "20" }]);
+    const d = Number(String(got?.d ?? "").replace(",", "."));
+    if (!got || !(d > 0)) return;
+    // A slide following the hinge: mm a degree; a hinge following the slide: degrees a mm.
+    const ratio = j.type === "slide" && lead.type === "hinge" ? rackRatio(d) : 1 / rackRatio(d);
+    this.patch(j.id, { drive: { joint: lead.id, ratio: Math.round(ratio * 1e6) / 1e6 } });
+  }
+
+  /** A point of a part followed through the motion: its path drawn, how far and how fast it goes said. */
+  private followPoint(body: string, at: Vec3): void {
+    const end = duration(this.keys);
+    if (!(end > 0)) return this.app.ui.toast("Add key poses first: the point is followed through the motion", "error");
+    const keep = { ...this.values };
+    const now = this.poses().get(body);
+    // (Where it is on the part as modelled: the tap is on the part as it stands now.)
+    const local = now ? apply(inverse(now), at) : at;
+    const trace = tracePath(momentsOf(end, 30), (t) => {
+      this.values = valuesAt(this.keys, t);
+      const m = this.poses().get(body);
+      return m ? apply(m, local) : local;
+    });
+    this.values = keep;
+    this.show();
+    this.trace = trace;
+    this.drawTrace();
+    this.app.ui.toast(`Path ${fmtLen(trace.length)} long, fastest ${fmtLen(trace.topSpeed)}/s`);
+  }
+
+  private dropTrace(): void {
+    if (!this.traceLine) return;
+    this.app.view.overlay.remove(this.traceLine);
+    this.traceLine.geometry.dispose();
+    (this.traceLine.material as LineBasicMaterial).dispose();
+    this.traceLine = null;
+  }
+
+  private drawTrace(): void {
+    this.dropTrace();
+    if (!this.trace) return;
+    const g = new BufferGeometry().setFromPoints(this.trace.points.map((p) => new Vector3(...p)));
+    this.traceLine = new Line(g, new LineBasicMaterial({ color: 0x35c3ff, depthTest: false, transparent: true }));
+    this.traceLine.renderOrder = 10;
+    this.app.view.overlay.add(this.traceLine);
+    this.app.view.requestRender?.();
+  }
+
+  /**
+   * Gravity, to try: each part no joint holds and that does not stand still falls straight down until it rests on
+   * what is under it, or on the floor (the lowest of the other parts' bottoms; none: 0). Kept as a Move step each.
+   */
+  private dropFree(): void {
+    const held = new Set(this.liveJoints().flatMap((j) => [j.a, j.b]));
+    const shown = this.bodies.filter((b) => !this.app.view.isHidden(b));
+    const loose = shown.filter((b) => !held.has(b) && b !== this.app.store.doc.ground);
+    if (!loose.length) return this.app.ui.toast("Every part is held by a joint: nothing to drop", "error");
+    const lows = new Map(shown.map((b) => [b, this.solid(b)?.lo[2] ?? 0]));
+    const moved: { body: string; d: number }[] = [];
+    // Lowest first: what rests at the bottom is under what falls onto it.
+    const order = [...loose].sort((a, b) => (lows.get(a) ?? 0) - (lows.get(b) ?? 0));
+    const placed = new Map<string, number>();
+    for (const body of order) {
+      const me = this.solid(body);
+      if (!me) continue;
+      const others = shown.filter((b) => b !== body);
+      const floor = others.length ? Math.min(...others.map((b) => (lows.get(b) ?? 0) - (placed.get(b) ?? 0))) : 0;
+      const size = Math.max(1, me.hi[2] - me.lo[2]);
+      const hits = (d: number) =>
+        others.some((o) => {
+          const so = this.solid(o);
+          if (!so) return false;
+          // The other part as it now is (dropped already, if it was), seen from this one dropped d.
+          const m: Mat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, d - (placed.get(o) ?? 0), 1];
+          return penetrates(me, so, m, CONTACT_TOL);
+        });
+      const lowest = Math.min(floor, me.lo[2]);
+      let d = dropDistance(hits, me.lo[2], lowest, Math.max(0.5, size / 20), 0.01);
+      // (Stopped by a part: it counts as in it only past the contact tolerance - taken back, it sits on it.)
+      if (d < me.lo[2] - lowest - 1e-6) d = Math.max(0, d - CONTACT_TOL);
+      placed.set(body, d);
+      if (d > 1e-6) moved.push({ body, d });
+    }
+    if (!moved.length) return this.app.ui.toast("The parts rest already");
+    // (One step to undo for all of them.)
+    const steps = moved.map((m) => ({ ...this.app.store.newIdentity("transform", "Dropped"), type: "transform", bodies: [m.body], copy: false, op: { kind: "move", translate: [0, 0, -Math.round(m.d * 1000) / 1000] } }) as TransformFeature);
+    steps.forEach((f, i) => (f.name = `${f.name.replace(/\d+$/, "")}${String(Number(f.name.match(/\d+$/)?.[0] ?? 1) + i).padStart(2, "0")}`));
+    this.app.store.commit((d) => void d.features.push(...steps));
+    this.app.ui.toast(`${moved.length} part(s) dropped until they rest`);
+  }
+
   /** Stepped through 30 times a second: the first moment two parts run into each other, shown there. */
   private checkContact(): void {
     let stood = new Map<string, Mat4>();
@@ -765,6 +985,52 @@ export class AssemblyTool implements Tool {
   private render(): void {
     const ui = this.app.ui;
     const joints = this.joints;
+    if (this.mode === "group") {
+      ui.setHint("Tap the parts that move as one (tap again to leave one out), then Make group.");
+      ui.showPanel({
+        title: "Rigid group",
+        items: [
+          { type: "chips", label: "Parts", empty: "None yet", chips: this.grouping.map((b) => ({ label: this.nameOf(b), onClick: () => ((this.grouping = this.grouping.filter((x) => x !== b)), this.render()) })) },
+          {
+            type: "button",
+            label: "Make group",
+            icon: "check",
+            primary: true,
+            onClick: () => {
+              if (this.grouping.length < 2) return ui.toast("Tap two parts or more", "error");
+              const bodies = [...this.grouping];
+              this.app.store.commit((d) => {
+                d.rigidGroups ??= [];
+                d.rigidGroups.push({ id: `group-${Date.now().toString(36)}`, name: `Group ${d.rigidGroups.length + 1}`, bodies });
+              });
+              this.grouping = [];
+              this.app.setSelection([]);
+              this.toList();
+            },
+          },
+        ],
+        onDone: () => ((this.grouping = []), this.app.setSelection([]), this.toList()),
+      });
+      return;
+    }
+    if (this.mode === "contact") {
+      const set = this.app.store.doc.contactSet ?? [];
+      ui.setHint("Tap the parts that may run into each other (tap again to leave one out). None or one: all parts are checked.");
+      ui.showPanel({
+        title: "Contact set",
+        items: [
+          { type: "chips", label: "Checked", empty: "All parts", chips: set.map((b) => ({ label: this.nameOf(b), onClick: () => undefined })) },
+          { type: "button", label: "Check all parts", onClick: () => (this.app.store.commit((d) => void delete d.contactSet), this.app.setSelection([]), this.render()) },
+        ],
+        onDone: () => (this.app.setSelection([]), this.toList()),
+      });
+      return;
+    }
+    if (this.mode === "trace") {
+      ui.setHint("Tap the point of a part to follow through the motion.");
+      ui.showPanel({ title: "Trace a point", items: [], onDone: () => this.toList() });
+      return;
+    }
     if (this.mode === "add") {
       ui.setHint(this.first ? "Now tap a face of the part it moves against." : "Tap a face of the first part. A round face or a flat one gives the joint its line.");
       ui.showPanel({
@@ -811,6 +1077,7 @@ export class AssemblyTool implements Tool {
           items.push({ type: "number", label: "To", value: j.max ?? 0, kind: turns ? "angle" : "length", onInput: (v) => this.patch(j.id, { max: Math.max(v, j.min ?? v) }) });
         }
         items.push({ type: "button", label: "Flip", icon: "flip", onClick: () => this.patch(j.id, { axis: scale(j.axis, -1) }) });
+        if (!EXTRA[j.type]) items.push({ type: "button", label: "Find limits", icon: "interference", onClick: () => this.findLimitsOf(j) });
         if (others.length) {
           items.push({ type: "choice", label: "Follows", list: true, options: [{ id: "", label: "Nothing" }, ...others.map((x) => ({ id: x.id, label: x.name }))], value: j.drive?.joint ?? "", onChange: (id) => this.patch(j.id, { drive: id ? { joint: id, ratio: j.drive?.ratio ?? 1 } : undefined }) });
           const lead = j.drive ? joints.find((x) => x.id === j.drive!.joint) : undefined;
@@ -818,6 +1085,8 @@ export class AssemblyTool implements Tool {
           if (j.drive && j.type === "slide" && lead?.type === "hinge")
             items.push({ type: "toggle", label: "Cam (rides on its outline)", value: !!j.drive.cam, onChange: (on) => (on ? this.makeCam(j, lead) : this.patch(j.id, { drive: { joint: j.drive!.joint, ratio: j.drive!.ratio } })) });
           if (j.drive && !j.drive.cam) items.push({ type: "number", label: "Ratio", value: j.drive.ratio, kind: "number", onInput: (v) => v && this.patch(j.id, { drive: { joint: j.drive!.joint, ratio: v } }) });
+          if (j.drive && !j.drive.cam && lead && ((j.type === "slide" && lead.type === "hinge") || (j.type === "hinge" && lead.type === "slide")))
+            items.push({ type: "button", label: "Rack and pinion…", icon: "assembly", onClick: () => void this.rackAndPinion(j, lead) });
         }
       }
       // A joint that moves nothing says why: a part of it gone, or the two held already through other joints (a
@@ -866,10 +1135,30 @@ export class AssemblyTool implements Tool {
       { type: "button", label: "Add joint", icon: "assembly", primary: !joints.length, onClick: () => (this.home(), (this.mode = "add"), (this.first = null), this.render()) },
       { type: "chips", label: "Joints", empty: "None yet", chips: joints.map((x) => ({ label: `${tr(x.name)} · ${tr(JOINT_NAMES[x.type])}`, title: `${this.nameOf(x.a)} ${tr("and")} ${this.nameOf(x.b)}`, onClick: () => this.open(x.id) })) },
     ];
+    const groups = this.app.store.doc.rigidGroups ?? [];
+    items.push({ type: "button", label: "Rigid group…", icon: "assembly", onClick: () => ((this.mode = "group"), (this.grouping = []), this.render()) });
+    if (groups.length)
+      items.push({
+        type: "chips",
+        label: "Rigid groups",
+        chips: groups.map((g) => ({
+          label: `${tr(g.name)} (${g.bodies.length})`,
+          title: g.bodies.map((b) => this.nameOf(b)).join(", "),
+          onClick: () => void this.groupMenu(g.id),
+        })),
+      });
+    items.push({ type: "button", label: "Drop loose parts", icon: "move", onClick: () => this.dropFree() });
     if (joints.length) {
       items.push({ type: "slider", label: "Explode", value: Math.round(this.exploded * 100), min: 0, max: 100, step: 1, show: (v) => `${v}%`, onInput: (v) => ((this.exploded = v / 100), this.show()) });
       if (held.length > 1) items.push({ type: "choice", label: "Stands still", list: true, options: held.map((b) => ({ id: b, label: this.nameOf(b) })), value: ground, onChange: (id) => (this.app.store.commit((d) => void (d.ground = id)), this.show(), this.render()) });
       items.push({ type: "toggle", label: "Stop on contact", value: stopOnContact, onChange: (on) => ((stopOnContact = on), this.render()) });
+      const set = this.app.store.doc.contactSet ?? [];
+      items.push({ type: "button", label: set.length >= 2 ? `Contact set (${set.length})` : "Contact set…", icon: "interference", onClick: () => ((this.mode = "contact"), this.app.setSelection(set.map((body) => ({ kind: "body", body }))), this.render()) });
+      if (!this.playing) items.push({ type: "button", label: "Find limits of all", icon: "interference", onClick: () => this.limitsOfAll() });
+      // Poses kept by name.
+      const poses = this.app.store.doc.poses ?? [];
+      items.push({ type: "button", label: "Save pose…", icon: "plus", onClick: () => void this.savePose() });
+      if (poses.length) items.push({ type: "chips", label: "Poses", chips: poses.map((q, i) => ({ label: q.name, onClick: () => void this.poseMenu(i) })) });
       // Motion: key poses over time.
       const keys = this.keys;
       items.push({ type: "button", label: "Add key pose", icon: "plus", onClick: () => this.addKey() });
@@ -908,6 +1197,12 @@ export class AssemblyTool implements Tool {
           });
           items.push({ type: "button", label: "Record video", icon: "record", onClick: () => void this.record() });
           items.push({ type: "button", label: "Check collisions", icon: "interference", onClick: () => this.checkContact() });
+          items.push({ type: "button", label: "Trace a point", icon: "point", onClick: () => ((this.mode = "trace"), this.render()) });
+          if (this.trace) {
+            const tr0 = this.trace;
+            items.push({ type: "button", label: "Point path (CSV)", icon: "sheet", onClick: () => saveFile(new Blob([traceCsv(tr0)], { type: "text/csv" }), `${this.app.store.doc.name} path.csv`) });
+            items.push({ type: "button", label: "Clear path", onClick: () => ((this.trace = null), this.dropTrace(), this.render()) });
+          }
           items.push({
             type: "button",
             label: "Values over time (CSV)",
