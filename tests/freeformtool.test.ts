@@ -560,4 +560,20 @@ function pullArrow(A: App, i: number, px: number) {
   check("a freeform just opened has nothing to lose; with a face pulled it has", before === false && t.unkept === true, [before, t.unkept]);
 }
 
+// Another freeform joined into the one being edited: its cage comes in as it is, and when a size in it followed a
+// variable the message says that is over. (It stopped following without a word.)
+{
+  const cage = () => boxCage([20, 20, 20], 2);
+  const said = async (exprs?: Record<string, string>) => {
+    const A = makeApp([{ id: "F", name: "F", type: "freeform", cage: cage() }, { id: "G", name: "G", type: "freeform", cage: cage(), thickness: 2, ...(exprs ? { exprs } : {}) }]);
+    await A.build();
+    A.open(new FreeformTool(A.app, { feature: editedStep(A.store.features, "F") as any }));
+    const n = A.log.toasts.length;
+    const took = (A.tool as any).takeIn("G");
+    return took ? A.log.toasts.slice(n).join(" | ") : "not taken";
+  };
+  const [plain, following] = [await said(), await said({ thickness: "wall" })];
+  check("a freeform joined in: says its sizes no longer follow a variable, only when one did", /is part of this shape/.test(plain) && !/variable/.test(plain) && /followed a variable are fixed/.test(following), [plain, following]);
+}
+
 done();
