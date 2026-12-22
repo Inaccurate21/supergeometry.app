@@ -7,8 +7,9 @@
 // bodies come in instead. Any step we have nothing the same of, and the design comes in as exact bodies: `refused`
 // says which.
 
-import type { AxisRef, EdgeRef, FaceRef, Feature, PlaneDef, RegionRef, Vec3 } from "../doc/types";
+import type { AxisRef, EdgeRef, FaceRef, Feature, PathRef, PlaneDef, RegionRef, Vec3 } from "../doc/types";
 import { arrangement, regionRef } from "../sketch/regions";
+import { evalPrim } from "../sketch/curves";
 import { formulaOf, parameterTable, variablesFor, type F3dParam, type F3dParameters, type MadeSketch } from "./f3dSketch";
 import type { Variable } from "../doc/types";
 
@@ -136,8 +137,11 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
     }
     return null;
   };
-  // A plane a step names: an origin plane, or one whose geometry the file keeps (cm).
-  const planeOf = (r: { origin?: string | null; geometry?: { type?: string; origin?: number[]; normal?: number[]; uDirection?: number[] } } | undefined): PlaneDef | null => {
+  // A plane a step names: an origin plane, one whose geometry the file keeps (cm), or a construction plane of the
+  // timeline's.
+  const planesAt = new Map<number, PlaneDef>();
+  const planeOf = (r: { origin?: string | null; timeline_index?: number | null; geometry?: { type?: string; origin?: number[]; normal?: number[]; uDirection?: number[] } } | undefined): PlaneDef | null => {
+    if (!r?.geometry && typeof r?.timeline_index === "number" && planesAt.has(r.timeline_index)) return planesAt.get(r.timeline_index)!;
     const g = r?.geometry;
     if (g?.origin?.length === 3 && g.normal?.length === 3 && (!g.type || g.type === "Plane")) {
       const n = g.normal;
@@ -151,6 +155,15 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
     if (o === "XZ") return { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 1, 0] };
     if (o === "YZ") return { origin: [0, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] };
     return null;
+  };
+  // A path a step names: lines and curves of one sketch (each as the file names it).
+  const pathOf = (v: unknown): Extract<PathRef, { kind: "sketch" }> | null => {
+    const items = Array.isArray(v) ? (v as { entity?: { kind?: string; sketch_timeline_index?: number; id?: string } }[]) : [];
+    if (!items.length) return null;
+    const ti = items[0].entity?.sketch_timeline_index;
+    const on = typeof ti === "number" ? byIndex.get(ti) : undefined;
+    if (!on || items.some((it) => it.entity?.kind !== "sketch_entity" || it.entity.sketch_timeline_index !== ti || !it.entity.id || !on.sketch.entities.some((e) => e.id === it.entity!.id))) return null;
+    return { kind: "sketch", sketch: on.id, entities: items.map((it) => it.entity!.id!) };
   };
   // The box round a body moved by `m` (a point's map).
   const movedBox = (box: number[], m: (p: number[]) => number[]) => {
@@ -202,6 +215,12 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
     // (After the timeline's marker: the file's bodies are as they were before them.)
     if ((st as { isRolledBack?: boolean }).isRolledBack) {
       later++;
+      continue;
+    }
+    if (type === "ConstructionPlane") {
+      // (Nothing of a body - but split and mirror steps name it: kept where it is.)
+      const g = planeOf({ geometry: d.geometry as { type?: string; origin?: number[]; normal?: number[]; uDirection?: number[] } | undefined });
+      if (g && typeof st.index === "number") planesAt.set(st.index, g);
       continue;
     }
     if (NOTHING.has(type)) continue;
@@ -395,14 +414,20 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const ops: Record<string, "new" | "join" | "cut" | "intersect"> = { NewBodyFeatureOperation: "new", JoinFeatureOperation: "join", CutFeatureOperation: "cut", IntersectFeatureOperation: "intersect" };
       const mode = ops[String(d.operation)];
       if (!mode) return { refused: `${name}: ${String(d.operation ?? "its operation")}` };
-      if ((d.centerLineOrRails as unknown[] | undefined)?.length || d.isClosed || d.isSolid === false) return { refused: `${name}: its rails, ends or surface` };
+      if (d.isSolid === false) return { refused: `${name}: its rails, ends or surface` };
+      // A centre line, or rails along its sides: sketch paths.
+      const along = ((d.centerLineOrRails as unknown[] | undefined) ?? []).map(pathOf);
+      if (along.some((a) => !a)) return { refused: `${name}: its rails, ends or surface` };
+      const centre = !!d["centerLineOrRails.isCenterLine"];
+      if (centre && along.length > 1) return { refused: `${name}: its rails, ends or surface` };
       const secs = [...((d.loftSections as { endCondition?: { _type?: string }; entity?: { kind?: string; sketch_timeline_index?: number }; index?: number; _f3d_profile_loops?: unknown }[] | undefined) ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
       if (secs.length < 2) return { refused: `${name}: its profiles` };
       // Each profile: its sketch's shape outlined by its loops (as an extrusion's).
       const sections: { kind: "profile"; sketch: string; regions: RegionRef[] }[] = [];
       const outlines: { sketch: MadeSketch; poly: [number, number][] }[] = [];
       for (const sec of secs) {
-        if (sec.endCondition?._type && sec.endCondition._type !== "LoftFreeEndCondition") return { refused: `${name}: how it meets a profile` };
+        const end = sec.endCondition?._type;
+        if (end && !["LoftFreeEndCondition", "LoftTangentEndCondition", "LoftSmoothEndCondition"].includes(end)) return { refused: `${name}: how it meets a profile` };
         const got = shapesOf({ profile: sec.entity, _f3d_profile_loops: sec._f3d_profile_loops }, name);
         if ("refused" in got) return got;
         if (got.regions.length !== 1) return { refused: `${name}: its profiles` };
@@ -410,7 +435,25 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
         outlines.push({ sketch: got.sk.sketch, poly: got.outline });
       }
       const id = newId("loft");
-      out.push({ at: st.index ?? Infinity, f: { id, name, type: "loft", sections, ruled: false, mode } as Feature });
+      const cont = (c?: string) => (c === "LoftTangentEndCondition" ? "g1" : c === "LoftSmoothEndCondition" ? "g2" : undefined);
+      const startContinuity = cont(secs[0].endCondition?._type);
+      const endContinuity = cont(secs[secs.length - 1].endCondition?._type);
+      out.push({
+        at: st.index ?? Infinity,
+        f: {
+          id,
+          name,
+          type: "loft",
+          sections,
+          ruled: false,
+          mode,
+          ...(d.isClosed ? { closed: true } : {}),
+          ...(centre && along[0] ? { guide: along[0] } : {}),
+          ...(!centre && along.length ? { rails: along as PathRef[] } : {}),
+          ...(startContinuity ? { startContinuity } : {}),
+          ...(endContinuity ? { endContinuity } : {}),
+        } as Feature,
+      });
       if (mode === "new") {
         // (Its box: round its profiles' sketches' boxes.)
         const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
@@ -463,6 +506,98 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const expr = formulaOf(p, known);
       if (expr) exprs.push(expr);
       out.push({ at: st.index ?? Infinity, f: { id: newId("shell"), name, type: "shell", body, faces, thickness, ...(expr ? { exprs: { thickness: expr } } : {}) } as Feature });
+      continue;
+    }
+    if (type === "SweepFeature") {
+      const ops: Record<string, "new" | "join" | "cut" | "intersect"> = { NewBodyFeatureOperation: "new", JoinFeatureOperation: "join", CutFeatureOperation: "cut", IntersectFeatureOperation: "intersect" };
+      const mode = ops[String(d.operation)];
+      if (!mode) return { refused: `${name}: ${String(d.operation ?? "its operation")}` };
+      if (d.isSolid === false || d.guideRail) return { refused: `${name}: its rails, ends or surface` };
+      if (Math.abs(Number((d.taperAngle as F3dParam | undefined)?.value ?? 0)) > 1e-9) return { refused: `${name}: a taper` };
+      const reach = Number((d.distanceOne as F3dParam | undefined)?.value ?? 1);
+      if (Math.abs(reach - 1) > 1e-9 || Math.abs(Number((d.distanceTwo as F3dParam | undefined)?.value ?? 0)) > 1e-9) return { refused: `${name}: its extent` };
+      const path = pathOf(d.path);
+      if (!path) return { refused: `${name}: its path` };
+      const shapes = shapesOf(d, name);
+      if ("refused" in shapes) return shapes;
+      const twist = (Number((d.twistAngle as F3dParam | undefined)?.value ?? 0) * 180) / Math.PI;
+      const id = newId("sweep");
+      out.push({ at: st.index ?? Infinity, f: { id, name, type: "sweep", source: { kind: "profile", sketch: shapes.sk.id, regions: shapes.regions }, path, mode, ...(Math.abs(twist) > 1e-9 ? { twist } : {}), ...(d.orientation === "ParallelOrientationType" ? { orientation: "parallel" } : {}) } as Feature });
+      // (Its box: round the path's sketch and the profile's - near enough.)
+      if (mode === "new") {
+        const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+        const grow3 = (sk: MadeSketch, pts: number[][]) => {
+          const pl = sk.plane;
+          const y = cross(pl.normal, pl.xDir);
+          for (const [u, v] of pts) for (let k = 0; k < 3; k++) ((box[k] = Math.min(box[k], pl.origin[k] + pl.xDir[k] * u + y[k] * v)), (box[k + 3] = Math.max(box[k + 3], pl.origin[k] + pl.xDir[k] * u + y[k] * v)));
+        };
+        grow3(shapes.sk.sketch, shapes.outline);
+        const pathSk = [...byIndex.values()].find((b) => b.id === path.sketch)!.sketch;
+        grow3(pathSk, arrangement(pathSk.entities.filter((e) => path.entities.includes(e.id))).prims.flatMap((pr) => [0, 0.25, 0.5, 0.75, 1].map((t) => evalPrim(pr, t))));
+        const r = Math.max(...shapes.outline.map(([u, v]) => Math.hypot(u, v)));
+        bodies.push({ id, box: grow(box, r), at: st.index ?? -1 });
+      }
+      continue;
+    }
+    if (type === "HoleFeature") {
+      const pos = d.position as number[] | undefined;
+      const dir = d.direction as number[] | undefined;
+      if (pos?.length !== 3 || dir?.length !== 3) return { refused: `${name}: where it is` };
+      const kinds: Record<string, "none" | "counterbore" | "countersink"> = { SimpleHoleType: "none", CounterboreHoleType: "counterbore", CountersinkHoleType: "countersink" };
+      const head = kinds[String(d.holeType ?? "SimpleHoleType")];
+      if (!head) return { refused: `${name}: ${String(d.holeType)}` };
+      const val = (k: string) => Number((d[k] as F3dParam | undefined)?.value ?? NaN) * CM;
+      const diameter = val("holeDiameter");
+      if (!(diameter > 0)) return { refused: `${name}: its size` };
+      const ext = (d.extentDefinition ?? {}) as { _type?: string; distance?: F3dParam };
+      const through = ext._type === "AllExtentDefinition" || ext._type === "ThroughAllExtentDefinition";
+      const depth = through ? 0 : Number(ext.distance?.value ?? NaN) * CM;
+      if (!through && !(depth > 0)) return { refused: `${name}: its extent` };
+      if (head === "countersink" && Math.abs(Number((d.countersinkAngle as F3dParam | undefined)?.value ?? Math.PI / 2) - Math.PI / 2) > 1e-6) return { refused: `${name}: its head` };
+      // (A thread drawn in it is only drawn; one modelled is not ours.)
+      const ti = (d.threadInfo ?? (d.thread as { threadInfo?: unknown } | undefined)?.threadInfo) as { threadPitch?: number; threadDesignation?: string } | undefined;
+      if ((d.thread as { isModeled?: boolean } | undefined)?.isModeled) return { refused: `${name}: a modelled thread` };
+      const at = pos.map((v) => v * CM) as Vec3;
+      const l = Math.hypot(dir[0], dir[1], dir[2]);
+      const into = dir.map((v) => v / l);
+      const face = (await facesOf([{ kind: "face", point_on_face: pos, normal_at_point: into.map((v) => -v) }]))?.[0];
+      if (!face) return { refused: `${name}: the face it goes into` };
+      const tip = (Number((d.tipAngle as F3dParam | undefined)?.value ?? 0) * 180) / Math.PI;
+      const headDiameter = head === "counterbore" ? val("counterboreDiameter") : head === "countersink" ? val("countersinkDiameter") : 0;
+      const headDepth = head === "counterbore" ? val("counterboreDepth") : 0;
+      if (head !== "none" && !(headDiameter > diameter)) return { refused: `${name}: its head` };
+      if (head === "counterbore" && !(headDepth > 0)) return { refused: `${name}: its head` };
+      out.push({
+        at: st.index ?? Infinity,
+        f: {
+          id: newId("hole"),
+          name,
+          type: "hole",
+          face,
+          at,
+          diameter,
+          through,
+          depth: through ? diameter : depth,
+          head,
+          headDiameter: head === "none" ? diameter * 2 : headDiameter,
+          headDepth: head === "counterbore" ? headDepth : 0,
+          ...(!through && tip > 1e-6 ? { tipAngle: tip } : {}),
+          ...(d.isTapped && ti?.threadPitch ? { fit: "tap", thread: { name: ti.threadDesignation ?? "", pitch: ti.threadPitch * CM } } : {}),
+        } as Feature,
+      });
+      continue;
+    }
+    if (type === "ThreadFeature") {
+      const refs = [...((d.inputCylindricalFaces as F3dFaceRef[] | undefined) ?? []), ...(d.inputCylindricalFace ? [d.inputCylindricalFace as F3dFaceRef] : [])];
+      if (!refs.length) return { refused: `${name}: the face it is on` };
+      if (d.isFullLength === false) return { refused: `${name}: its extent` };
+      const ti = (d.threadInfo ?? {}) as { threadPitch?: number; threadDesignation?: string; isRightHanded?: boolean };
+      const pitch = Number(ti.threadPitch ?? NaN) * CM;
+      if (!(pitch > 0)) return { refused: `${name}: its size` };
+      const faces = await facesOf(refs.slice(0, 1).concat(refs.slice(1)));
+      if (!faces) return { refused: `${name}: the face it is on` };
+      const left = d.isRightHanded === false || ti.isRightHanded === false;
+      faces.forEach((face, k) => out.push({ at: (st.index ?? Infinity) + k / 100, f: { id: newId("thread"), name: faces.length > 1 ? `${name} ${k + 1}` : name, type: "thread", face, pitch, ...(left ? { left: true } : {}), ...(d.isModeled ? {} : { cosmetic: true }), ...(ti.threadDesignation ? { spec: ti.threadDesignation } : {}) } as Feature }));
       continue;
     }
     if (type === "SplitBodyFeature") {

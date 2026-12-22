@@ -4069,6 +4069,10 @@ impl Builder<'_> {
                 };
                 // Operation, profiles, path and rail (mitcad#34).
                 self.sweep_inputs(it, &mut x);
+                // (superGeometry: which of its sketch's shapes it sweeps.)
+                if let Some(loops) = self.sweep_loops(it) {
+                    x.other.insert("_f3d_profile_loops".to_owned(), loops);
+                }
                 Detail::Sweep(Box::new(x))
             }
             // Sections, conditions, centre line or rails (mitcad#34).

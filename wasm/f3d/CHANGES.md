@@ -23,3 +23,4 @@ Nothing else changes.
 
 `asm`, `f3d-file`, `zip`, `vec3` (the bodies) and, for components and occurrences, `dump`, `f3d-decode`,
 `f3d-names`, `f3d-design` (the design segment), all from the commit in `UPSTREAM`.
+- (superGeometry) `sweep_loops`: the loops of a sweep's profiles as `_f3d_profile_loops` (as an extrusion's), so the shapes it sweeps are known.

@@ -241,4 +241,50 @@ const body2 = { kind: "body", _f3d: { producer: 2, body_index: 0 } };
   check("a revolve both ways, 90° and 45°: three eighths of a ring", ht.length === 1 && Math.abs((ht[0].volume ?? 0) - 1.5 * quarter) < quarter * 1e-3, JSON.stringify(ht.map((b) => b.volume)));
 }
 
+// Part 4b: a construction plane of the timeline, a sweep, a hole, a thread, a loft along a centre line.
+{
+  const r = await one(base({}), [
+    { index: 3, name: "Plane2", objectType: "ConstructionPlane", detail: { geometry: { type: "Plane", origin: [0.5, 0, 0], normal: [1, 0, 0], uDirection: [0, 1, 0] } } },
+    { index: 4, name: "Split2", objectType: "SplitBodyFeature", detail: { splitBodies: [body2], splittingTool: { kind: "construction_plane", timeline_index: 3 } } },
+  ]);
+  const v = (await vol(r)).map((x) => Math.round(x)).sort((a, b) => a - b).join();
+  check("split by a construction plane of the timeline, x 5 mm: 2000 and 6000", v === "2000,6000", JSON.stringify(["refused" in r ? r : "", v]));
+}
+const disc: F3dSketchJson = { name: "Disc", index: 0, points: [pt("o", 0, 0, { connected: ["c0"] })], curves: [{ id: "c0", type: "SketchCircle", centerSketchPoint: "o", radius: 0.5 }] };
+const upLine: F3dSketchJson = { name: "Path", index: 1, model_frame: { sketch_to_model: [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]] }, points: [pt("q0", 0, 0, { connected: ["l0"] }), pt("q1", 0, 3, { connected: ["l0"] })], curves: [{ id: "l0", type: "SketchLine", startSketchPoint: "q0", endSketchPoint: "q1" }] };
+{
+  const ks = makeF3dSketches([disc, upLine], parameters).sketches;
+  let k = 0;
+  const r = await makeF3dSteps(ks, [{ index: 2, name: "Sweep2", objectType: "SweepFeature", detail: { operation: "NewBodyFeatureOperation", isSolid: true, profile: [{ kind: "profile", sketch_timeline_index: 0 }], _f3d_profile_loops: [{ loops: [{ outer: true, curves: [{ id: "c0" }] }] }], path: [{ _type: "PathEntity", entity: { kind: "sketch_entity", sketch_timeline_index: 1, id: "l0" } }], distanceOne: { value: 1 }, distanceTwo: { value: 0 }, taperAngle: { value: 0 }, twistAngle: { value: 0 } } }], parameters, (t) => `${t}-${++k}`, facesAt);
+  const v = "refused" in r ? [] : (await bodyHealth(r.steps)).map((b) => b.volume ?? 0);
+  check("a sweep of a 10 mm circle 30 mm up a sketch line: a rod", v.length === 1 && Math.abs(v[0] - Math.PI * 25 * 30) < 0.5, JSON.stringify(["refused" in r ? r : r.steps.at(-1), v]));
+}
+{
+  const hole = (more: Record<string, unknown>): F3dStepJson => ({ index: 3, name: "Hole1", objectType: "HoleFeature", detail: { holeType: "SimpleHoleType", holeDiameter: { value: 0.6 }, tipAngle: { value: 0 }, position: [1, -1, 2], direction: [0, 0, -1], extentDefinition: { _type: "DistanceExtentDefinition", distance: { value: 1 } }, ...more } });
+  const r = await one(base({}), [hole({})]);
+  const v = await vol(r);
+  check("a hole 6 mm across, 10 mm deep, in the top: our hole", !("refused" in r) && r.steps[2].type === "hole" && Math.abs(v[0] - (8000 - Math.PI * 9 * 10)) < 0.5, JSON.stringify(["refused" in r ? r : r.steps[2], v]));
+  const cb = await one(base({}), [hole({ holeType: "CounterboreHoleType", counterboreDiameter: { value: 1 }, counterboreDepth: { value: 0.3 }, extentDefinition: { _type: "AllExtentDefinition" } })]);
+  const vc = await vol(cb);
+  check("a counterbored hole right through: 6 mm through, 10 mm across 3 mm deep", Math.abs(vc[0] - (8000 - Math.PI * 9 * 17 - Math.PI * 25 * 3)) < 0.5, JSON.stringify(["refused" in cb ? cb : cb.steps[2], vc]));
+}
+{
+  const boss = extrude(5, "Extrude2", "JoinFeatureOperation", 4, ["c0"], { expression: "10 mm", value: 1 });
+  let k = 0;
+  const r = await makeF3dSteps(sk.sketches, [base({}), boss, { index: 6, name: "Thread1", objectType: "ThreadFeature", detail: { isModeled: false, isFullLength: true, inputCylindricalFaces: [{ kind: "face", point_on_face: [1.5, -1, 2.5], normal_at_point: [1, 0, 0] }], threadInfo: { threadPitch: 0.08, threadDesignation: "M10x0.8", isRightHanded: true } } }], parameters, (t) => `${t}-${++k}`, facesAt);
+  const t = "refused" in r ? null : (r.steps.at(-1) as any);
+  const v = "refused" in r ? [] : (await bodyHealth(r.steps)).map((b) => b.volume ?? 0);
+  check("a thread drawn on a 10 mm boss: our cosmetic thread, M10x0.8, the body as it was", t?.type === "thread" && t.cosmetic && t.spec === "M10x0.8" && Math.abs(t.pitch - 0.8) < 1e-9 && Math.abs(v[0] - (8000 + Math.PI * 25 * 10)) < 0.5, JSON.stringify(["refused" in r ? r : t, v]));
+}
+{
+  const path: F3dSketchJson = { ...upLine, index: 2 };
+  const ks = makeF3dSketches([sq("Base", 0, 0, 2), sq("Top", 1, 3, 1), path], parameters).sketches;
+  const s0 = { ...sec(0, 0), endCondition: { _type: "LoftTangentEndCondition" } };
+  let k = 0;
+  const r = await makeF3dSteps(ks, [{ index: 3, name: "Loft2", objectType: "LoftFeature", detail: { operation: "NewBodyFeatureOperation", centerLineOrRails: [[{ _type: "PathEntity", entity: { kind: "sketch_entity", sketch_timeline_index: 2, id: "l0" } }]], "centerLineOrRails.isCenterLine": true, loftSections: [s0, sec(1, 1)] } }], parameters, (t) => `${t}-${++k}`, facesAt);
+  const f = "refused" in r ? null : (r.steps.at(-1) as any);
+  const h = "refused" in r ? [] : await bodyHealth(r.steps);
+  check("a loft along a centre line, tangent out of the first profile: our guide and G1 start, one body", f?.guide?.entities?.[0] === "l0" && f.startContinuity === "g1" && h.length === 1 && (h[0].volume ?? 0) > 20000, JSON.stringify(["refused" in r ? r : f, h.map((b) => b.volume)]));
+}
+
 done();

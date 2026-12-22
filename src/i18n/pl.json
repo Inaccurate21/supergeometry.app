@@ -8735,5 +8735,11 @@
  "{0}: which bodies": "{0}: które bryły",
  "{0}: which body it is on": "{0}: na której bryle jest",
  "{0}: its kind": "{0}: jego rodzaj",
- "{0}: its operation": "{0}: jego działanie"
+ "{0}: its operation": "{0}: jego działanie",
+ "{0}: a modelled thread": "{0}: gwint modelowany",
+ "{0}: its head": "{0}: jego łeb (pogłębienie)",
+ "{0}: its path": "{0}: jego ścieżka",
+ "{0}: the face it goes into": "{0}: ściana, w którą wchodzi",
+ "{0}: the face it is on": "{0}: ściana, na której jest",
+ "{0}: where it is": "{0}: jego położenie"
 }

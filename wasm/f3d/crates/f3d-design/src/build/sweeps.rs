@@ -263,6 +263,23 @@ impl Builder<'_> {
         })
     }
 
+    /// (superGeometry) The loops of a sweep's profiles: of the first profile
+    /// source among its inputs, or in a list input of them, as
+    /// [`Self::profile_loops`] gives an extrusion's.
+    pub(super) fn sweep_loops(&self, it: &TimelineEntry) -> Option<Value> {
+        let seg = self.seg;
+        let is_source =
+            |i: u64| matches!(seg.guid_of(i), Some(PROFILE_SOURCE | PROFILE_SOURCE_2));
+        let src = self.item_inputs(it).into_iter().find_map(|i| {
+            if is_source(i) {
+                return Some(i);
+            }
+            self.input_list(i)?.into_iter().find(|&s| is_source(s))
+        })?;
+        let l = *inputs_of(seg, src, PROFILE_LOOPS).first()?;
+        self.source_loops(src, l)
+    }
+
     /// The references after the root part, from the first parameter holder
     /// on: `n` slots.
     fn slots(&self, it: &TimelineEntry, n: usize) -> Option<(Vec<Option<u64>>, usize)> {
