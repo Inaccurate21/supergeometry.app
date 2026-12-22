@@ -147,8 +147,9 @@ import { forLaser } from "./io/laser";
 import { lockedStep } from "./ui/choices";
 import { printChoices } from "./ui/printWindow";
 import { fitLines, poseLines, printOptions, wallLines } from "./ui/printWords";
-import { savedReceiver, sendToComputer } from "./io/lanSend";
-import { lastSlicer, sendFile, shareBridge } from "./io/slicer";
+import { desktopOS, keepReceiver, localReceiver, parsePair, savedReceiver, sendToComputer } from "./io/lanSend";
+import { showReceiver } from "./ui/receiverWindow";
+import { lastSlicer, sendFile, shareBridge, shareNow, type SentHow } from "./io/slicer";
 import { glb } from "./io/formats";
 import { sketchToDXF } from "./io/dxf";
 import { sketchToSVG } from "./io/svg";
@@ -1128,6 +1129,7 @@ export class App implements AppContext {
     if (row.isBody)
       rows.push(
         { label: "Export", kids: [{ label: "STEP", run: () => (pickBody(), void this.export("step")) }, { label: "STL", run: () => (pickBody(), void this.export("stl")) }], run: () => {} },
+        { label: "Send to slicer", run: () => (pickBody(), void this.sendToSlicer()) },
         { label: "Isolate", run: () => this.isolate([row.id]) },
         { label: "Create Selection Set", run: () => (pickBody(), void this.saveSelectionSet()) },
       );
@@ -4725,12 +4727,24 @@ export class App implements AppContext {
    * Hand a made file over: download it, or share it (phones and tablets:
    * the system share sheet - mail, messages, a slicer app…).
    */
+  /** The receiver has been offered once this session (Send to slicer in a laptop's browser, none running). */
+  private offeredReceiver = false;
+
   private async deliver(blob: Blob, name: string, how: Delivery): Promise<void> {
     if (how === "download") return download(blob, name);
     if (how === "slicer") {
       const ext = name.split(".").pop()!.toLowerCase() === "3mf" ? "3mf" : "step";
       // Paired with a computer in this network: there, opened in its slicer; not reached: as below, and said why.
       let missed = "";
+      // On a laptop with the receiver running on it: paired with it by itself, so the file opens in the slicer
+      // there at once (it was saved, then had to be opened by hand). The pairing is the receiver's own, from
+      // 127.0.0.1 only.
+      const desk = desktopOS() !== null;
+      if (settings.value.slicerComputer && desk && !savedReceiver()) {
+        const here = await localReceiver();
+        const r = here && parsePair(here.text);
+        if (r) keepReceiver({ ...r, last: "127.0.0.1" });
+      }
       if (settings.value.slicerComputer && savedReceiver()) {
         try {
           const sent = await sendToComputer(blob, name);
@@ -4740,7 +4754,17 @@ export class App implements AppContext {
           missed = (err as Error).message;
         }
       }
-      const sent = await sendFile(blob, name, ext, { ask: settings.value.slicerAsk, download });
+      let sent = await sendFile(blob, name, ext, { ask: settings.value.slicerAsk, download });
+      if (sent === "needsTap") {
+        // (The browser shares only in a tap, and making the file outlasted it: one more tap, inside which it goes.)
+        let shared: Promise<SentHow> | null = null;
+        const pick = await this.ui.ask("Send to slicer", tr("{0} is ready - tap Send to pass it to the slicer.").replace("{0}", name), [
+          { id: "send", label: "Send", primary: true, run: () => void (shared = shareNow(blob, name, ext)) },
+          { id: "download", label: "Download" },
+        ]);
+        sent = pick === "send" && shared ? await shared : pick === "download" ? "download" : "cancelled";
+        if (sent === "download") download(blob, name);
+      }
       const last = lastSlicer();
       if (missed) {
         if (sent === "download") this.ui.toast(tr("{0} - downloaded {1} instead").replace("{0}", tr(missed)).replace("{1}", name), "error");
@@ -4748,7 +4772,22 @@ export class App implements AppContext {
         return;
       }
       if (sent === "app") this.ui.toast(last ? `Sent to the slicer app ${last.label}: ${name}` : `Sent to the slicer: ${name}`);
-      else if (sent === "download") this.ui.toast(`Downloaded ${name} - open it in your slicer (a browser can't start the slicer itself)`);
+      else if (sent === "download") {
+        // A laptop with no receiver: the browser can only download. Offered once a session: the receiver, which
+        // opens the slicer by itself.
+        if (desk && settings.value.slicerComputer && !this.offeredReceiver) {
+          this.offeredReceiver = true;
+          const pick = await this.ui.ask(
+            "Open the slicer by itself?",
+            tr("{0} was downloaded. A browser can't start the slicer; the small receiver program on this computer can - with it, Send to slicer opens the file in the slicer at once.").replace("{0}", name),
+            [
+              { id: "install", label: "Install the receiver", primary: true },
+              { id: "no", label: "Not now" },
+            ],
+          );
+          if (pick === "install") showReceiver(this.ui);
+        } else this.ui.toast(`Downloaded ${name} - open it in your slicer (a browser can't start the slicer itself)`);
+      }
       return;
     }
     const ext = name.split(".").pop()!.toLowerCase();

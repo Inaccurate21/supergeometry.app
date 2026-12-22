@@ -57,4 +57,21 @@ const noDownload = () => {
   check("a 100 kB file: every byte as it was", back.length === big.length && back.every((v, i) => v === big[i]));
 }
 
+{
+  // The share sheet refused because making the file outlasted the tap ("not allowed", said as a permission):
+  // asked for another tap, not downloaded behind the person's back; with no retry wanted, downloaded.
+  const nav = globalThis.navigator as unknown as Record<string, unknown>;
+  const was = { share: nav.share, canShare: nav.canShare };
+  const refuse = () => Promise.reject(Object.assign(new Error("Permission denied"), { name: "NotAllowedError" }));
+  Object.defineProperty(nav, "share", { value: refuse, configurable: true, writable: true });
+  Object.defineProperty(nav, "canShare", { value: () => true, configurable: true, writable: true });
+  let got = "";
+  const how = await sendFile(blob, "Box.step", "step", { ask: false, download: (_, n) => (got = n), bridge: null });
+  check("share refused for an old tap: another tap asked for, nothing downloaded", how === "needsTap" && got === "", JSON.stringify([how, got]));
+  const how2 = await sendFile(blob, "Box.step", "step", { ask: false, download: (_, n) => (got = n), bridge: null, noRetry: true });
+  check("refused again with no retry: downloaded", how2 === "download" && got === "Box.step", JSON.stringify([how2, got]));
+  Object.defineProperty(nav, "share", { value: was.share, configurable: true, writable: true });
+  Object.defineProperty(nav, "canShare", { value: was.canShare, configurable: true, writable: true });
+}
+
 done();

@@ -11,7 +11,7 @@ export interface ShareBridge {
 }
 
 export type SlicerFormat = "step" | "3mf";
-export type SentHow = "app" | "list" | "share" | "download" | "cancelled";
+export type SentHow = "app" | "list" | "share" | "download" | "cancelled" | "needsTap";
 
 export const SLICER_MIME: Record<SlicerFormat, string> = { step: "model/step", "3mf": "model/3mf" };
 
@@ -42,7 +42,7 @@ async function base64(blob: Blob): Promise<string> {
  * The file sent: to the app chosen last time (`ask` false and one was chosen), else the list to choose from; in a
  * browser shared, else downloaded (`download` does that). Says how it went.
  */
-export async function sendFile(blob: Blob, name: string, format: SlicerFormat, opts: { ask: boolean; download: (b: Blob, n: string) => void; bridge?: ShareBridge | null }): Promise<SentHow> {
+export async function sendFile(blob: Blob, name: string, format: SlicerFormat, opts: { ask: boolean; download: (b: Blob, n: string) => void; bridge?: ShareBridge | null; noRetry?: boolean }): Promise<SentHow> {
   const bridge = opts.bridge === undefined ? shareBridge() : opts.bridge;
   const mime = SLICER_MIME[format];
   if (bridge) {
@@ -63,9 +63,22 @@ export async function sendFile(blob: Blob, name: string, format: SlicerFormat, o
       return "share";
     } catch (e) {
       if ((e as Error).name === "AbortError") return "cancelled";
-      // (No longer counted as a tap, or refused: downloaded.)
+      // The file took longer to make than the browser counts the tap for ("not allowed", said as a permission): a
+      // tap again shares it (shareNow, in that tap).
+      if ((e as Error).name === "NotAllowedError" && !opts.noRetry) return "needsTap";
+      // (Refused otherwise: downloaded.)
     }
   }
   opts.download(blob, name);
   return "download";
+}
+
+/** The file shared in this tap (a button's own click): false where the browser can't share it. */
+export function shareNow(blob: Blob, name: string, format: SlicerFormat): Promise<SentHow> {
+  const file = new File([blob], name, { type: SLICER_MIME[format] });
+  if (typeof navigator.share !== "function") return Promise.resolve("download");
+  return navigator.share({ files: [file], title: name }).then(
+    () => "share" as const,
+    (e) => ((e as Error).name === "AbortError" ? ("cancelled" as const) : ("download" as const)),
+  );
 }

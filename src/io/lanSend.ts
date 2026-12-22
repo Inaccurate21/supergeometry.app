@@ -126,10 +126,27 @@ export async function lanRequest(url: string, body: Uint8Array | null, timeoutMs
     const r = await fetch(url, body ? { method: "POST", body: body as BodyInit, signal: ctl.signal, headers: { "Content-Type": "application/octet-stream" } } : { signal: ctl.signal });
     return { status: r.status, body: await r.text() };
   } catch (err) {
-    return { status: 0, body: "", error: (err as Error).message };
+    return { status: 0, body: "", error: (await networkBlocked()) ? BLOCKED : (err as Error).message };
   } finally {
     clearTimeout(t);
   }
+}
+
+/** Said when the browser keeps the page from this computer's (or the home network's) devices. */
+export const BLOCKED = "The browser does not let this page reach devices in your network: allow it (the icon at the left of the address › Local network access, or the site's settings) and send again";
+
+/** The browser's permission for devices in the home network (and this computer) has been refused. */
+export async function networkBlocked(): Promise<boolean> {
+  const perms = (globalThis as { navigator?: { permissions?: { query(d: { name: string }): Promise<{ state: string }> } } }).navigator?.permissions;
+  if (!perms) return false;
+  for (const name of ["local-network-access", "local-network", "loopback-network"]) {
+    try {
+      if ((await perms.query({ name })).state === "denied") return true;
+    } catch {
+      /* not a permission this browser has */
+    }
+  }
+  return false;
 }
 
 /** Whether files can be sent to a computer from here (the Android app, or a browser - to this computer's receiver). */
@@ -180,7 +197,7 @@ export interface LanSent {
 export async function sendToComputer(blob: Blob, name: string, r = savedReceiver()): Promise<LanSent> {
   if (!r) throw new Error("No computer paired: gear › Units & grid › Computer in this network");
   const addr = await reach(r);
-  if (!addr) throw new Error(`${r.name} did not answer - is it on, in this Wi-Fi, with the receiver running?`);
+  if (!addr) throw new Error((await networkBlocked()) ? BLOCKED : `${r.name} did not answer - is it on, in this Wi-Fi, with the receiver running?`);
   if (r.last !== addr) keepReceiver({ ...r, last: addr });
   const body = await sealFile(r.key, name, new Uint8Array(await blob.arrayBuffer()));
   const res = await lanRequest(`http://${addr}:${r.port}/v1/file`, body, 4000);

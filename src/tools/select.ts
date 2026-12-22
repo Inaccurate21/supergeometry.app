@@ -630,7 +630,7 @@ export class SelectTool implements Tool {
         // (Its key as it is now: one given another in Settings is not run by its old letter, so that is not shown.)
         const row: MenuRow = { label: it.label, shortcut: shownKey(it.label, it.shortcut, false), disabled: it.disabled, run: () => run() };
         // (Deselect All stays in plain sight, first - and Edit Sketch after it.)
-        if (it.id === "deselect" || it.id.startsWith("editSketch")) {
+        if (it.id === "deselect" || it.id.startsWith("editSketch") || it.id === "sendSlicer") {
           rows.push(row);
           continue;
         }
@@ -948,6 +948,9 @@ export class SelectTool implements Tool {
     }
     // The sketch (or sketches) the pick was made from: open it to change it (as Fusion's Edit Sketch).
     head.push(...this.editSketchItems(sel));
+    // A body, or a face, edge or corner of one: it, to the slicer (held on a touch screen: on the wheel too).
+    if (this.app.sendToSlicer && bodiesOf(sel).length && !("sketch" in first))
+      head.push({ id: "sendSlicer", label: "Send to slicer", icon: "share", sub: "the picked bodies as a print file", run: () => void this.app.sendToSlicer?.() });
     switch (sel[0].kind) {
       case "profile":
         return [...head, ...this.profileActions()];

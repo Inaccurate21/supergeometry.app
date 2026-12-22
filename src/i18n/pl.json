@@ -9702,5 +9702,13 @@
  "The copy picked opens in a new tab; this project stays as it is.": "Wybrana kopia otworzy się w nowej karcie; ten projekt zostaje bez zmian.",
  "That copy is gone": "Tej kopii już nie ma",
  "That copy can't be read": "Tej kopii nie da się odczytać",
- "The last few states the autosave kept of this project: the one picked opens in a new tab": "Ostatnie stany tego projektu zapisane przez autozapis: wybrany otworzy się w nowej karcie"
+ "The last few states the autosave kept of this project: the one picked opens in a new tab": "Ostatnie stany tego projektu zapisane przez autozapis: wybrany otworzy się w nowej karcie",
+ "The picked bodies (a face or edge: its body) as a print file, to the slicer": "Zaznaczone bryły jako plik do druku, do slicera",
+ "the picked bodies as a print file": "zaznaczone bryły jako plik do druku",
+ "The browser does not let this page reach devices in your network: allow it (the icon at the left of the address › Local network access, or the site's settings) and send again": "Przeglądarka nie pozwala tej stronie łączyć się z urządzeniami w Twojej sieci: zezwól na to (ikona po lewej stronie adresu › Dostęp do sieci lokalnej albo ustawienia witryny) i wyślij ponownie",
+ "{0} is ready - tap Send to pass it to the slicer.": "{0} jest gotowy – stuknij Wyślij, aby przekazać go do slicera.",
+ "Send": "Wyślij",
+ "Open the slicer by itself?": "Otworzyć slicer samodzielnie?",
+ "{0} was downloaded. A browser can't start the slicer; the small receiver program on this computer can - with it, Send to slicer opens the file in the slicer at once.": "Pobrano {0}. Przeglądarka nie może uruchomić slicera; potrafi to mały program-odbiornik na tym komputerze – z nim Wyślij do slicera od razu otwiera plik w slicerze.",
+ "Install the receiver": "Zainstaluj odbiornik"
 }

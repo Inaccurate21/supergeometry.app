@@ -55,6 +55,8 @@ export interface AppContext {
   openRadialAt?(x: number, y: number): void;
   /** The last command run again (Enter, the right button over nothing): true if it was. */
   repeatCommand?(): boolean;
+  /** The picked bodies (a face or edge: its body) as a print file, to the slicer (File › Send to slicer). */
+  sendToSlicer?(): Promise<void>;
   /** Many bodies renamed at once. */
   renameBodies?(ids?: string[]): Promise<void>;
   /** What that would run now. */
