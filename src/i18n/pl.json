@@ -8656,5 +8656,11 @@
  "Tap an inside corner: a round relief of the cutter's radius, so a square part fits in a milled or cut pocket.": "Kliknij narożnik wewnętrzny: okrągłe podcięcie o promieniu frezu, żeby kwadratowa część weszła do frezowanej lub wycinanej kieszeni.",
  "Cutter radius": "Promień frezu",
  "Type the cutter's radius (half the bit's diameter), then Enter (or tap anywhere).": "Wpisz promień frezu (połowa średnicy), potem Enter (albo kliknij gdziekolwiek).",
- "Can't dog-bone these (the cutter too big for the lines, parallel, or not two lines)": "Nie da się tu zrobić psiej kości (frez za duży na te linie, linie równoległe albo to nie dwie linie)"
+ "Can't dog-bone these (the cutter too big for the lines, parallel, or not two lines)": "Nie da się tu zrobić psiej kości (frez za duży na te linie, linie równoległe albo to nie dwie linie)",
+ "Tabs and slots": "Wpust i występ (czopy w szczelinach)",
+ "Tab width": "Szerokość występu",
+ "Tap the plate with the tabs, then the plate it goes into (modelled reaching through it): the first keeps tabs, the second gets a slot for each.": "Kliknij płytę z występami, potem płytę, w którą wchodzi (zamodelowaną tak, by przez nią przechodziła): pierwsza zachowa występy, druga dostanie szczelinę na każdy.",
+ "At least 1 tab": "Co najmniej 1 występ",
+ "A tab is from 0 to {0} mm wide here (the length shared by the tabs, less the clearance)": "Występ może tu mieć od 0 do {0} mm szerokości (długość przypadająca na jeden występ minus luz)",
+ "Number of tabs": "Liczba występów"
 }

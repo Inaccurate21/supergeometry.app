@@ -5964,7 +5964,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (!(ang >= 0 && ang < 45)) throw new Error("A dovetail's angle is from 0 to 45 degrees");
       const ov = fuzzyBoolean("common", A, B);
       if (isEmpty(ov) || !(Math.abs(volumeOf(ov)) > 1e-9)) throw new Error("The two bodies must overlap where they meet: model each one reaching through the corner");
-      const plan = jointPlan(ov.boundingBox.bounds as [Vec3, Vec3], A.boundingBox.bounds as [Vec3, Vec3], f.count, f.clearance, ang);
+      const ob = ov.boundingBox.bounds as [Vec3, Vec3];
+      const tabs = f.kind === "tabs" ? { width: f.tabWidth ?? Math.max(...[0, 1, 2].map((k) => ob[1][k] - ob[0][k])) / Math.max(1, Math.round(f.count)) / 2 } : undefined;
+      const plan = jointPlan(ob, A.boundingBox.bounds as [Vec3, Vec3], f.count, f.clearance, ang, tabs);
       const solid = (list: { pts: Vec3[]; along: Vec3 }[]): Shape3D => list.map((q) => basicFaceExtrusion(makePolygon(q.pts), new Vector(q.along)) as Shape3D).reduce((x, y) => fuzzyBoolean("fuse", x, y));
       const grown = fuzzyBoolean("common", solid(plan.cutB), ov);
       const kept = fuzzyBoolean("common", solid(plan.keepA), ov);

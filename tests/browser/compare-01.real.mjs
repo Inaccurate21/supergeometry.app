@@ -207,10 +207,11 @@ await item(26, "Szkic › Profil skrzydła – kod 0012, cięciwa 80, kąt 10°,
 
 // L120: Copy Look / Paste Look -------------------------------------------------------------------------------------
 /** A box by Create › Basic solids › Box, its middle so far across. */
-async function box(across) {
+async function box(across, sizes = {}) {
   await menu(P(), "Utwórz", "Bryły podstawowe", "Prostopadłościan");
   await sleep(400);
   await field("Środek: w poprzek", across);
+  for (const [k, v] of Object.entries(sizes)) await field(k, v);
   await click(P(), P().locator(".dialog:visible button", { hasText: /^\s*(Utwórz|OK)\s*$/ }).first());
   await P().evaluate(() => window.sg.idle(30000));
   await sleep(600);
@@ -318,6 +319,79 @@ await item(122, "Ustawienia › Wygląd › Podziałka – długość paska zgad
   const ok = (s) => s && /^(1|2|5)0*(\.0*)?\s*mm|^0\.0*(1|2|5)\s*mm/.test(s.text) && Math.abs(s.px - s.seen) <= Math.max(3, s.px * 0.04);
   check(ok(a) && ok(b) && a.mm !== b.mm, `before ${JSON.stringify(a)}, after zooming in ${JSON.stringify(b)}`);
   return `on: „${a.text}”, ${a.px.toFixed(0)} px (that length on the screen: ${a.seen.toFixed(0)} px); zoomed in: „${b.text}”, ${b.px.toFixed(0)} px (${b.seen.toFixed(0)} px)`;
+}, { sketch: false });
+
+// L47: tabs and slots ----------------------------------------------------------------------------------------------
+await item(47, "Utwórz › Połączenie na wczepy › Wpust i występ – półka przez podstawę: 3 występy po 12 mm", async () => {
+  // A base 100 × 40 × 6, a shelf 80 × 5 × 50 standing through it.
+  await box(0, { "Szerokość (X)": 100, "Głębokość (Y)": 40, "Wysokość": 6 });
+  await box(0, { "Szerokość (X)": 80, "Głębokość (Y)": 5, "Wysokość": 50 });
+  await click(P(), P().locator("button.right-btn:visible", { hasText: "Dopasuj" }).first()).catch(() => {});
+  await sleep(900);
+  const vols = async () => (await P().evaluate(async () => (await window.sg.health()).map((b) => Math.round(b.volume))));
+  const v0 = await vols();
+  check(v0.length === 2 && v0.includes(24000) && v0.includes(20000), `bodies ${v0}`);
+  const ids = await P().evaluate(() => window.sg.app.store.doc.features.filter((f) => f.type !== "sketch").map((f) => f.id));
+  const [B, A] = (await spots()).sort((p, q) => (p.id === ids[0] ? -1 : 1));
+  // The shelf picked where it stands up out of the base (up from its middle), then the base at its edge.
+  await menu(P(), "Utwórz", "Połączenie na wczepy / jaskółczy ogon");
+  await sleep(600);
+  // (On the tool's card on the bottom line: its Kind opened, the way picked.)
+  await menu(P(), "Wczepy proste (połączenie palcowe)", "Wpust i występ (czopy w szczelinach)");
+  await sleep(500);
+  const shelf = await P().evaluate(({ id }) => {
+    const v = window.sg.app.view;
+    const r = v.canvas.getBoundingClientRect();
+    const b = v.bodies.get(id);
+    b.mesh.geometry.computeBoundingBox();
+    const bb = b.mesh.geometry.boundingBox;
+    const p = bb.getCenter(b.mesh.position.clone());
+    p.z = bb.max.z * 0.7;
+    const c = p.applyMatrix4(b.mesh.matrixWorld).project(v.camera);
+    return { x: Math.round(r.left + ((c.x + 1) / 2) * r.width), y: Math.round(r.top + ((1 - c.y) / 2) * r.height) };
+  }, A);
+  await P().mouse.click(shelf.x, shelf.y);
+  await sleep(700);
+  const corner = await P().evaluate(({ id }) => {
+    const v = window.sg.app.view;
+    const r = v.canvas.getBoundingClientRect();
+    const b = v.bodies.get(id);
+    b.mesh.geometry.computeBoundingBox();
+    const bb = b.mesh.geometry.boundingBox;
+    const p = bb.min.clone().lerp(bb.max, 0.08);
+    p.z = bb.max.z;
+    const c = p.applyMatrix4(b.mesh.matrixWorld).project(v.camera);
+    return { x: Math.round(r.left + ((c.x + 1) / 2) * r.width), y: Math.round(r.top + ((1 - c.y) / 2) * r.height) };
+  }, B);
+  await P().mouse.click(corner.x, corner.y);
+  await sleep(1200);
+  const card = async () => (await P().locator(".sn-line:visible").first().innerText().catch(() => "")).replace(/\s+/g, " ");
+  const setNum = async (label, v) => {
+    const w = P().locator(`button.sn-value:visible[title^="${label}:"]`).first();
+    check(await w.count(), `no "${label}" on the card: ${await card()}`);
+    await click(P(), w);
+    await sleep(300);
+    await P().keyboard.press("Control+a");
+    await P().keyboard.type(String(v));
+    await P().keyboard.press("Enter");
+    await P().evaluate(() => window.sg.idle(30000));
+    await sleep(900);
+  };
+  await setNum("Liczba występów", 3);
+  await setNum("Szerokość występu", 12);
+  const done = P().locator("button.sn-done:visible").first();
+  if (await done.count()) await click(P(), done);
+  await P().evaluate(() => window.sg.idle(30000));
+  await sleep(1200);
+  const v1 = await vols();
+  const f = await P().evaluate(() => window.sg.app.store.doc.features.find((x) => x.type === "boxJoint"));
+  // (The clearance as the card has it, 0.1 to start with: each slot that much longer, each tab that much shorter.)
+  const gap = f?.clearance ?? 0;
+  const shelfV = Math.round(20000 - 80 * 5 * 6 + 3 * (12 - gap) * 5 * 6);
+  const baseV = Math.round(24000 - 3 * (12 + gap) * 5 * 6);
+  check(f && f.kind === "tabs" && f.a === A.id && f.b === B.id, `joint ${JSON.stringify(f)}`);
+  check(v1.includes(shelfV) && v1.includes(baseV), `volumes ${v1}, want shelf ${shelfV} and base ${baseV}`);
+  return `a base 100×40×6 and a shelf 80×5×50 through it; Wpust i występ, 3 występy po 12, luz ${gap}: shelf ${shelfV} mm³ (keeps 3 tabs), base ${baseV} mm³ (3 closed slots) - volumes now ${v1}`;
 }, { sketch: false });
 
 const failed = t.finish([]);

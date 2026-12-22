@@ -25,12 +25,16 @@ export interface JointPlan {
   pitch: number;
 }
 
-export function jointPlan(ov: [Vec3, Vec3], aBox: [Vec3, Vec3], count: number, clearance: number, angle = 0): JointPlan {
+/**
+ * `tabs`: tabs and slots instead (a shelf in a side, a plate standing on a base): the first plate keeps `count` tabs of
+ * `tabs.width` spread evenly along the overlap, and nothing at its ends - the second plate gets a closed slot for each.
+ */
+export function jointPlan(ov: [Vec3, Vec3], aBox: [Vec3, Vec3], count: number, clearance: number, angle = 0, tabs?: { width: number }): JointPlan {
   const [lo, hi] = ov;
   const size = [0, 1, 2].map((k) => hi[k] - lo[k]);
   if (size.some((x) => !(x > 1e-6))) throw new Error("The two bodies must overlap where they meet: model each one reaching through the corner");
   const n = Math.round(count);
-  if (!(n >= 2)) throw new Error("A joint needs at least 2 fingers");
+  if (tabs ? !(n >= 1) : !(n >= 2)) throw new Error(tabs ? "At least 1 tab" : "A joint needs at least 2 fingers");
   const u = [0, 1, 2].reduce((a, k) => (size[k] > size[a] ? k : a), 0);
   const rest = [0, 1, 2].filter((k) => k !== u);
   // The taper runs the way the first plate carries on past the overlap (across the second plate's thickness).
@@ -54,6 +58,17 @@ export function jointPlan(ov: [Vec3, Vec3], aBox: [Vec3, Vec3], count: number, c
   const pieces = (g: number): JointPiece[] => {
     const out: JointPiece[] = [];
     const [v0, v1] = [lo[v] - 1, hi[v] + 1];
+    if (tabs) {
+      // Each tab in the middle of its share of the length.
+      const ww = lo[w] - 1;
+      for (let i = 0; i < n; i++) {
+        const c = lo[u] + (i + 0.5) * s;
+        const L = c - tabs.width / 2 - g;
+        const R = c + tabs.width / 2 + g;
+        out.push({ pts: [at(L, v0, ww), at(R, v0, ww), at(R, v1, ww), at(L, v1, ww)], along });
+      }
+      return out;
+    }
     // (How much wider the tail is at v than at the middle, on each side.)
     const d = (vv: number) => t * (vv - vm) * (endHi ? 1 : -1);
     for (let i = 0; i < n; i += 2) {
@@ -64,5 +79,6 @@ export function jointPlan(ov: [Vec3, Vec3], aBox: [Vec3, Vec3], count: number, c
     }
     return out;
   };
+  if (tabs && !(tabs.width > 0 && tabs.width + clearance < s)) throw new Error(`A tab is from 0 to ${(s - clearance).toFixed(2)} mm wide here (the length shared by the tabs, less the clearance)`);
   return { u, v, w, cutB: pieces(clearance / 2), keepA: pieces(-clearance / 2), pitch: s };
 }

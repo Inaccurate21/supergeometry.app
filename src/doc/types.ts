@@ -1125,12 +1125,15 @@ export interface BoxJointFeature extends FeatureBase {
   type: "boxJoint";
   a: string;
   b: string;
-  kind: "finger" | "dovetail";
+  /** "tabs": tabs and slots - the first plate's tabs (count of them, `tabWidth` wide) through closed slots in the second. */
+  kind: "finger" | "dovetail" | "tabs";
   count: number;
   /** The gap left between the two (mm), split between both sides of each finger. */
   clearance: number;
   /** Dovetail: degrees from square (missing: 10). */
   angle?: number;
+  /** Tabs and slots: each tab's width (mm; missing: half the length each tab has). */
+  tabWidth?: number;
 }
 
 /**

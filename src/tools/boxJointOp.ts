@@ -32,6 +32,7 @@ export class BoxJointOp extends FeatureOp<BoxJointFeature> {
   }
 
   protected hint(): string {
+    if (this.feature.kind === "tabs") return "Tap the plate with the tabs, then the plate it goes into (modelled reaching through it): the first keeps tabs, the second gets a slot for each.";
     return "Tap two plates that overlap at the corner (each reaching through it): the overlap is cut into fingers, taken in turn by each.";
   }
 
@@ -44,16 +45,22 @@ export class BoxJointOp extends FeatureOp<BoxJointFeature> {
         options: [
           { id: "finger", label: "Fingers (box joint)", demo: "boxJoint" },
           { id: "dovetail", label: "Dovetails", demo: "boxJoint" },
+          { id: "tabs", label: "Tabs and slots", demo: "boxJoint" },
         ],
         value: f.kind,
         onChange: (id) => {
           f.kind = id as BoxJointFeature["kind"];
           if (f.kind === "dovetail") f.angle = f.angle ?? 10;
+          if (f.kind === "tabs") {
+            f.count = Math.min(f.count, 3);
+            f.tabWidth = f.tabWidth ?? 10;
+          }
           this.render();
           this.update();
         },
       },
-      this.num("Fingers", "count", "int", { min: 2 }),
+      f.kind === "tabs" ? this.num("Number of tabs", "count", "int", { min: 1 }) : this.num("Fingers", "count", "int", { min: 2 }),
+      ...(f.kind === "tabs" ? [this.num("Tab width", "tabWidth", "length", { min: 0 })] : []),
       this.num("Clearance", "clearance", "length", { min: 0 }),
       ...(f.kind === "dovetail" ? [this.num("Angle", "angle", "angle", { min: 0 })] : []),
     ];

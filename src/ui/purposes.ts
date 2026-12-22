@@ -123,7 +123,7 @@ export const PURPOSES: Purpose[] = [
   },
   {
     name: "Plates joined at a corner",
-    words: ["wczep", "jaskolcz", "dovetail", "finger", "box joint", "stolar", "skrzyn", "pudel", "box", "polaczen plyt", "sklejk", "plywood"],
+    words: ["wczep", "jaskolcz", "dovetail", "finger", "box joint", "stolar", "skrzyn", "pudel", "box", "polaczen plyt", "sklejk", "plywood", "wpust", "wystep", "tab", "slot", "polk", "shelf"],
     tools: ["Finger / Dovetail Joint", "Living Hinge|a bend in a cut plate", "Laser / Cut Layout"],
   },
   {
