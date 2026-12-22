@@ -15,7 +15,7 @@ import { read3mf } from "./formats";
 import { parseSVG } from "./svg";
 import { stepColours } from "./stepColours";
 import { stlBadPoint } from "../kernel/meshRound";
-import { makeF3dSketches, type F3dSketchJson, type MadeSketches } from "./f3dSketch";
+import { makeF3dSketches, withF3dTexts, type F3dSketchJson, type MadeSketches } from "./f3dSketch";
 import { makeF3dSteps, sameBodies, type F3dStepJson, type FacesAt, type MadeSteps } from "./f3dSteps";
 
 /**
@@ -191,7 +191,7 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
       const title = file.name.replace(/\.(fcstd|f3d|f3z)$/i, "");
       // An .f3d file's sketches: ours, on their planes, before its bodies (as its timeline has them).
       const rebuilt = f3d?.rebuilt;
-      const sketches: Feature[] = rebuilt ? [] : (f3d?.made.sketches ?? []).map((k) => ({ ...app.store.newIdentity("sketch"), name: k.name, type: "sketch" as const, plane: k.plane, entities: k.entities, ...(k.constraints.length ? { constraints: k.constraints } : {}) }) as Feature);
+      const sketches: Feature[] = rebuilt ? [] : (f3d?.made.sketches ?? []).map((k) => ({ ...app.store.newIdentity("sketch"), name: k.name, type: "sketch" as const, plane: k.plane, entities: k.entities, ...(k.constraints.length ? { constraints: k.constraints } : {}), ...(k.texts?.length ? { texts: k.texts } : {}) }) as Feature);
       const hiddenSketches = rebuilt ? rebuilt.hidden : sketches.filter((_, i) => !f3d!.made.sketches[i].on).map((k) => k.id);
       // (Its steps, where they build its bodies as it has them: those, and not the exact bodies.)
       const steps = rebuilt ? rebuilt.steps : [...sketches, ...shapes.map((s) => ({ ...app.store.newIdentity("import"), name: s.name, type: "import" as const, format: "brep" as const, fileName: `${s.name} (${file.name})`, data: toBase64(s.brep), apart: true }))];
@@ -813,7 +813,7 @@ export function objToStl(text: string): Uint8Array {
  */
 async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: { name: string; brep: Uint8Array }[]; made: MadeSketches; rebuilt?: MadeSteps; why?: string }> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const got = await app.kernel.query<{ bodies: { brep: string; solid: boolean; design?: string; path?: string; volume: number; box: number[] }[]; notes: string[]; hidden: number; missing: number; refused?: string; sketches?: F3dSketchJson[]; parameters?: Parameters<typeof makeF3dSketches>[1]; steps?: F3dStepJson[] }>([], "f3d", { bytes });
+  const got = await app.kernel.query<{ bodies: { brep: string; solid: boolean; design?: string; path?: string; volume: number; box: number[] }[]; notes: string[]; hidden: number; missing: number; refused?: string; sketches?: F3dSketchJson[]; parameters?: Parameters<typeof makeF3dSketches>[1]; steps?: F3dStepJson[]; atHome?: boolean }>([], "f3d", { bytes });
   if (got.refused) throw new Error(got.refused);
   if (got.missing) app.ui.toast(`${file.name}: components from other designs, not in the file, left out: ${got.missing}`);
   const title = file.name.replace(/\.f3[dz]$/i, "");
@@ -833,11 +833,12 @@ async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: { name:
     return { name: (count.get(base) ?? 1) > 1 ? `${base} ${n}` : base, brep: new TextEncoder().encode(b.brep) };
   });
   const made = makeF3dSketches(got.sketches ?? [], got.parameters);
-  // Its timeline as our steps - a single design, all of its own (no components): if we have each step the same, and
-  // they build its bodies as it has them.
+  await withF3dTexts(made);
+  // Its timeline as our steps - one design, its components (if any) each once and where they were made: if we have
+  // each step the same, and they build its bodies as it has them.
   let rebuilt: MadeSteps | undefined;
   let why: string | undefined;
-  const single = !got.missing && got.bodies.every((b) => !b.path && !b.design) && (got.sketches ?? []).every((k) => !k.path);
+  const single = !got.missing && got.bodies.every((b) => !b.design) && (got.atHome ?? got.bodies.every((b) => !b.path && (got.sketches ?? []).every((k) => !k.path)));
   if (single && got.steps?.length && got.bodies.every((b) => b.solid)) {
     const facesAt: FacesAt = (features, spots) => app.kernel.query<(FaceRef | null)[]>(features, "facesAt", { spots });
     const r = await makeF3dSteps(made.sketches, got.steps, got.parameters, (t) => app.store.newIdentity(t as Feature["type"]).id, facesAt);

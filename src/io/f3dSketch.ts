@@ -7,7 +7,7 @@
 // curves share held together, and the constraints and sizes we have the same of put on; the user parameters (and
 // the model parameters their formulas or the sizes use) become variables.
 
-import type { PlaneDef, PointRef, SketchConstraint, SketchEntity, Variable, Vec2, Vec3 } from "../doc/types";
+import type { PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchText, Variable, Vec2, Vec3 } from "../doc/types";
 import { pointOf, pointsOf } from "../sketch/constraints";
 import { offsetEntity } from "../sketch/edit";
 
@@ -23,6 +23,8 @@ export interface F3dSketchJson {
   curves?: F3dCurve[];
   constraints?: { id?: string; type?: string; refs?: { entities?: string[] }; props?: { parentCurves?: string[]; childCurves?: string[]; distance?: number } }[];
   dimensions?: { id?: string; type?: string; parameter?: F3dParam; textPosition?: number[]; refs?: { entities?: string[] }; props?: { orientation?: string } }[];
+  /** Its texts: the words, their height (cm), where the text stands in the sketch (cm) and turned how far (radians). */
+  texts?: { id?: string; text?: string; height?: number; position?: number[]; angle?: number; definition?: { _type?: string; horizontalAlignment?: string } }[];
 }
 
 interface F3dCurve {
@@ -64,6 +66,8 @@ export interface MadeSketch {
   plane: PlaneDef;
   entities: SketchEntity[];
   constraints: SketchConstraint[];
+  /** Its texts, ours (in our font: the file's own is not here) - their curves added by `withF3dTexts`. */
+  texts?: SketchText[];
 }
 
 export interface MadeSketches {
@@ -385,10 +389,32 @@ export function makeF3dSketches(sketches: F3dSketchJson[], parameters: F3dParame
   const made = sketches.filter((s) => s && typeof s === "object").map((s) => {
     const m = makeSketch(s, (n) => names.has(n), left);
     const path = (s.path ?? "").split("/").filter(Boolean);
-    return { ...m, name: [...path, m.name].join(" / ") };
-  }).filter((s) => s.entities.length);
+    const texts = textsOf(s, left);
+    return { ...m, name: [...path, m.name].join(" / "), ...(texts.length ? { texts } : {}) };
+  }).filter((s) => s.entities.length || s.texts?.length);
   const variables = variablesFor(parameters, made.flatMap((s) => s.constraints.flatMap((c) => (c.expr ? [c.expr] : []))));
   return { sketches: made, variables, left };
+}
+
+/** A sketch's texts as ours: on a line, left, middle or right (a text along a curve is left out, counted). */
+function textsOf(s: F3dSketchJson, left: { curves: number }): SketchText[] {
+  const out: SketchText[] = [];
+  for (const [k, t] of (s.texts ?? []).entries()) {
+    const at = t.position;
+    if (!t.text?.trim() || !(Number(t.height) > 0) || at?.length !== 3 || t.definition?._type === "AlongPathTextDefinition") {
+      left.curves++;
+      continue;
+    }
+    const h = t.definition?.horizontalAlignment ?? "";
+    out.push({ id: `f3dtx${k + 1}`, text: t.text, font: "roboto", size: Number(t.height) * CM, align: /Center/.test(h) ? "center" : /Right/.test(h) ? "right" : "left", at: [at[0] * CM, at[1] * CM], angle: ((t.angle ?? 0) * 180) / Math.PI });
+  }
+  return out;
+}
+
+/** The curves of the sketches' texts, made in our font and added to each sketch's (an .f3d file's - see textsOf). */
+export async function withF3dTexts(made: MadeSketches): Promise<void> {
+  const { textItemEntities } = await import("../sketch/text");
+  for (const s of made.sketches) for (const t of s.texts ?? []) s.entities.push(...(await textItemEntities(t)));
 }
 
 export interface F3dParameters {

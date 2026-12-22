@@ -109,4 +109,15 @@ const names = many.variables.map((v) => v.name).sort().join(",");
 check("variables: the user parameters (a name that reads as a unit left out), and the model ones the formulas name", names === "d1,len,twice", names);
 check("a mirrored frame keeps its y: the normal from x and y", nearV(sketchPlane({ model_frame: { sketch_to_model: [[-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] } }).normal, [0, 0, -1]));
 
+// Texts: a word 5 mm high standing at (10, 20) mm, in the middle, turned 90° - ours, its curves in our font; one
+// along a curve is left out, counted. (Its letters are made in the app - the fonts load there: f3d.real.mjs.)
+{
+  const m = makeF3dSketches([{ name: "Label", index: 0, points: [], curves: [], texts: [
+    { id: "t1", text: "AB", height: 0.5, position: [1, 2, 0], angle: Math.PI / 2, definition: { _type: "MultiLineTextDefinition", horizontalAlignment: "CenterHorizontalAlignment" } },
+    { id: "t2", text: "CD", height: 0.5, position: [0, 0, 0], definition: { _type: "AlongPathTextDefinition" } },
+  ] }], null);
+  const t = m.sketches[0]?.texts?.[0];
+  check("a text: our text, 5 mm, at (10, 20), in the middle, 90°; the one along a curve counted as left out", m.sketches[0]?.texts?.length === 1 && t?.text === "AB" && t.size === 5 && t.at[0] === 10 && t.at[1] === 20 && t.align === "center" && Math.abs(t.angle - 90) < 1e-9 && m.left.curves === 1, JSON.stringify([m.sketches[0]?.texts, m.left]));
+}
+
 done();

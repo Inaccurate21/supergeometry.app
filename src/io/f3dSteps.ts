@@ -83,7 +83,7 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
   for (const s of sketches) {
     const id = newId("sketch");
     if (typeof s.index === "number") byIndex.set(s.index, { id, sketch: s });
-    out.push({ at: s.index ?? -1, f: { id, name: s.name, type: "sketch", plane: s.plane, entities: s.entities, ...(s.constraints.length ? { constraints: s.constraints } : {}) } as Feature });
+    out.push({ at: s.index ?? -1, f: { id, name: s.name, type: "sketch", plane: s.plane, entities: s.entities, ...(s.constraints.length ? { constraints: s.constraints } : {}), ...(s.texts?.length ? { texts: s.texts } : {}) } as Feature });
     if (!s.on) hidden.push(id);
     for (const c of s.constraints) if (c.expr) exprs.push(c.expr);
   }

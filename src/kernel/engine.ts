@@ -1017,6 +1017,9 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       const oc = getOC();
       return ((a.spots as { at: Vec3; normal: Vec3 }[]) ?? []).map(({ at, normal }) => {
         const hits: FaceRef[] = [];
+        // (Flat faces in the spot's plane facing its way, if none is at the spot: the file's point of a ring-shaped
+        // face can be its middle, off the face - a lamp's shade's rim. Taken only where it is the one.)
+        const inPlane: FaceRef[] = [];
         const v = makeVertex(at);
         try {
           for (const [id, body] of ctx.bodies) {
@@ -1030,6 +1033,7 @@ export async function query(features: Feature[], kind: string, args: unknown): P
                 continue;
               }
               if (dot(n, normal) < 0.999) continue;
+              if (face.geomType === "PLANE" && dot(fi.normal, normal) > 0.999 && Math.abs(dot(sub(at, fi.center), fi.normal)) < 1e-3) inPlane.push({ body: id, center: fi.center, normal: fi.normal, area: fi.area });
               const ds = new oc.BRepExtrema_DistShapeShape(v.wrapped, face.wrapped);
               try {
                 if (ds.IsDone() && ds.Value() < 1e-3) hits.push({ body: id, center: fi.center, normal: fi.normal, area: fi.area });
@@ -1041,7 +1045,7 @@ export async function query(features: Feature[], kind: string, args: unknown): P
         } finally {
           v.delete();
         }
-        return hits.length === 1 ? hits[0] : null;
+        return hits.length === 1 ? hits[0] : !hits.length && inPlane.length === 1 ? inPlane[0] : null;
       });
     }
     case "edgePoints": {

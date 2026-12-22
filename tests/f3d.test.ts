@@ -59,6 +59,7 @@ const boxOf = (brep: string) => {
   const [lo, hi] = (cast(shape) as any).boundingBox.bounds as number[][];
   return [...lo, ...hi].map((x) => Math.round(x * 1000) / 1000);
 };
+check("the assembly: its component moved and seen twice - not where it was made (no steps built for it)", asm.atHome === false && got.atHome === true, JSON.stringify([asm.atHome, got.atHome]));
 check("the assembly: three bodies - the cube, and Pin twice, named after it", asm.bodies.length === 3 && asm.bodies.filter((b) => b.path === "Pin").length === 2 && !asm.bodies[0].path, JSON.stringify(asm.bodies.map((b) => b.path ?? "")));
 check("…the cube where the design's own bodies are: 0..10", JSON.stringify(boxOf(asm.bodies[0].brep)) === JSON.stringify([0, 0, 0, 10, 10, 10]), boxOf(asm.bodies[0].brep));
 const pins = asm.bodies.filter((b) => b.path === "Pin").map((b) => boxOf(b.brep));

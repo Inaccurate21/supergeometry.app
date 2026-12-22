@@ -469,7 +469,7 @@ function placedCopy(shape: unknown, m: number[]): unknown {
  * the display meshes' (where the file has them; they are in each component's own space, so this checks the bodies,
  * not where they stand). `missing`: occurrences of designs that are not in the file (left out).
  */
-export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ bodies: F3dBody[]; notes: string[]; hidden: number; missing: number; check: { shown: number; matched: number }; sketches: unknown[]; parameters: unknown; steps: unknown[] }> {
+export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ bodies: F3dBody[]; notes: string[]; hidden: number; missing: number; check: { shown: number; matched: number }; sketches: unknown[]; parameters: unknown; steps: unknown[]; atHome: boolean }> {
   const { readF3dBodies } = await import("../io/f3dRead");
   const { cast, measureVolume } = await import("replicad");
   const got = await readF3dBodies(bytes, wasm);
@@ -490,6 +490,10 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
     const path = p.path.includes("/") ? p.path.split("/").filter(Boolean).join(" / ") : "";
     return { shape, solid: b.solid, box: [...lo, ...hi], design: b.design, path };
   });
+  // Every occurrence where its component was made (not moved) and each body seen once: the timeline's steps, built
+  // where they were drawn, give the bodies where they stand (io/insert.ts builds them then).
+  const identity = (m: number[]) => m.every((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) < 1e-9);
+  const atHome = got.placed.every((p) => identity(p.matrix)) && new Set(got.placed.map((p) => p.body)).size === got.placed.length;
   const sketched = got.sketches.length > 0;
   if (!made.length && missing && !sketched) throw new F3dRefused("its components are other designs, not in the file - save it as an .f3z package with them");
   if (!made.length && !sketched) throw new F3dRefused("it has no bodies in it that can be read");
@@ -520,5 +524,6 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
     sketches: got.sketches,
     parameters: got.parameters,
     steps: got.steps,
+    atHome,
   };
 }
