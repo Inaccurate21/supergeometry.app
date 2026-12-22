@@ -302,7 +302,7 @@ A first part: Sketch, pick a plane, draw a shape, tap the tick; tap the shape, E
 
 - More > Tutorial builds an M10 bolt and nut with the person, one tap at a time.
 - More > Help describes every tool.
-- The full manual is the README: https://github.com/superGeometry/supergeometry.app#readme
+- The full manual: https://github.com/superGeometry/supergeometry.app/blob/main/docs/MANUAL.md
 - File > Export gives STL or 3MF for a slicer, STEP for other CAD programs.
 
 Problems and ideas go to https://github.com/superGeometry/supergeometry.app/issues
