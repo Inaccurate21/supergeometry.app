@@ -9134,5 +9134,17 @@
  "Section: {0}": "Przekrój: {0}",
  "Face curves: {0}": "Krzywe ściany: {0}",
  "Explode, keep regular": "Rozbij, zachowaj foremność",
- "{0} lines, joined at the corners - kept a regular polygon": "Linie ({0}) połączone w narożnikach – nadal wielokąt foremny"
+ "{0} lines, joined at the corners - kept a regular polygon": "Linie ({0}) połączone w narożnikach – nadal wielokąt foremny",
+ "Check Sketch": "Sprawdź szkic",
+ "what is still free or open": "co jest jeszcze swobodne lub otwarte",
+ "Fully defined: every curve is held by sizes and constraints.": "W pełni określony: każdą krzywą trzymają wymiary i wiązania.",
+ "Free ways to change": "Swobodne sposoby zmiany",
+ "too big to work out": "za duży, by policzyć",
+ "Curves not held completely": "Krzywe nie w pełni związane",
+ "Ends joined to nothing": "Końce niepołączone",
+ "Pick the loose curves": "Zaznacz luźne krzywe",
+ "Pick curves with open ends": "Zaznacz krzywe z otwartymi końcami",
+ "Check again": "Sprawdź ponownie",
+ "An outline with open ends makes no profile to extrude: join its ends (Coincident) or close the gaps.": "Obrys z otwartymi końcami nie tworzy profilu do wyciągnięcia: połącz końce (Zbieżne) albo zamknij szczeliny.",
+ "Curves not held completely can still be dragged: add sizes (Dimension) or constraints to hold them, or fix them.": "Krzywe nie w pełni związane można jeszcze przeciągać: dodaj wymiary (Wymiar) lub wiązania albo je zablokuj."
 }

@@ -4,7 +4,7 @@
 
 import type { PointRef, SketchConstraint, SketchEntity, Vec2, Vec3 } from "../doc/types";
 import { entityPrims, evalPrim, primSegments } from "./curves";
-import { pointsOf } from "./constraints";
+import { definedCurves, pointsOf } from "./constraints";
 import { connectedChain, rotateXf, transformEntity, type Xf } from "./edit";
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -32,6 +32,18 @@ function lonelyEnds(entities: SketchEntity[], constraints: SketchConstraint[]): 
   // (Every point of every curve: an end lying on a rectangle's corner is joined too.)
   const others = entities.flatMap((e) => pointsOf(e).map((q) => ({ e: e.id, p: q.p, at: q.at })));
   return ends.filter((q) => !held.has(key(q.ref)) && !others.some((o) => !(o.e === q.ref.e && o.p === q.ref.p) && dist(o.at, q.at) <= touch));
+}
+
+/**
+ * Check Sketch: what the sketch still lets change - how many free ways (sizes or constraints it still wants; null:
+ * too big to work out), the curves not held completely, and the ends joined to nothing (with their curves).
+ */
+export function sketchReport(entities: SketchEntity[], constraints: SketchConstraint[]): { free: number | null; defined: boolean; loose: string[]; open: { ref: PointRef; at: Vec2 }[]; openCurves: string[] } {
+  const d = definedCurves(entities, constraints);
+  const drawn = entities.filter((e) => !e.construction);
+  const loose = d ? drawn.filter((e) => !d.defined.has(e.id)).map((e) => e.id) : [];
+  const open = lonelyEnds(entities, constraints);
+  return { free: d ? (d.all ? 0 : d.free) : null, defined: !!d?.all && drawn.length > 0, loose, open, openCurves: [...new Set(open.map((o) => o.ref.e))] };
 }
 
 /** How many ends are joined to nothing (an outline that closes has none). */

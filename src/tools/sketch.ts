@@ -28,6 +28,7 @@ import { isCoarse, screenClass } from "../device";
 import { arcFrom3, closestOnPrim, entityCorners, entityPolylines, entityPrims, evalPrim, splineHeights } from "../sketch/curves";
 import { conicSpline, equationSpline } from "../sketch/equation";
 import { outlineCurves, silhouetteCurves } from "../sketch/silhouette";
+import { closeSketchCheck, showSketchCheck } from "../ui/sketchCheckWindow";
 import { sectionCurves } from "../sketch/meshSection";
 import {
   offsetChain,
@@ -92,7 +93,7 @@ import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withou
 import { applyRepeats, REPEAT_MOST } from "../sketch/repeat";
 import { gridOutlines, qrModules, type QrLevel } from "../sketch/qrOutline";
 import { nacaPoints } from "../sketch/airfoil";
-import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, smallGaps, spiralPoints } from "../sketch/sketchExtras";
+import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, sketchReport, smallGaps, spiralPoints } from "../sketch/sketchExtras";
 import { pickFile } from "../io/insert";
 import { sketchApart, type Clip, type ClipSketch } from "../doc/clip";
 import { edgeRefOf, edgesOfFace, hitToSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tool";
@@ -769,6 +770,7 @@ export class SketchTool implements Tool {
   }
 
   exit(): void {
+    closeSketchCheck();
     // (A shape taken apart only by a pick: whole again.)
     this.selected.clear();
     this.selPts = [];
@@ -1116,6 +1118,19 @@ export class SketchTool implements Tool {
       return null;
     }
     return v;
+  }
+
+  /** Check Sketch: a window with what the sketch still lets change, and buttons to pick those curves or close gaps. */
+  private checkSketch(): void {
+    showSketchCheck({
+      report: () => sketchReport(this.entities, this.constraints),
+      pick: (ids) => {
+        this.selected = new Set(ids);
+        this.selPts = [];
+        this.selectionChanged();
+      },
+      closeGaps: () => this.closeGaps(),
+    });
   }
 
   /** Close Gaps: ends joined to nothing, closer than a distance asked for, pulled together and joined. */
@@ -1957,6 +1972,8 @@ export class SketchTool implements Tool {
       t("join", "Join", "joinCurves"),
       // Ends that just miss each other pulled together and joined: a drawing brought in from elsewhere, closed.
       { id: "closeGaps", label: "Close Gaps", icon: "connect", sub: "ends that just miss", run: () => void this.closeGaps() } as ToolItem,
+      // What the sketch still lets change: free ways, curves not held, ends joined to nothing (a window to fix them from).
+      { id: "checkSketch", label: "Check Sketch", icon: "check", sub: "what is still free or open", run: () => this.checkSketch() } as ToolItem,
       // An outline offset with a distance of its own for each side (a frame wider at the bottom).
       { id: "offsetSides", label: "Offset Sides", icon: "offset", sub: "each side its own distance", run: () => void this.offsetSidesAsk() } as ToolItem,
       t("move", "Move/Rotate", "move", "M"),
