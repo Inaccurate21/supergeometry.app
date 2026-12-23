@@ -502,6 +502,19 @@ export async function renderPicture(parts: RenderPart[], o: RenderOptions): Prom
   cam.clearViewOffset();
   g.clearRect(0, 0, o.width, o.height);
   g.putImageData(average(), 0, 0);
+  finishPicture(out, o, darkBack);
+  // Freed: the picture is what is kept.
+  for (const d of disposables) d.dispose();
+  env.dispose();
+  pmrem.dispose();
+  renderer.dispose();
+  renderer.forceContextLoss();
+  return out;
+}
+
+/** A gradient backdrop put under the picture (drawn with nothing behind it), and the caption written on it. */
+export function finishPicture(out: HTMLCanvasElement, o: RenderOptions, darkBack: boolean): void {
+  const g = out.getContext("2d")!;
   // A gradient behind: put under the picture (drawn with nothing behind it).
   if (o.backdrop === "gradient") {
     const under = document.createElement("canvas");
@@ -524,11 +537,4 @@ export async function renderPicture(parts: RenderPart[], o: RenderOptions): Prom
     g.fillStyle = darkBack ? "rgba(255,255,255,0.85)" : "rgba(20,22,26,0.8)";
     g.fillText(o.caption.trim(), Math.round(fs * 0.9), Math.round(o.height - fs * 0.7));
   }
-  // Freed: the picture is what is kept.
-  for (const d of disposables) d.dispose();
-  env.dispose();
-  pmrem.dispose();
-  renderer.dispose();
-  renderer.forceContextLoss();
-  return out;
 }

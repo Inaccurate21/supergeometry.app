@@ -13,6 +13,8 @@ export interface RenderPrefs {
   width: number;
   height: number;
   quality: string;
+  /** Ray traced (slower: true reflections, glass, shadows and corners) instead of the quick raster passes. */
+  raytrace?: boolean;
   style: RenderStyle;
   finish: Finish;
   backdrop: Backdrop;

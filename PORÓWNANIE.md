@@ -270,16 +270,16 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L121 | Okluzja otoczenia (AO) w widoku | SC | **✓** | zrobione 22.12: Cieniowanie › Cienie w narożnikach |
 | L122 | Podziałka (scale bar) w widoku | SC | **✓** | zrobione 22.12 |
 | L123 | Kilka widoków naraz, połączone kamery | SC | ✓ | Cieniowanie › Widoki naraz (2 albo 4), poruszają się razem albo osobno |
-| L124 | Render ze śledzeniem promieni | MC | ✗ | = P10 |
+| L124 | Render ze śledzeniem promieni | MC | **✓** | zrobione 23.12: Render › Śledzenie promieni – własny tracer ścieżek (BVH, odbicia, szkło z załamaniem, miękkie cienie, światło w zakamarkach) w wątkach roboczych; = P10 z listy renderu |
 | L125 | Monitor wydajności (czas każdej cechy) | KE | **✓** | zrobione 22.12: Więcej › Sprawdź › Czas kroków |
 
 ### L. Praca, historia, ustawienia
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
-| L126 | Foldery na osi czasu, zależności cechy | SC | ~ | grupy kroków w Historii są; zależności cechy brak |
+| L126 | Foldery na osi czasu, zależności cechy | SC | **✓** | zrobione 23.12: Historia › prawy klik › Zależności – czego krok używa, co go używa, ile kroków dalej na nim stoi (podświetlone na liście) |
 | L127 | Profile ustawień (zapisz/wczytaj zestaw) | SC | **✓** | zrobione 22.12: Ustawienia aplikacji › Projekt › Profile ustawień |
 | L128 | Zgłoś problem z aplikacji | SH, SC | **✓** | jest: Więcej › Opinia – otwiera stronę zgłoszenia, wysyła tylko użytkownik |
-| L129 | Kursy w aplikacji (kilka minut każdy) | SH | ~ | mamy jeden samouczek (śruba i nakrętka); więcej kursów brak |
+| L129 | Kursy w aplikacji (kilka minut każdy) | SH | **✓** | zrobione 23.12: Więcej › Kursy – 5 krótkich lekcji (pudełko, wspornik z otworami, wazon, tarcza z szykiem, do drukarki); karta przechodzi dalej sama, gdy krok jest zrobiony |
 | – | Serwer MCP / asystent AI, obliczenia w LAN, wtyczki WASM | wszyscy / KE / SC, SH | ~ | wtyczki: polecenia-skrypty w piaskownicy (Dodatki); MCP, LAN – DO-ZROBIENIA |
 
 ## 5. Kolejność wdrażania (moja propozycja)
@@ -311,6 +311,7 @@ Etap 13 planu (widok, druk, udostępnianie): L123, L108, L32, L17.
 Etap 15 planu (szkic 2): L23, L24, L28, L34, L36, L37.
 Etap 16 planu (bryły i złożenia 2): L51, L54, L56, L57, L84, L86, L87, L88.
 Etap 17 planu (produkcja i generatory 2): L78, L103, L106, L109, L116, L117, L118.
+Etap 18 planu (praca i duże): L124, L126, L129; P14 dalej – importery jako moduły WebAssembly w paczkach dodatków; L2–L5, L7, P10, P13 w DO-ZROBIENIA.
 Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i części (L119) – Więcej › Dodatki; P10, P13, P4 w DO-ZROBIENIA.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
@@ -325,9 +326,9 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
 | H. Analiza | 10 | 0 | 0 |
 | I. Druk 3D i produkcja | 10 | 0 | 0 |
 | J. Elementy gotowe i generatory | 7 | 1 | 0 |
-| K. Wygląd, widok, render | 5 | 0 | 1 |
-| L. Praca, historia, ustawienia | 2 | 2 | 0 |
-| **Razem** | **118** | **5** | **6** |
+| K. Wygląd, widok, render | 6 | 0 | 0 |
+| L. Praca, historia, ustawienia | 4 | 0 | 0 |
+| **Razem** | **121** | **3** | **5** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -341,19 +342,13 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
   inaczej niż w pliku; battery.f3d – brak punktu ściany w pliku.
 
 ### Brak (✗) – według grup
-- **A. Otwieranie i zapis plików**: L2 Parasolid XT (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L7 `.rvt` z kondygnacjami
-- **B. Szkic**: L37 Szkic główny dla kilku komponentów
-- **C. Bryły**: L51 Gięcie bryły wzdłuż osi (flex)
-- **K. Wygląd, widok, render**: L124 Render ze śledzeniem promieni
+- **A. Otwieranie i zapis plików**: L2 **Parasolid XT** (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L7 `.rvt` z kondygnacjami
 
 ### Częściowo (~) – według grup
-- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L6 `.3dm` (siatki zamiast dokładnych powierzchni)
-- **B. Szkic**: L23 Splajn: stopień 5, z węzłami, „w tolerancji” z punktów, L24 Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności, L28 Profil obrotowy (sylwetka bryły obrotowej), L34 Rzutowanie szkicu na powierzchnię zakrzywioną, L36 Bloki w szkicu (grupa krzywych wstawiana wiele razy)
-- **C. Bryły**: L54 Siatka komórek (cell grid) jako cecha, L56 Klon bryły (powiązana kopia), L57 Wyrównaj (Align) bryłę do bryły
-- **G. Złożenia i ruch**: L84 Wykres ruchu i ślad punktu (ślad jest, wykresu brak), L86 Symulacja fizyczna (tylko grawitacja na próbę), L87 Pozy złożenia (elastycznych podzespołów brak), L88 Edycja komponentu w miejscu, wyodrębnij do pliku
+- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L6 `.3dm` z bryłami i blokami
 - **J. Elementy gotowe i generatory**: L119 Paczki części do instalacji / biblioteka społeczności
-- **L. Praca, historia, ustawienia**: L126 Zależności cechy (grupy kroków są), L129 Więcej kursów w aplikacji
 
 ### Propozycja na następne kroki
-1. Średnie, bardzo przydatne: L27 przekrój siatki jako szkic (etap 5).
-2. Duże: L2–L4 (Parasolid XT i pliki, które go zawierają), P7 symulacja, P12 render, P10, P13, P14.
+1. L2–L4 Parasolid XT: istnieje czytnik o otwartej licencji (MIT), napisany od zera według opublikowanego opisu
+   formatu – do przeniesienia, gdy właściciel zgodzi się dołączyć to repozytorium do sesji (23.12 dostęp odmówiony).
+2. L1 część 5, L6 (.3dm z dokładnymi powierzchniami), L119 wspólny katalog paczek; P10, P13 (DO-ZROBIENIA).

@@ -1,5 +1,7 @@
 // Insert menu: files (STEP/STL/OBJ/DXF/projects), images, variables.
 
+import { importerExts, importerFor } from "./addons";
+import { runImporter } from "./wasmImport";
 import { newId, parseProject } from "../doc/store";
 import { insertProjectInto, type Inserted } from "../doc/insertProject";
 import type { FaceRef, Feature, ImageFeature, PlaneDef, ProjectDoc, SketchEntity, SketchFeature } from "../doc/types";
@@ -126,9 +128,24 @@ export function sayRounds(app: AppContext, id: string, name: string, before = -1
 }
 
 export async function insertFile(app: AppContext, chosen?: File): Promise<void> {
-  const file = chosen ?? await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.svg,.dwg,.kicad_pcb,.3dm,.super,.tessel");
+  // (Kinds read by installed add-on importers too.)
+  const more = chosen ? "" : await importerExts();
+  const file = chosen ?? await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.svg,.dwg,.kicad_pcb,.3dm,.super,.tessel" + (more ? `,${more}` : ""));
   if (!file) return;
   const ext = file.name.split(".").pop()!.toLowerCase();
+  // A kind an add-on pack reads: its importer (a module in a worker) makes it a file the app reads, inserted as that.
+  const addon = await importerFor(ext);
+  if (addon) {
+    app.ui.setStatus(`Reading ${file.name} (${addon.imp.name})…`);
+    try {
+      const out = await runImporter(addon.imp.wasm, new Uint8Array(await file.arrayBuffer()));
+      app.ui.setStatus(null);
+      return insertFile(app, new File([out as BlobPart], `${file.name.replace(/\.[^.]+$/, "")}.${addon.imp.gives}`));
+    } catch (e) {
+      app.ui.setStatus(null);
+      return app.ui.toast(`Could not insert ${file.name}: ${(e as Error).message} (${addon.pack.name})`, "error");
+    }
+  }
   try {
     // (Before it is read: a file this big would not fit in the page with the project.)
     const most = FILE_MAX[ext];

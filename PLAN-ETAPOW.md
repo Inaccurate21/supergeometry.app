@@ -137,7 +137,7 @@ Zgoda właściciela 22.12: „rozpisz etapy i rób po kolei, nie przestawaj, nie
 - L78 odgięcie/zagięcie, L103 malowanie ścian, L106 analiza druku razem, L109 toczenie (gwint, rowki),
   L116 elementy z katalogów, L117 ramy z bali, L118 zaślepki i cięcie rur.
 
-## Etap 18 – praca i duże
+## Etap 18 – praca i duże – ZROBIONY 23.12 (L2–L5, L7, P10, P13 – patrz DO-ZROBIENIA)
 - L126 zależności cech, L129 więcej kursów, L124 render ze śledzeniem promieni, P10/P13/P14 – co się da.
 - L2–L4 Parasolid XT tekstowy (.x_t) – próba własnego czytnika; L3 (.sldprt, .prt, .par, JT), L5 (.ipt/.iam),
   L7 (.rvt) – formaty zamknięte: tylko jeśli znajdzie się otwarta biblioteka o zgodnej licencji.

@@ -176,6 +176,7 @@ const MORE_OUT: [string, string][] = [
   ["m-offline", "Offline mode"],
   ["m-hints", "Video guide"],
   ["m-tutorial", "Tutorial"],
+  ["m-courses", "Lessons"],
   ["m-help", "Help"],
   ["m-feedback", "Feedback"],
   ["m-about", "About"],

@@ -14195,3 +14195,100 @@ body.d2-on #toast {
 .print-profile-list .chip { border: none; background: transparent; color: inherit; padding: 4px 10px; cursor: pointer; }
 .print-profile-list .chip.active { background: var(--accent, #3d8bfd); color: #fff; }
 .print-profile-list .chip-x { border: none; background: transparent; color: inherit; opacity: 0.6; padding: 4px 8px 4px 2px; cursor: pointer; }
+
+/* History › Dependencies: the step, what it uses (blue), what uses it (orange), what rests on it further (dim orange). */
+.history-item.dep-self {
+  box-shadow: inset 3px 0 0 var(--accent, #4c8dff);
+}
+.history-item.dep-uses {
+  background: rgba(76, 141, 255, 0.16);
+}
+.history-item.dep-usedby {
+  background: rgba(255, 160, 70, 0.18);
+}
+.history-item.dep-later {
+  background: rgba(255, 160, 70, 0.08);
+}
+.history-deps {
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 2px 8px 6px 26px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  align-items: center;
+}
+.history-deps .dep-line {
+  flex-basis: 100%;
+}
+.history-deps .dep-uses {
+  color: #9cc0ff;
+}
+.history-deps .dep-usedby,
+.history-deps .dep-later {
+  color: #ffc58a;
+}
+
+/* Courses (More › Courses): the card by the corner and the tool it lights. */
+.course-card {
+  position: fixed;
+  left: 12px;
+  bottom: 96px;
+  z-index: 60;
+  width: min(320px, calc(100vw - 24px));
+  background: var(--panel, #1d1f24);
+  color: var(--text, #e8e8ea);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+  font-size: 13px;
+}
+.course-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.course-count {
+  opacity: 0.7;
+}
+.course-text {
+  line-height: 1.45;
+  margin-bottom: 8px;
+}
+.course-row {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.course-lit {
+  outline: 2px solid var(--accent, #4c8dff);
+  outline-offset: 2px;
+  animation: course-pulse 1.2s ease-in-out infinite;
+}
+@keyframes course-pulse {
+  50% {
+    outline-color: transparent;
+  }
+}
+.courses-dialog .course-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  margin: 4px 0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  cursor: pointer;
+}
+.courses-dialog .course-pick span {
+  font-size: 12px;
+  opacity: 0.75;
+}

@@ -108,6 +108,7 @@ import { FeatureOp, sketchesUsed } from "./tools/featureOp";
 import { Vector3 } from "three";
 import { SketchTool, sketchSides, sketchVariant } from "./tools/sketch";
 import { Tutorial, type TutorialHost } from "./ui/tutorial";
+import { showCourses, type CourseRun } from "./ui/courses";
 import { AssemblyTool } from "./assembly/assemblyTool";
 import { mergedRef, mirroredSince } from "./assembly/joints";
 import { inheritedAll, inheritedName, inheritedNames, opacityOf, writeInherited } from "./doc/madeFrom";
@@ -219,6 +220,8 @@ export class App implements AppContext {
   private startTutorial: () => void = () => {};
   /** The tutorial (for the debug handle: a test steps it by hand where the browser draws seldom). */
   tutorial: Tutorial | null = null;
+  /** The course running (More › Courses), if one is. */
+  course: { run: CourseRun | null } = { run: null };
   private shownErrors = "";
   private pinLayer: PinLayer;
   private items: ItemsPanel;
@@ -3758,6 +3761,10 @@ export class App implements AppContext {
     });
     this.tutorial = tutorial;
     moreItem("m-tutorial", () => this.startTutorial());
+    // Courses: short lessons with a card that goes on by itself as the project shows each step done (ui/courses.ts).
+    moreItem("m-courses", () =>
+      showCourses({ features: () => this.store.features, toolId: () => this.tool?.id ?? "select", bodies: () => this.view.bodyList.map((b) => b.id) }, this.course),
+    );
     this.startTutorial = () => {
       // (The question whether to start it, should it be up: answered.)
       document.querySelector(".dialog.tutorial-ask")?.closest(".dialog-back")?.remove();

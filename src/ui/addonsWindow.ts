@@ -37,6 +37,7 @@ export async function openAddons(h: AddonsHost): Promise<void> {
       const p = await parsePack(f.name, new Uint8Array(await f.arrayBuffer()));
       await installPack(p);
       h.ui.toast(tr("Installed {0}: {1} commands, {2} parts").replace("{0}", p.name).replace("{1}", String(p.commands.length)).replace("{2}", String(p.parts.length)));
+      if (p.importers?.length) h.ui.toast(tr("It reads: {0} (Insert › File)").replace("{0}", p.importers.flatMap((i) => i.ext.map((x) => `.${x}`)).join(", ")));
       await fill();
     } catch (e) {
       h.ui.toast(`${tr("Can't install the pack")}: ${tr((e as Error).message)}`, "error");
@@ -76,6 +77,13 @@ export async function openAddons(h: AddonsHost): Promise<void> {
         b.title = tr("Insert into this project");
         b.addEventListener("click", () => h.insert(p, part));
         box.append(b);
+      }
+      // Importers: other kinds of file, read when inserted (Insert › File).
+      for (const imp of p.importers ?? []) {
+        const r = el("div", "addons-row addons-imp");
+        r.append(el("span", "", `⇢ ${imp.name}: ${imp.ext.map((x) => `.${x}`).join(", ")} → ${imp.gives.toUpperCase()}`));
+        r.title = tr("Insert › File reads these files with it (in a sandbox: it can't reach the page, your files or the network)");
+        box.append(r);
       }
       list.append(box);
     }

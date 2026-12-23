@@ -17,6 +17,7 @@ import { log } from "../diagnostics";
 import { settings } from "../settings";
 import { applyRightBar, applyTopBar, editBars, hiddenOn, ordered, shiftBar, type BarEntry } from "./barsEdit";
 import { arrangeable } from "./barArrange";
+import { dependents, featureDeps, type StepDeps } from "../doc/deps";
 import { applyOwn, layoutRail, pickInto, railExtras, railMover } from "./ownBars";
 
 export interface ToolItem {
@@ -2091,6 +2092,8 @@ export class UI {
 
   /** Steps whose ! explanation is folded out in History. */
   private openWarns = new Set<string>();
+  /** The step whose dependencies are lit in History (its right-click › Dependencies), or none. */
+  private depsFor: string | null = null;
 
   /** Sketches whose steps are folded out in History. */
   private openSteps = new Set<string>();
@@ -2185,6 +2188,13 @@ export class UI {
     for (const g of h.groups) for (const id of g.steps) if (ids.has(id)) groupOf.set(id, g);
     const started = new Set<string>();
     const firstBack = features.find((f) => f.rolledBack)?.id;
+    // Dependencies shown: what the step uses, what uses it, and what rests on it further on.
+    if (this.depsFor && !ids.has(this.depsFor)) this.depsFor = null;
+    const deps = this.depsFor ? featureDeps(features) : null;
+    const mine = this.depsFor && deps ? deps.get(this.depsFor)! : null;
+    const further = this.depsFor && deps ? new Set(dependents(deps, this.depsFor).filter((x) => !mine!.usedBy.includes(x))) : new Set<string>();
+    // (A folded group holding one of them: opened, so the lit steps can be seen.)
+    if (mine) for (const g of h.groups) if (g.steps.some((x) => x === this.depsFor || mine.uses.includes(x) || mine.usedBy.includes(x) || further.has(x))) this.closedGroups.delete(g.id);
     for (const f of features) {
       // The breakpoint: a bar above the steps it switched off, and its Remove.
       if (f.id === firstBack) {
@@ -2221,6 +2231,12 @@ export class UI {
       if (f.suppressed) li.classList.add("suppressed");
       if (f.rolledBack) li.classList.add("rolled-back");
       if (f.id === activeId) li.classList.add("active");
+      if (mine) {
+        if (f.id === this.depsFor) li.classList.add("dep-self");
+        else if (mine.uses.includes(f.id)) li.classList.add("dep-uses");
+        else if (mine.usedBy.includes(f.id)) li.classList.add("dep-usedby");
+        else if (further.has(f.id)) li.classList.add("dep-later");
+      }
       const name = el("button", "history-name", f.name);
       if (BETA_TYPES.has(f.type)) name.append(betaTag());
       name.title = err ? err.message : "Edit";
@@ -2291,6 +2307,8 @@ export class UI {
           { label: f.suppressed ? "Enable" : "Suppress", run: () => h.toggle(f.id) },
           ...(h.breakAfter ? [{ label: "Insert Breakpoint After", run: () => h.breakAfter!(f.id) }] : []),
           ...(h.breakAfter && firstBack ? [{ label: "Remove Breakpoint", run: () => h.breakAfter!(null) }] : []),
+          // What it uses and what uses it, lit in the list (again: off).
+          { label: "Dependencies", checked: this.depsFor === f.id, run: () => ((this.depsFor = this.depsFor === f.id ? null : f.id), this.rerenderHistory()) },
           ...(h.merge ? ["-" as const, { label: "Merge History…", run: () => h.merge!() }] : []),
           "-",
           { label: "Delete", shortcut: "Del", run: () => h.remove(f.id) },
@@ -2299,6 +2317,7 @@ export class UI {
       if (err) li.append(el("div", "history-error", err.message));
       if (warn && !err && this.openWarns.has(f.id)) li.append(el("div", "history-warning-text", warn));
       this.historyList.append(li);
+      if (mine && f.id === this.depsFor) this.historyList.append(this.depsRow(features, mine, further.size));
       // What was done inside a sketch, step by step.
       if (f.type === "sketch" && f.log?.length && this.openSteps.has(f.id)) {
         const steps = f.log;
@@ -2367,6 +2386,19 @@ export class UI {
       }
       this.historyList.append(li);
     } else if (this.historyPicking) this.historyList.append(el("li", "history-empty", "Tick steps to group them, or ungroup them."));
+  }
+
+  /** Under a step whose dependencies are shown: what it uses, what uses it, how many more rest on it; ✕ hides it. */
+  private depsRow(features: readonly Feature[], mine: StepDeps, further: number): HTMLElement {
+    const nameOf = (id: string) => features.find((f) => f.id === id)?.name ?? id;
+    const li = el("li", "history-deps");
+    const list = (ids: string[]) => (ids.length ? ids.map(nameOf).join(", ") : "nothing");
+    li.append(el("div", "dep-line dep-uses", `Uses: ${list(mine.uses)}`), el("div", "dep-line dep-usedby", `Used by: ${list(mine.usedBy)}`));
+    if (further) li.append(el("div", "dep-line dep-later", further === 1 ? "1 step further on rests on it" : `${further} steps further on rest on it`));
+    const x = el("button", "text-btn", "Hide");
+    x.addEventListener("click", () => ((this.depsFor = null), this.rerenderHistory()));
+    li.append(x);
+    return li;
   }
 
   /** A group's row: fold it open/shut, its name, switch all its steps off/on, rename, ungroup. */

@@ -1,0 +1,7 @@
+{
+  "name": "Triangle files",
+  "version": "1.0",
+  "author": "superGeometry examples",
+  "about": "Reads .tri files (raw float triangles) as a mesh - an example of an importer in WebAssembly.",
+  "importers": [{ "name": "Raw triangles", "ext": ["tri"], "gives": "stl", "wasm": "tri.wasm" }]
+}

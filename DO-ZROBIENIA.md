@@ -57,7 +57,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - P13 serwer MCP / asystent z kluczem użytkownika: wymaga wysyłania modelu do zewnętrznej usługi (tylko po
   włączeniu przez użytkownika); dziś jest przycisk asystenta przeglądarkowego (rozszerzenie czyta stronę).
   Do zrobienia: serwer MCP w odbiorniku (stdio) z poleceniami „zbuduj krok”, „zmierz”, „eksportuj”.
-- P14 dalej: importery jako moduły WASM (paczka z plikiem .wasm i opisem formatu), podpis paczki.
+- P14 dalej: podpis paczki (importery WASM są od etapu 18).
 - L119 dalej: wspólny katalog paczek w sieci (lista z adresu, pobranie po zgodzie).
 - P4 dodatek do programu źródłowego plików .f3d (eksport biblioteki) – wymaga tego programu do prób.
 - Analiza przepływu powietrza (pomysł właściciela).
@@ -346,7 +346,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - [x] **P11** Eksport URDF; eksport FBX/VRML (etap 11, 22.12: URDF i VRML; FBX w „Z etapu 11”).
 - [ ] **P12** Render ze śledzeniem promieni w studiu renderów.
 - [ ] **P13** Serwer MCP / agent AI z własnym kluczem użytkownika (wysyła dane tylko po włączeniu przez użytkownika).
-- [ ] **P14** Wtyczki (polecenia, importery) zamknięte w WASM. Częściowo (etap 12, 22.12): polecenia jako skrypty w piaskownicy w paczkach (Więcej › Dodatki); importery i moduły WASM – „Z etapu 12”.
+- [x] **P14** Wtyczki (polecenia, importery) zamknięte w WASM. Etap 12 (22.12): polecenia jako skrypty w piaskownicy w paczkach (Więcej › Dodatki); etap 18 (23.12): importery jako moduły WebAssembly (bez żadnych importów, w osobnym wątku, z limitem czasu) – przykład w examples/addons/tri-importer. Zostaje: podpis paczki.
 
 ## Propozycje 2026-12-18 z testów opcji narzędzi (partie 4–5 drugiej kolejki) - do decyzji właściciela
 - **Sprężyna naciągowa daje wadliwą bryłę** (poz. 244): kontrola silnika: niepoprawna, 2 otwarte krawędzie (sprawdzone też wprost w silniku: Ø 12, drut 1,5, 6 i 10 zwojów). Ściskana i skrętna są poprawne. Zaczepy są przeciągane innym sposobem (`sweepRound` w `src/kernel/engine.ts`, z zaokrąglaniem narożników ścieżki) – prawdopodobnie końce drutu nie są zamknięte. Test `tests/springgen.test.ts` sprawdza tylko wymiary – warto dopisać sprawdzenie poprawności.
@@ -444,6 +444,10 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
   L109 Toczenie z gwintem (G32), rowkiem i wytaczaniem, L103 kolory ścian jako malowanie w 3MF, L78 Zagnij ponownie (z Rozwinięcia i ze szkicu),
   L118 zaślepki / blachy montażowe ramy i Szablon cięcia rury (DXF), L117 szuflady w szafce i Rama z bali, L116 Profil rowkowy i Siłownik pneumatyczny.
   Testy: tests/production17.test.ts (85/85), tests/browser/production17.real.mjs (10/10).
+- Etap 18 – praca i duże: L126 Zależności kroku (Historia › prawy klik › Zależności: czego używa, co go używa, co dalej na nim stoi),
+  L129 Więcej › Kursy (5 krótkich lekcji, karta przechodzi dalej sama), L124 Render › Śledzenie promieni (odbicia, szkło,
+  miękkie cienie; w wątkach roboczych), P14 importery w paczkach dodatków jako moduły WebAssembly (Wstaw › Plik czyta nimi
+  nowe rodzaje plików). Testy: tests/work18.test.ts (44/44), tests/browser/work18.real.mjs (4/4).
 
 ## Znalezione przy testach etapu 4 (22.12) – do sprawdzenia, nie związane z analizą
 - [ ] tests/browser/tools-03.real.mjs nr 148 (Szkic › Łuk › Krzywa stożkowa): test nie znajduje sposobu „początek, koniec, potem narożnik…” na liście – sprawdzić, czy lista sposobów łuku się zmieniła (test czy aplikacja).
@@ -469,3 +473,16 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   zgodne z serią; nie odwzorowuje konkretnego producenta. Siłowniki ISO 6432 (mini, Ø8–25) – nie dodane.
 - Toczenie (L109): bez geometrii płytki (promień naroża przyjęty 0), gwint tylko zewnętrzny.
 - Kontrola druku (L106): ścianki z analizy grubości (próbkowanie promieniami), nie z przekrojów warstw.
+
+## Z etapu 18 (23.12.2026) – czego nie zrobiłem i dlaczego
+- L2–L4 Parasolid XT (.x_t/.x_b, a przez nie .sldprt/.prt/.par/JT/.shapr): znalazłem czytnik na licencji MIT napisany od
+  zera według opublikowanego opisu formatu (repozytorium 41Opty41/xtopen, Python) – przeniesienie go jest możliwe
+  licencyjnie, ale dołączenie tego repozytorium do sesji zostało odmówione, a bez opisu formatu i plików próbnych własny
+  czytnik byłby zgadywaniem. Do zrobienia po zgodzie na dołączenie repozytorium.
+- L5 .ipt/.iam, L7 .rvt: formaty zamknięte, nie znalazłem otwartej biblioteki o zgodnej licencji – bez zmian.
+- P10 obliczenia na komputerze w LAN, P13 serwer MCP w odbiorniku: wymagają nowej wersji odbiornika (wydanie do
+  zatwierdzenia) i łącza odbiornik ↔ otwarta aplikacja – bez zmian, opis w „Z etapu 12”.
+- Śledzenie promieni (L124): materiały uproszczone (bez tekstur i naklejek, bez rozmycia głębi ostrości); styl
+  „z krawędziami” rysuje się bez linii krawędzi.
+- Kursy (L129): karta prowadzi i sprawdza wynik, ale nie blokuje innych stuknięć (jak samouczek ze śrubą) – celowo.
+- Testy w Node: dodana zależność deweloperska wabt (Apache-2.0) do budowania przykładowego modułu .wat → .wasm.

@@ -44,6 +44,7 @@ import { settings } from "../settings";
 import { icons } from "../ui/icons";
 import { CameraController } from "../view/camera";
 import { LIGHTS, LOOKS, frameIn, lensFov, lookOf, namedLook, renderPicture, type Backdrop, type Finish, type RenderPart, type RenderStyle } from "../view/render";
+import { raytracePicture } from "../render/raytrace";
 import type { AppContext, Tool } from "./tool";
 import { projectFileName } from "../doc/exportName";
 
@@ -287,6 +288,9 @@ export class RenderTool implements Tool {
         b.append(this.note("The picture is of another shape than the view: only what is in the frame on the view is in it."), button("Fit the model in", () => this.set("framing", "fit", true)));
       b.append(
         this.row("Quality", this.select(p.quality, QUALITY.map((q) => [q.id, `${q.name} (${q.samples} passes)`]), (v) => this.set("quality", v))),
+        // Ray traced: light followed bounce after bounce (reflections of the model in itself, glass that bends what is
+        // behind it) - slower, worked out on every core but one.
+        this.row("Ray tracing (slower, exact light)", this.check(!!p.raytrace, (v) => this.set("raytrace", v))),
         this.row(
           "Style",
           this.select(p.style, [["photo", "Photo"], ["clay", "Clay (the shape alone)"], ["edges", "Photo with edges"], ["technical", "Technical illustration"]], (v) => this.set("style", v as RenderStyle)),
@@ -675,7 +679,7 @@ export class RenderTool implements Tool {
   private how(): string {
     const q = QUALITY.find((x) => x.id === this.p.quality)?.name ?? "";
     const l = LIGHTS.find((x) => x.id === this.p.light)?.name ?? "";
-    return [q, this.p.style === "photo" ? "" : this.p.style, l, this.p.lens ? `${this.p.lens} mm` : ""].filter(Boolean).join(" · ");
+    return [q, this.p.raytrace ? "ray traced" : "", this.p.style === "photo" ? "" : this.p.style, l, this.p.lens ? `${this.p.lens} mm` : ""].filter(Boolean).join(" · ");
   }
 
   private progress(text: string, d: number): void {
@@ -693,7 +697,7 @@ export class RenderTool implements Tool {
     const parts = this.parts();
     const doc = this.app.store.doc;
     const [k, n] = of;
-    return renderPicture(parts, {
+    return (p.raytrace ? raytracePicture : renderPicture)(parts, {
       width: w,
       height: h,
       samples: samplesOf(p),

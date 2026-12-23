@@ -3,14 +3,18 @@
 //
 //   { "name": "Shelf fittings", "version": "1.0", "author": "…", "about": "…",
 //     "commands": [{ "name": "Shelf bracket", "sub": "an L bracket with two holes", "script": "bracket.js" }],
-//     "parts":    [{ "name": "Pin Ø8", "project": "pin8.super" }] }
+//     "parts":    [{ "name": "Pin Ø8", "project": "pin8.super" }],
+//     "importers": [{ "name": "Triangle files", "ext": ["tri"], "gives": "stl", "wasm": "tri.wasm" }] }
 //
 // A command is a script (src/scripting/script.ts): it runs in a worker of its own, cannot touch the page or the
 // network, and only describes steps - added to History together, one Undo takes them back. A part is a project,
-// inserted as Insert › Project does. A single .js file is a pack of one command; a single .super file, of one part.
+// inserted as Insert › Project does. An importer reads another kind of file (Insert › File then takes it): a
+// WebAssembly module that may ask for nothing (io/wasmImport.ts). A single .js file is a pack of one command; a
+// single .super file, of one part.
 
 import { parseProject } from "../doc/store";
 import { unzip } from "./formats";
+import { checkImporter, type AddonImporter, type Gives } from "./wasmImport";
 
 export interface AddonCommand {
   id: string;
@@ -32,7 +36,12 @@ export interface AddonPack {
   about?: string;
   commands: AddonCommand[];
   parts: AddonPart[];
+  /** Readers of other kinds of file (packs installed before these came have none). */
+  importers?: AddonImporter[];
 }
+
+/** Kinds of file the app reads itself: an importer can't take one of these over. */
+const OWN_EXT = new Set(["step", "stp", "stl", "obj", "3mf", "glb", "gltf", "brep", "brp", "fcstd", "f3d", "f3z", "ifc", "dxf", "svg", "dwg", "kicad_pcb", "3dm", "super", "tessel", "png", "jpg", "jpeg"]);
 
 /** Most a pack may hold (bytes, all files together) - a part library, not a disk image. */
 export const PACK_MAX = 50 * 1024 * 1024;
@@ -100,8 +109,23 @@ export async function parsePack(fileName: string, bytes: Uint8Array): Promise<Ad
     const n = text(p.name, 80) ?? `Part ${i + 1}`;
     return { id: String(i + 1), name: n, project: project(n, read(p.project, n)) };
   });
-  if (!commands.length && !parts.length) throw new Error("the pack has no commands and no parts");
-  return { id: slug(packName), name: packName, version: text(m.version, 20), author: text(m.author, 80), about: text(m.about, 400), commands, parts };
+  const importers = list(m.importers).map((c, i): AddonImporter => {
+    const n = text(c.name, 80) ?? `Importer ${i + 1}`;
+    const exts = (Array.isArray(c.ext) ? c.ext : [c.ext]).filter((x): x is string => typeof x === "string").map((x) => x.replace(/^\./, "").toLowerCase());
+    if (!exts.length || exts.some((x) => !/^[a-z0-9_]{1,12}$/.test(x))) throw new Error(`${n}: "ext" must name the kinds of file it reads (letters and digits)`);
+    const own = exts.filter((x) => OWN_EXT.has(x));
+    if (own.length) throw new Error(`${n}: the app reads .${own.join(", .")} itself`);
+    const gives = c.gives as Gives;
+    if (gives !== "stl" && gives !== "obj" && gives !== "step") throw new Error(`${n}: "gives" must be stl, obj or step`);
+    if (typeof c.wasm !== "string" || !c.wasm) throw new Error(`${n}: no file named`);
+    const wasm = files.get(root + c.wasm.replace(/^\.?\//, ""));
+    if (!wasm) throw new Error(`${n}: ${c.wasm} is not in the pack`);
+    const why = checkImporter(wasm);
+    if (why) throw new Error(`${n}: ${why}`);
+    return { id: String(i + 1), name: n, ext: exts, gives, wasm };
+  });
+  if (!commands.length && !parts.length && !importers.length) throw new Error("the pack has no commands, parts or importers");
+  return { id: slug(packName), name: packName, version: text(m.version, 20), author: text(m.author, 80), about: text(m.about, 400), commands, parts, ...(importers.length ? { importers } : {}) };
 }
 
 // ------------------------------------------------------------------ kept on this device (IndexedDB)
@@ -130,3 +154,24 @@ export const installedPacks = async (): Promise<AddonPack[]> => ((await tx("read
 /** Kept (a pack of the same name is replaced: a newer version of it). */
 export const installPack = (p: AddonPack): Promise<unknown> => tx("readwrite", (s) => s.put(p));
 export const removePack = (id: string): Promise<unknown> => tx("readwrite", (s) => s.delete(id));
+
+/** The installed importer for a kind of file (the first pack's, by name), or none. */
+export async function importerFor(ext: string): Promise<{ pack: AddonPack; imp: AddonImporter } | null> {
+  if (typeof indexedDB === "undefined") return null;
+  try {
+    for (const pack of await installedPacks()) for (const imp of pack.importers ?? []) if (imp.ext.includes(ext)) return { pack, imp };
+  } catch {
+    /* (no storage: no packs) */
+  }
+  return null;
+}
+
+/** The kinds of file installed importers read (for the file picker), as ".a,.b". */
+export async function importerExts(): Promise<string> {
+  if (typeof indexedDB === "undefined") return "";
+  try {
+    return [...new Set((await installedPacks()).flatMap((p) => (p.importers ?? []).flatMap((i) => i.ext)))].map((x) => `.${x}`).join(",");
+  } catch {
+    return "";
+  }
+}
