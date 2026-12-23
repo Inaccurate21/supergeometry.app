@@ -938,6 +938,13 @@ export class Ribbon {
         this.extra.append(b);
       }
       new ResizeObserver(() => this.fitExtra()).observe(bar);
+      // (A newer version found later: laid out again, Update kept on the bar.)
+      let was = document.body.classList.contains("update-pending");
+      new MutationObserver(() => {
+        const now = document.body.classList.contains("update-pending");
+        if (now !== was && this.extra.isConnected) this.fitExtra();
+        was = now;
+      }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
       bar.querySelector("#more-btn")?.addEventListener("click", () => this.syncMore(this.extra.isConnected));
     }
     wrap.before(this.extra);
@@ -969,11 +976,15 @@ export class Ribbon {
           e.clientWidth < (e.id === "project-name" ? Math.min(e.scrollWidth, 150) : e.classList.contains("tab") ? Math.min(e.scrollWidth, 110) : e.scrollWidth) - 1,
       );
     const over = () => bar.scrollWidth > bar.clientWidth + 1 || squeezed();
+    // (A newer version waiting: Update is the last to go, so it is there to be seen lit.)
+    const pending = document.body.classList.contains("update-pending");
+    const order = kids.map((_, i) => i).reverse();
+    if (pending) order.sort((a, b) => Number(kids[a].dataset.of === "m-update") - Number(kids[b].dataset.of === "m-update"));
     let cut = 0;
-    for (let i = kids.length - 1; i >= 0 && over(); i--, cut++) kids[i].hidden = true;
+    for (; cut < order.length && over(); cut++) kids[order[cut]].hidden = true;
     // (More keeps what is not here - GitHub, Support, the version - so it stays, at the end, after them.)
     if (wrap) wrap.hidden = false;
-    for (let i = kids.length - 1 - cut; i >= 0 && over(); i--) kids[i].hidden = true;
+    for (let j = cut; j < order.length && over(); j++) kids[order[j]].hidden = true;
     this.syncMore(true);
   }
 
@@ -983,6 +994,8 @@ export class Ribbon {
     const menu = document.getElementById("more-menu");
     if (!menu) return;
     for (const [id] of MORE_OUT) document.getElementById(id)?.classList.toggle("rb-out", shown.has(id));
+    // (An update waiting: Update itself lit where it stands on the bar, More only when Update is inside it.)
+    document.body.classList.toggle("rb-update-out", shown.has("m-update"));
     const seen = (e: Element) => !(e as HTMLElement).hidden && !e.classList.contains("rb-out");
     let before = false;
     let lastHr: Element | null = null;

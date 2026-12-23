@@ -110,6 +110,34 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         choiceRow("Sketch grid: squares", s.sketchGrid !== "iso", () => (settings.set("sketchGrid", "square"), refresh())),
         choiceRow("Sketch grid: isometric (30°, 90°, 150°)", s.sketchGrid === "iso", () => (settings.set("sketchGrid", "iso"), refresh()), "sk-isoGrid"),
       );
+      // Not locked, the size follows the zoom while this is open: the row, the box and the note say the squares'
+      // size as it is now. They said the size it was when the window opened.
+      if (!s.gridLocked) {
+        let shown = view.grid.step;
+        const follow = () => {
+          // (Closed, or drawn again: this one is done.)
+          if (!lockRow.isConnected || lockRow.closest("[hidden]")) return void view.frameHooks.delete(follow);
+          const now = view.grid.step;
+          if (now === shown) return;
+          shown = now;
+          (lockRow.firstElementChild as HTMLElement).textContent = `Lock grid size (now ${fmtStep(now)})`;
+          if (document.activeElement !== input) input.value = String(+now.toPrecision(6));
+          gridNote.textContent = `The grid follows the zoom (now ${fmtStep(now)} a square), and a sketch snaps to the squares shown. Lock it to keep them as they are now.`;
+        };
+        view.frameHooks.add(follow);
+      }
+      host.append(heading("Degree format"));
+      host.append(choiceRow("Decimal (27.15°)", s.degrees === "decimal", () => (settings.set("degrees", "decimal"), refresh())), choiceRow("Fractional (27° 15′)", s.degrees === "fractional", () => (settings.set("degrees", "fractional"), refresh())));
+    }),
+    () => UNIT_LABEL[units()],
+    stash,
+  );
+
+  // 3D printing: the printer's profile and play, STL, the slicer and the computer with it in this network - a list of
+  // its own (asked for: "the receiver's and the slicer's settings in a tab of their own"): the gear's Drawing
+  // settings and a tab of App settings.
+  kept("print", (host) => {
+    const s = settings.value;
       // The printer's play, one for every tool that leaves a gap: Bolt & Nut, Lip, Snap, Split for printing, Hinge.
       host.append(heading("3D printer"));
       const play = (label: string, key: "printPlay" | "printPlayMoving") => {
@@ -231,28 +259,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         if (r) host.append(toggleRow("Send to slicer: to that computer (opens in its slicer)", s.slicerComputer, (v) => settings.set("slicerComputer", v)));
       }
       host.append(el("div", "pop-note", "STEP is the exact model (round faces stay round - the slicer makes them as fine as it prints); 3MF is a print file with each body's colour and filament slot, and the supports marked. In the Android app the file goes to the slicer app you pick (remembered for next time); in a browser it is shared, or downloaded to open in the slicer."));
-      // Not locked, the size follows the zoom while this is open: the row, the box and the note say the squares'
-      // size as it is now. They said the size it was when the window opened.
-      if (!s.gridLocked) {
-        let shown = view.grid.step;
-        const follow = () => {
-          // (Closed, or drawn again: this one is done.)
-          if (!lockRow.isConnected || lockRow.closest("[hidden]")) return void view.frameHooks.delete(follow);
-          const now = view.grid.step;
-          if (now === shown) return;
-          shown = now;
-          (lockRow.firstElementChild as HTMLElement).textContent = `Lock grid size (now ${fmtStep(now)})`;
-          if (document.activeElement !== input) input.value = String(+now.toPrecision(6));
-          gridNote.textContent = `The grid follows the zoom (now ${fmtStep(now)} a square), and a sketch snaps to the squares shown. Lock it to keep them as they are now.`;
-        };
-        view.frameHooks.add(follow);
-      }
-      host.append(heading("Degree format"));
-      host.append(choiceRow("Decimal (27.15°)", s.degrees === "decimal", () => (settings.set("degrees", "decimal"), refresh())), choiceRow("Fractional (27° 15′)", s.degrees === "fractional", () => (settings.set("degrees", "fractional"), refresh())));
-    }),
-    () => UNIT_LABEL[units()],
-    stash,
-  );
+  });
 
   // Appearance (camera, projection, grid, axes): back in the right-hand column.
   ui.addRight("appearance", "eye", "Appearance", kept("appearance", (host) => {
@@ -694,7 +701,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
   });
 
   // Settings: one row for each thing set now and then, saying how it is set; a tap opens its list (and back).
-  let page: "units" | "snap" | "appearance" | "lang" | "update" | "diag" | "pen" | "theme" | "mouse" | null = null;
+  let page: "units" | "snap" | "appearance" | "lang" | "update" | "diag" | "pen" | "theme" | "mouse" | "print" | null = null;
   const gear = ui.addRight(
     "settings",
     "settings",
@@ -721,6 +728,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
         heading("Drawing settings"),
         nav("Units & grid", `${UNIT_LABEL[units()]}${s.gridLocked ? ` · grid ${s.gridStep} mm` : ""}`, "units"),
         nav("Snapping", snaps ? `${snaps} of ${Object.keys(s.snap).length} on` : "Off", "snap"),
+        nav("3D printing & slicer", s.printProfile || savedReceiver()?.name || "", "print"),
         // (Put into the app's language a piece at a time: "Orthographic · no grid" is not one text of the dictionary.)
         nav("Appearance", `${tr(s.ortho ? "Orthographic" : "Perspective")}${s.showGrid ? "" : ` · ${tr("no grid")}`}`, "appearance"),
       );
@@ -763,7 +771,9 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
           scaleRow(() => draw(), (t) => ui.toast(t, "error")),
           go("Theme", `${tr(THEMES.find(([t]) => t === theme)![1])} · ${tr(ACCENTS.find(([c]) => c === accent())?.[1] ?? "Blue")}`, "theme"),
           go("Language", LANGS.find(([l]) => l === lang)![1], "lang"),
-          toggleRow("Number pad on screen", settings.value.numpad, (v) => settings.set("numpad", v)),
+          toggleRow("Number pad on screen", settings.value.numpad, (v) => (settings.set("numpad", v), draw())),
+          // (A computer's mouse: the keyboard is there to type on - the pad only if wanted with it too.)
+          ...(settings.value.numpad ? [toggleRow("Number pad with a mouse too", settings.value.numpadMouse, (v) => settings.set("numpadMouse", v))] : []),
           // The round buttons beside what is picked (off: everything from the line at the bottom).
           toggleRow("Quick buttons", settings.value.quickButtons, (v) => settings.set("quickButtons", v)),
           toggleRow("Animated start", settings.value.startupSplash, (v) => settings.set("startupSplash", v)),
@@ -886,6 +896,15 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
             out.push(b);
           }
           return out;
+        },
+      },
+      {
+        id: "print",
+        label: "3D printing",
+        rows: () => {
+          const h = el("div", "");
+          lists.print(h);
+          return Array.from(h.children) as HTMLElement[];
         },
       },
       {

@@ -14,6 +14,14 @@ import { onTypedOver, typedInto } from "./valueBoxes";
 
 /** Where the numpad was dragged to, per kind of screen (it stays there). */
 const POS_KEY = "sg-numpad-pos";
+
+/** What last pressed on the page: a mouse, a finger, a pen. */
+let lastPointer = "";
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") document.addEventListener("pointerdown", (e) => (lastPointer = e.pointerType), true);
+/** The numpad wanted now: switched on - and, after a mouse click, only if it is wanted with a mouse too. */
+function padWanted(): boolean {
+  return settings.value.numpad && (settings.value.numpadMouse !== false || lastPointer !== "mouse");
+}
 type Spot = { x: number; y: number };
 function savedSpots(): Record<string, Spot> {
   try {
@@ -172,7 +180,7 @@ class Numpad {
     document.addEventListener("focusin", (e) => {
       const t = e.target as HTMLElement;
       // Already up (moving on to another box): it stays where it is.
-      if (t instanceof HTMLInputElement && t.dataset.numpad === "1" && settings.value.numpad && t !== this.target) this.open(t, !this.el.hidden);
+      if (t instanceof HTMLInputElement && t.dataset.numpad === "1" && padWanted() && t !== this.target) this.open(t, !this.el.hidden);
     });
     document.addEventListener(
       "pointerdown",
@@ -181,7 +189,7 @@ class Numpad {
         if (this.el.contains(t)) return;
         // A numpad box opens on a plain tap (the click): pressing and dragging
         // sideways scrubs its value instead.
-        if (t instanceof HTMLInputElement && t.dataset.numpad === "1" && settings.value.numpad) return;
+        if (t instanceof HTMLInputElement && t.dataset.numpad === "1" && padWanted()) return;
         // Sketching: a tap on the drawing places the next point - the numpad
         // stays where it was put (it moves on to the next size box).
         if (t instanceof HTMLCanvasElement && document.body.classList.contains("sketching")) return;
@@ -194,7 +202,7 @@ class Numpad {
       "click",
       (e) => {
         const t = e.target as HTMLElement;
-        if (t instanceof HTMLInputElement && t.dataset.numpad === "1" && settings.value.numpad && !t.dataset.scrubbed && t !== this.target) this.open(t, !this.el.hidden);
+        if (t instanceof HTMLInputElement && t.dataset.numpad === "1" && padWanted() && !t.dataset.scrubbed && t !== this.target) this.open(t, !this.el.hidden);
         // A tap in the box it's open on: the caret goes where it was tapped (or
         // what's selected by hand) - keys add there instead of replacing it all.
         // (Not the tap that opened it: a finger's tap gives the box its focus - which opens the pad - and then its
@@ -625,7 +633,7 @@ function scrubbable(input: HTMLInputElement): void {
 
 /** Open the numpad on a box right away (a box that appears ready for typing). */
 export function openNumpad(input: HTMLInputElement): void {
-  if (!settings.value.numpad) return;
+  if (!padWanted()) return;
   pad ??= new Numpad();
   // Already up (the next size box while sketching): it stays where it is.
   pad.open(input, pad.shown);

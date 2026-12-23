@@ -55,15 +55,26 @@ await t.step(1, "File → Send to slicer (no share sheet): a STEP downloaded, na
   check(/^ISO-10303-21;/.test(text), "not a STEP file");
   check(solids === 3, `solids in the STEP: ${solids}`);
   await sleep(500);
-  const s = await said(page);
-  check(/otwórz go w slicerze/.test(s), `said: ${s}`);
+  // (Since the receiver: on a computer, the first time in a session, it is said in a question that offers the
+  // receiver - which opens the slicer by itself - instead of the line at the bottom. "Nie teraz".)
+  const ask = page.locator(".dialog:visible", { hasText: /Otworzyć slicer samodzielnie/ }).first();
+  let s;
+  if (await ask.count()) {
+    s = (await ask.innerText()).replace(/\s+/g, " ").trim();
+    check(/slicer/.test(s) && /\.step/.test(s), `asked: ${s}`);
+    await click(page, ask.locator("button", { hasText: /Nie teraz/ }).first());
+    await sleep(300);
+  } else {
+    s = await said(page);
+    check(/otwórz go w slicerze/.test(s), `said: ${s}`);
+  }
   return `${name}: ${solids} solids; "${s}"`;
 });
 
-await t.step(2, "Gear › Units & grid › Send to slicer: file - STEP and 3MF, no STL; 3MF; More › Print / Share › Send to slicer: a 3MF", async () => {
+await t.step(2, "Gear › 3D printing & slicer › Send to slicer: file - STEP and 3MF, no STL; 3MF; More › Print / Share › Send to slicer: a 3MF", async () => {
   await click(page, page.locator('button.right-btn[data-right="settings"]').first());
   await sleep(400);
-  await click(page, page.locator("#popover .pop-nav:visible", { hasText: /^\s*Jednostki i siatka/ }).first());
+  await click(page, page.locator("#popover .pop-nav:visible", { hasText: /^\s*Druk 3D i slicer/ }).first());
   await sleep(400);
   const row = page.locator("#popover .seg-setting:visible", { hasText: /^\s*Wyślij do slicera: plik/ }).first();
   const offered = (await row.locator("button.seg-btn").allInnerTexts()).map((x) => x.trim());
@@ -144,13 +155,15 @@ await start(page);
 await t.step(4, "Settings kept with STL for sending: the gear shows STEP chosen", async () => {
   await click(page, page.locator('button.right-btn[data-right="settings"]').first());
   await sleep(400);
-  await click(page, page.locator("#popover .pop-nav:visible", { hasText: /^\s*Jednostki i siatka/ }).first());
+  await click(page, page.locator("#popover .pop-nav:visible", { hasText: /^\s*Druk 3D i slicer/ }).first());
   await sleep(400);
   const row = page.locator("#popover .seg-setting:visible", { hasText: /^\s*Wyślij do slicera: plik/ }).first();
   const lit = (await row.locator("button.seg-btn.on").allInnerTexts()).map((x) => x.trim());
   check(lit.join() === "STEP", `lit: ${lit}`);
   return `lit: ${lit}`;
 });
-const failed = t.finish([...errors1, ...errors2, ...errors]);
+// (The app looks for the receiver on this computer - 127.0.0.1 - before it downloads: none runs here, refused.)
+const notReceiver = (e) => !/ERR_CONNECTION_REFUSED/.test(String(e));
+const failed = t.finish([...errors1, ...errors2, ...errors].filter(notReceiver));
 await browser.close();
 process.exit(failed ? 1 : 0);

@@ -177,6 +177,9 @@ export class InputRouter {
    * them. Set by the app.
    */
   fingerTap: ((fingers: number, x: number, y: number) => void) | null = null;
+  /** The wheel pressed twice quickly without moving (as F: the view fitted). */
+  middleDouble: (() => void) | null = null;
+  private middleAt: { t: number; x: number; y: number; moved: boolean; second: boolean } | null = null;
   /**
    * Several fingers on the view: when the first of them came down, the most there were at once, whether any has
    * moved (then they move the view, and are no tap), how far the first two have turned about each other, and
@@ -233,6 +236,25 @@ export class InputRouter {
     // Pressing the wheel: no browser autoscroll (on Windows it kept sliding the
     // view while the wheel was held). Middle-drag pans instead.
     el.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault());
+    // (As pointer events: the canvas's own pointerdown holds back the mouse's mousedown.)
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 1 || e.pointerType !== "mouse") return;
+      // Two presses of the wheel close together in time and place, neither of them a drag: the view fitted (when
+      // the second is let go - the press itself starts a pan, which would stop the fitting's camera move).
+      const was = this.middleAt;
+      const second = !!was && !was.moved && e.timeStamp - was.t < 400 && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 8;
+      this.middleAt = { t: e.timeStamp, x: e.clientX, y: e.clientY, moved: false, second };
+    });
+    el.addEventListener("pointermove", (e) => {
+      const was = this.middleAt;
+      if (was && (e.buttons & 4) && Math.hypot(e.clientX - was.x, e.clientY - was.y) >= 8) was.moved = true;
+    });
+    el.addEventListener("pointerup", (e) => {
+      const was = this.middleAt;
+      if (e.button !== 1 || !was?.second) return;
+      this.middleAt = null;
+      if (!was.moved) setTimeout(() => this.middleDouble?.(), 0);
+    });
     el.addEventListener("auxclick", (e) => e.button === 1 && e.preventDefault());
     // Stop iPad Safari's own gestures (Scribble, magnifier, page zoom) on the canvas.
     el.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });

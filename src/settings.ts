@@ -293,6 +293,8 @@ export interface Settings {
   degrees: "decimal" | "fractional";
   /** Value boxes use the on-screen numpad instead of the system keyboard. */
   numpad: boolean;
+  /** ...also when the box is clicked with a mouse (off: only for a finger or a pen; a mouse types on the keyboard). */
+  numpadMouse: boolean;
   /**
    * Quick buttons: the round buttons beside what is picked, and a tool's own beside the face it works on (Extrude's
    * Add and Cut). Off: none are shown, and the line at the bottom is where the tools are.
@@ -649,6 +651,7 @@ const DEFAULTS: Settings = {
   showConstraintMarks: true,
   // On by default on touch screens (phones, tablets, headsets).
   numpad: isTouchDevice,
+  numpadMouse: true,
   quickButtons: true,
   showHints: true,
   // (The Android app keeps itself on the device from the start: it is an app, it should open with no connection.)

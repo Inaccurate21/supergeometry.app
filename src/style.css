@@ -398,12 +398,15 @@ kbd {
     opacity: 0;
   }
 }
-body.update-pending #more-btn {
+/* (With the ribbon, Update standing on the top bar itself: that one is lit, not More.) */
+body.update-pending:not(.rb-update-out) #more-btn,
+body.update-pending.rb-update-out .rb-x[data-of="m-update"] {
   position: relative;
   color: #fff;
   background: var(--accent);
 }
-body.update-pending #more-btn::after,
+body.update-pending:not(.rb-update-out) #more-btn::after,
+body.update-pending.rb-update-out .rb-x[data-of="m-update"]::after,
 .new-badge::after,
 .library-full.pulse::after {
   content: "";
@@ -430,7 +433,8 @@ body.update-pending #more-btn::after,
   position: relative;
 }
 @media (prefers-reduced-motion: reduce) {
-  body.update-pending #more-btn::after,
+  body.update-pending:not(.rb-update-out) #more-btn::after,
+  body.update-pending.rb-update-out .rb-x[data-of="m-update"]::after,
   .new-badge::after,
   .library-full.pulse::after {
     animation: none;
@@ -12753,6 +12757,14 @@ html body #ribbon #topbar {
 }
 #ribbon #topbar .text-btn:hover {
   background: rgba(255, 255, 255, 0.07);
+}
+/* (A newer version waiting, on the ribbon's top bar: its own rule above made every button there plain. Update lit
+   where it stands on the bar, More only when Update is inside it.) */
+body.update-pending:not(.rb-update-out) #ribbon #topbar #more-btn,
+body.update-pending.rb-update-out #ribbon #topbar .rb-x[data-of="m-update"] {
+  position: relative;
+  color: #fff;
+  background: var(--accent);
 }
 #ribbon #topbar .project-name {
   background: rgba(255, 255, 255, 0.04);

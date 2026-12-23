@@ -370,15 +370,15 @@ await item(154, "Koło zębate › Jednostki i siatka › Siatka szkicu: izometr
   return `squares: a sketch's grid of squares, a line's ends snap to it (${a.ends.join(", ")}); isometric, kept after a reload: the sketch's grid is isometric and the ends snap to its lattice (${b.ends.join(", ")}), not to squares; squares again`;
 });
 
-await item(155, "Koło zębate › Jednostki i siatka › Drukarka 3D: luz między częściami; nowa śruba bierze ten luz; zła wartość odrzucona; zostaje", async () => {
-  await gear("Jednostki i siatka");
+await item(155, "Koło zębate › Druk 3D i slicer › Drukarka 3D: luz między częściami; nowa śruba bierze ten luz; zła wartość odrzucona; zostaje", async () => {
+  await gear("Druk 3D i slicer");
   await typeIn("Luz między pasowanymi", "0,3");
   await typeIn("Luz między ruchomymi", "0.5");
   await typeIn("Luz między pasowanymi", 7);
   const k = await kept();
   await gearClose();
   await reload();
-  await gear("Jednostki i siatka");
+  await gear("Druk 3D i slicer");
   const a = await grow("Luz między pasowanymi").locator('[role="textbox"]').innerText();
   const b = await grow("Luz między ruchomymi").locator('[role="textbox"]').innerText();
   await gearClose();
@@ -399,7 +399,7 @@ await item(155, "Koło zębate › Jednostki i siatka › Drukarka 3D: luz międ
   await calm();
   const c = P().locator(".dialog button:visible", { hasText: /^\s*Anuluj\s*$/ }).first();
   if (await c.count()) await click(P(), c);
-  await gear("Jednostki i siatka");
+  await gear("Druk 3D i slicer");
   await typeIn("Luz między pasowanymi", "0.2");
   await typeIn("Luz między ruchomymi", "0.4");
   await gearClose();
@@ -436,34 +436,34 @@ async function sphere() {
   await sleep(2000);
   await fit();
 }
-await item(156, "Koło zębate › Jednostki i siatka › STL: zachowane trójkąty – plik STL ma mniej trójkątów; zostaje", async () => {
+await item(156, "Koło zębate › Druk 3D i slicer › STL: zachowane trójkąty – plik STL ma mniej trójkątów; zostaje", async () => {
   await desk();
   await sphere();
   const all = await stlOf();
-  await gear("Jednostki i siatka");
+  await gear("Druk 3D i slicer");
   await click(P(), grow("STL: zachowane trójkąty").locator(".seg-btn", { hasText: /^\s*25%\s*$/ }).first());
   await sleep(250);
   await gearClose();
   await reload();
-  await gear("Jednostki i siatka");
+  await gear("Druk 3D i slicer");
   const lit = (await grow("STL: zachowane trójkąty").locator(".seg-btn.on").innerText()).trim();
   await gearClose();
   const quarter = await stlOf();
-  await gear("Jednostki i siatka");
+  await gear("Druk 3D i slicer");
   await click(P(), grow("STL: zachowane trójkąty").locator(".seg-btn", { hasText: /^\s*Wszystko\s*$/ }).first());
   await gearClose();
   check(lit === "25%" && quarter.tris < all.tris * 0.5 && quarter.tris > 0, `a ball's STL: all ${all.tris} triangles (${all.size} B); 25% (lit "${lit}" after a reload): ${quarter.tris} (${quarter.size} B)`);
   return `a ball written as STL: ${all.tris} triangles with Wszystkie; 25%, kept after a reload: ${quarter.tris} triangles (${Math.round((100 * quarter.size) / all.size)}% of the file); back to Wszystkie`;
 });
 
-await item(157, "Koło zębate › Jednostki i siatka › STL: punkt przesunięty najwyżej – wartość; zła odrzucona; zostaje", async () => {
-  await gear("Jednostki i siatka");
+await item(157, "Koło zębate › Druk 3D i slicer › STL: punkt przesunięty najwyżej – wartość; zła odrzucona; zostaje", async () => {
+  await gear("Druk 3D i slicer");
   await typeIn("STL: przesunięcie punktu", "0.2");
   await typeIn("STL: przesunięcie punktu", "20");
   const k = (await kept()).stlMost;
   await gearClose();
   await reload();
-  await gear("Jednostki i siatka");
+  await gear("Druk 3D i slicer");
   const v = await grow("STL: przesunięcie punktu").locator('[role="textbox"]').innerText();
   await typeIn("STL: przesunięcie punktu", "0.05");
   await gearClose();

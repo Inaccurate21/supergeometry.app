@@ -250,6 +250,8 @@ export class App implements AppContext {
       else this.undo();
       this.ui.toast(redo ? "Redo" : "Undo");
     };
+    // The wheel pressed twice: the view fitted, as F does.
+    this.input.middleDouble = () => this.fit();
     this.selectTool = new SelectTool(this);
     this.tool = this.selectTool;
     this.input.handler = this.tool;

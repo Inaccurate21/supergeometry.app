@@ -2,7 +2,7 @@
  * The slicer on a laptop in this Wi-Fi, as a hand does it on the laptop: the real receiver (receiver/, built with Go)
  * runs on this machine at its own port 47800, its files kept in a folder of this test, nothing opened, nothing sent
  * anywhere but 127.0.0.1.
- * 1. Gear › Units & grid › Computer in this network: Set up… - the window says the receiver runs here, shows its QR
+ * 1. Gear › 3D printing & slicer › Computer in this network: Set up… - the window says the receiver runs here, shows its QR
  *    code and offers to send from this app too; taken: it sends to this computer; Send a test file - it is in the
  *    receiver's folder and the message says so;
  * 2. a box, File → Send to slicer (STEP): the file is in the receiver's folder (one solid), the message says where;
@@ -52,10 +52,10 @@ t.use(page);
 await start(page);
 
 try {
-  await t.step(1, "Gear › Units & grid › Computer in this network › Set up…: running here, its QR code; send from this app too; a test file arrives", async () => {
+  await t.step(1, "Gear › 3D printing & slicer › Computer in this network › Set up…: running here, its QR code; send from this app too; a test file arrives", async () => {
     await click(page, page.locator('button.right-btn[data-right="settings"]').first());
     await sleep(400);
-    await click(page, page.locator("#popover .pop-nav:visible", { hasText: /^\s*Jednostki i siatka/ }).first());
+    await click(page, page.locator("#popover .pop-nav:visible", { hasText: /^\s*Druk 3D i slicer/ }).first());
     await sleep(400);
     const row = page.locator("#popover .pop-row:visible", { hasText: /Komputer w tej sieci/ }).first();
     const before = (await row.innerText()).replace(/\s+/g, " ");

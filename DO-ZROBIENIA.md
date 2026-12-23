@@ -2,6 +2,16 @@
 
 Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 
+## Prośby właściciela 2026-12-23
+
+- [x] Ustawienia odbiornika i wysyłki do slicera (luz drukarki, STL, Wyślij do slicera, Komputer w tej sieci) we własnej zakładce: Ustawienia aplikacji › „Druk 3D” i koło zębate › „Druk 3D i slicer” (nie w Jednostkach i siatce) – wishes23 krok 3.
+- [x] Wstęga: przy nowej wersji świeci „Aktualizuj” na górnym pasku, a nie „Więcej” (reguła wstęgi gasiła tło; „Aktualizuj” zostaje na pasku jako ostatni) – wishes23 krok 4.
+- [x] Dwa razy wciśnięte kółko myszy = Dopasuj (jak F) – wishes23 krok 1.
+- [x] Klawiatura numeryczna przy myszy: zostaje + opcja wyłączenia – wishes23 krok 2.
+- [ ] DWG: skojarzenie plików .dwg z aplikacją na Androidzie (nowe APK – zgoda jest), multiodnośniki, multilinie, obrazy rastrowe, arkusze (obszar papieru).
+- [ ] Większy projekt .f3d (plik właściciela, 48 MB, NIE do repozytorium): sprawdzić położenie części i kroki, oraz zacinanie przy obracaniu widoku.
+- [ ] Oś czasu (linia kroków projektu) jako opcja do włączenia.
+
 ## Decyzje właściciela 2026-12-21 (sprawy z testów drugiej kolejki)
 
 Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 1.10.43.0 – czeka na potwierdzenie.
@@ -472,8 +482,8 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - **DWG: multiodnośniki, multilinie, tolerancje geometryczne, obrazy rastrowe** nie są wczytywane (są liczone w komunikacie). Multiodnośnik dałoby się zamienić na nasz odnośnik z tekstem.
 - **DWG: arkusze (obszar papieru)** nie są wczytywane - tylko obszar modelu.
 - **„Otwórz plik…” w przeglądarkach z własnym oknem wyboru pliku** (Chrome, Edge) nie dało się sprawdzić testem realnym (okno systemowe); ta sama droga jest sprawdzona przez Plik → Importuj plik.
-- **Klawiatura numeryczna na ekranie przy myszy**: przy każdym polu rozmiaru (także na PC) otwiera się klawiatura numeryczna i potrafi zasłonić rysunek albo paletę. Propozycja: na komputerze z myszą domyślnie wyłączona (Ustawienia → Ekran → „Klawiatura numeryczna na ekranie").
-- **Narzędzia rysunkowe zostają włączone po narysowaniu** (jak w szkicu 3D): żeby coś zaznaczyć, trzeba najpierw nacisnąć Esc - kliknięcie obiektu zaczyna nowy kształt. To może wyglądać jak „nie da się zaznaczyć". Propozycja: po zakończeniu kształtu klawiszem Enter/prawym przyciskiem odkładać narzędzie, albo pozwolić zaznaczać ramką, gdy narzędzie czeka na pierwszy punkt.
+- [x] (23.12: zostaje, z opcją Ustawienia › Ekran › „Klawiatura numeryczna także przy myszy”; wishes23.real krok 2) **Klawiatura numeryczna na ekranie przy myszy**: przy każdym polu rozmiaru (także na PC) otwiera się klawiatura numeryczna i potrafi zasłonić rysunek albo paletę. Propozycja: na komputerze z myszą domyślnie wyłączona (Ustawienia → Ekran → „Klawiatura numeryczna na ekranie").
+- (Właściciel 23.12: na razie zostaje tak jak jest.) **Narzędzia rysunkowe zostają włączone po narysowaniu** (jak w szkicu 3D): żeby coś zaznaczyć, trzeba najpierw nacisnąć Esc - kliknięcie obiektu zaczyna nowy kształt. To może wyglądać jak „nie da się zaznaczyć". Propozycja: po zakończeniu kształtu klawiszem Enter/prawym przyciskiem odkładać narzędzie, albo pozwolić zaznaczać ramką, gdy narzędzie czeka na pierwszy punkt.
 - **Odsuń na obie strony** (osobne narzędzie pod ▾) pyta jeszcze po staremu o odległość - ujednolicić z nowym Odsunięciem.
 - **Przewodnik wideo w 2D**: sceny mają teraz Przytnij, Przedłuż i Odsunięcie; pozostałe narzędzia 2D mają tylko podpowiedź tekstową.
 - **Okienko Przesuń w szkicu po Cofnij**: liczniki przesunięcia liczą od nowa (od zera), bo nie wiadomo, ile z dotychczasowej drogi cofnięto.

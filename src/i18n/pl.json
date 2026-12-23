@@ -10387,5 +10387,7 @@
  "Judged from {0} layers {1} apart": "Ocena z {0} warstw co {1}",
  "Layer height": "Wysokość warstwy",
  "Could not cut it into layers": "Nie udało się pociąć na warstwy",
- "Shell on a loft with open ends, such as a square to round duct: the wall is as thick as you asked right up to the opening. It was too thick at the wide end and too thin at the narrow one. Shells you already have stay as they are.": "Skorupa na przejściu z otwartymi końcami (np. przejściówka z kwadratu na koło): ścianka ma zadaną grubość aż do samego otworu. Była za gruba przy szerokim końcu i za cienka przy wąskim. Skorupy zrobione wcześniej zostają bez zmian."
+ "Shell on a loft with open ends, such as a square to round duct: the wall is as thick as you asked right up to the opening. It was too thick at the wide end and too thin at the narrow one. Shells you already have stay as they are.": "Skorupa na przejściu z otwartymi końcami (np. przejściówka z kwadratu na koło): ścianka ma zadaną grubość aż do samego otworu. Była za gruba przy szerokim końcu i za cienka przy wąskim. Skorupy zrobione wcześniej zostają bez zmian.",
+ "Number pad with a mouse too": "Klawiatura numeryczna także przy myszy",
+ "3D printing & slicer": "Druk 3D i slicer"
 }
