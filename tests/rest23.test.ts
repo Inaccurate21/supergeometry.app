@@ -4,7 +4,10 @@
 import type { SketchConstraint, SketchEntity, Vec2 } from "../src/doc/types";
 import { applyRepeats, makeBlock, placeBlock } from "../src/sketch/repeat";
 import { solve } from "../src/sketch/constraints";
-import { boardEntities, readKicad } from "../src/io/kicad";
+import { boardEntities, modelKey, modelMatrix, readKicad } from "../src/io/kicad";
+import { readVrml } from "../src/io/vrml";
+import { layerKind, readGerber } from "../src/io/gerber";
+import { readFileSync } from "node:fs";
 import { arrangement, materialRegions } from "../src/sketch/regions";
 import { projectOnto, type Tris } from "../src/sketch/projectOnto";
 import type { PlaneDef } from "../src/doc/types";
@@ -173,6 +176,50 @@ type Line = Extract<SketchEntity, { kind: "line" }>;
   const plain: SketchEntity = { ...sp, knots: undefined } as SketchEntity;
   const a = entityPolylines(sp)[0], b = entityPolylines(plain)[0];
   ok(a.length === b.length && a.some((q, i) => d2(q, b[i]) > 0.5), "the sketch's drawn curve follows its knots");
+}
+
+{
+  // KiCad parts' 3D models: named in the board, placed as KiCad's 3D view does (top: on the board, turned with the
+  // footprint, moved by the model's offset; underneath: turned over, below the board).
+  const fx = (n: string) => readFileSync(new URL(`./fixtures/pcb23/${n}`, import.meta.url), "utf8");
+  const b = readKicad(fx("plytka23.kicad_pcb"));
+  const u1 = b.parts.find((p) => p.name === "U1")!, u2 = b.parts.find((p) => p.name === "U2")!;
+  ok(!!u1?.model && !!u2?.model && modelKey(u1.model.path) === "kostka" && u1.model.side === "top" && u2.model.side === "bottom" && u1.model.angle === 90, `models ${JSON.stringify([u1?.model, u2?.model])}`);
+  const ap = (M: number[], p: number[]) => [0, 1, 2].map((k) => M[k] * p[0] + M[4 + k] * p[1] + M[8 + k] * p[2] + M[12 + k]);
+  const near3 = (a: number[], b: number[]) => a.every((v, k) => Math.abs(v - b[k]) < 1e-9);
+  const M1 = modelMatrix(u1.model!, b.thickness);
+  ok(near3(ap(M1, [0, 0, 0]), [110, -109, 1.6]) && near3(ap(M1, [0, 0, 1]), [110, -109, 2.6]) && near3(ap(M1, [1, 0, 0]), [110, -108, 1.6]), `top model: ${ap(M1, [0, 0, 0])} / ${ap(M1, [0, 0, 1])} / ${ap(M1, [1, 0, 0])}`);
+  const M2 = modelMatrix(u2.model!, b.thickness);
+  ok(near3(ap(M2, [0, 0, 1]), [130, -110, -1]) && near3(ap(M2, [1, 0, 0]), [129, -110, 0]), `underneath: ${ap(M2, [0, 0, 1])} / ${ap(M2, [1, 0, 0])}`);
+  // The VRML box: 12 triangles, 4 × 2 × 1 mm once in mm (tenths of an inch in the file).
+  const sh = readVrml(fx("Kostka.wrl"));
+  const t = sh.flatMap((x) => x.triangles).map((v) => v * 2.54);
+  const ext = [0, 1, 2].map((k) => {
+    const v = t.filter((_, i) => i % 3 === k);
+    return Math.max(...v) - Math.min(...v);
+  });
+  ok(sh.length === 1 && t.length === 12 * 9 && ext.every((v, k) => Math.abs(v - [4, 2, 1][k]) < 1e-4) && JSON.stringify(sh[0].color) === "[0.2,0.2,0.2]", `VRML: ${sh.length} shapes, ${t.length / 9} triangles, ${ext.map((v) => v.toFixed(4))}, colour ${JSON.stringify(sh[0]?.color)}`);
+  // A nested Transform: moved and turned.
+  const moved = readVrml("#VRML V2.0 utf8\nTransform { translation 10 0 0 rotation 0 0 1 1.5707963267948966 children [ Transform { scale 2 2 2 children Shape { geometry IndexedFaceSet { coord Coordinate { point [ 0 0 0, 1 0 0, 0 1 0 ] } coordIndex [ 0 1 2 -1 ] } } } ] }");
+  ok(moved.length === 1 && near3(moved[0].triangles.slice(3, 6).map((v) => Math.round(v * 1e9) / 1e9), [10, 2, 0]), `transforms: ${moved[0]?.triangles}`);
+  // Gerber: a track, a square and an obround pad, a filled region; the layer's kind from its own attribute.
+  const cu = readGerber(fx("plytka23-F_Cu.gbr"));
+  const kinds = cu.items.map((i) => i.kind).join(",");
+  ok(cu.kind === "copper" && cu.side === "top" && kinds === "stroke,flash,flash,region", `copper: ${cu.kind} ${cu.side} ${kinds}`);
+  const tr0 = cu.items[0];
+  ok(tr0.kind === "stroke" && near3([...tr0.pts[0], ...tr0.pts[1]], [105, -105, 125, -105]) && tr0.ap.shape === "C" && Math.abs((tr0.ap as { d: number }).d - 0.25) < 1e-12, `track ${JSON.stringify(tr0)}`);
+  const ob = cu.items[2];
+  ok(ob.kind === "flash" && ob.ap.shape === "O" && near3(ob.at, [108, -115]), `obround ${JSON.stringify(ob)}`);
+  ok(Math.abs(cu.lo[0] - 104.15) < 1e-9 && Math.abs(cu.hi[0] - 138) < 1e-9 && Math.abs(cu.hi[1] - -102) < 1e-9 && Math.abs(cu.lo[1] - -116.2) < 1e-9, `extent ${cu.lo} – ${cu.hi}`);
+  // Silkscreen: a half circle (G03 round I, J) then a line.
+  const sk = readGerber(fx("plytka23-F_Silkscreen.gbr"));
+  const arc = sk.items[0];
+  const lowest = arc.kind === "stroke" ? Math.min(...arc.pts.map((p) => p[1])) : 0;
+  ok(sk.kind === "silk" && sk.items.length === 1 && arc.kind === "stroke" && Math.abs(lowest - -119) < 1e-6 && near3(arc.pts[arc.pts.length - 1], [138, -118]), `silk: ${sk.kind}, ${sk.items.length} items, lowest ${lowest}`);
+  // Inches, and trailing zeros left out (X01 in a 2.4 format is 01.0000: an inch), and kinds from file names.
+  const inch = readGerber("%FSTAX24Y24*%%MOIN*%%ADD10C,0.01*%D10*X01Y01D02*X02Y01D01*M02*");
+  ok(inch.items.length === 1 && inch.items[0].kind === "stroke" && near3(inch.items[0].pts[0], [25.4, 25.4]) && near3(inch.items[0].pts[1], [50.8, 25.4]), `inches: ${JSON.stringify(inch.items[0])}`);
+  ok(JSON.stringify(layerKind("board-B_SilkS.gbr")) === '{"kind":"silk","side":"bottom"}' && JSON.stringify(layerKind("board.GTL")) === '{"kind":"copper","side":"top"}', `by name: ${JSON.stringify([layerKind("board-B_SilkS.gbr"), layerKind("board.GTL")])}`);
 }
 
 done();

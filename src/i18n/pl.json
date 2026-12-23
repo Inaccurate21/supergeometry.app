@@ -10187,5 +10187,17 @@
  "above": "nad nią",
  "Hinges hold while falling": "Zawiasy trzymają podczas spadania",
  "While falling (tap: take off)": "Podczas spadania (dotknij: usuń)",
- "A push": "Pchnięcie"
+ "A push": "Pchnięcie",
+ "3D models of the parts ({0})…": "Modele 3D elementów ({0})…",
+ "Gerber layers (copper, silkscreen)…": "Warstwy Gerber (miedź, opis)…",
+ "Board inserted": "Płytka wstawiona",
+ "Bring in more of it? The parts' 3D models are in KiCad's library (.wrl or .step files); the Gerber files are what was sent to make the board.": "Dodać więcej? Modele 3D elementów są w bibliotece KiCad (pliki .wrl lub .step); pliki Gerber to te wysłane do produkcji płytki.",
+ "None of the picked files is a model these parts name ({0})": "Żaden z wybranych plików nie jest modelem, którego te elementy potrzebują ({0})",
+ "3D models put on {0} parts": "Modele 3D wstawione na elementach: {0}",
+ "not among the files: {0}": "brak wśród plików: {0}",
+ "No copper or silkscreen layer of the top or underside among the picked files": "Wśród wybranych plików nie ma warstwy miedzi ani opisu strony górnej lub dolnej",
+ "The board's body is not built: the layers could not be laid on it": "Bryła płytki nie jest zbudowana: nie można nałożyć warstw",
+ "Gerber layers laid on the board: {0}": "Warstwy Gerber nałożone na płytkę: {0}",
+ "left out (not copper or silkscreen, or not a Gerber file): {0}": "pominięte (nie miedź ani opis albo nie plik Gerber): {0}",
+ "The board's top or underside could not be found to lay the layers on": "Nie znaleziono górnej ani dolnej strony płytki do nałożenia warstw"
 }

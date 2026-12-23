@@ -8,6 +8,10 @@
  * 4. More › Insert › Point cloud: an .e57 scan of the box (written by io/e57.ts's writer, in metres): read in mm,
  *    laid on the box: all within;
  * 6. A KiCad board with an oval drill: its hole is a slot, not a round hole.
+ * 7. A KiCad board whose two parts name a 3D model (tests/fixtures/pcb23, written for this test): Modele 3D
+ *    elementów… with the model's .wrl picked - the blocks give way to the model, on top turned with its footprint
+ *    and moved by its offset, underneath turned over below the board; Warstwy Gerber… with the copper and the
+ *    silkscreen of the top: painted on the board's top (the track gold, bare board green).
  * 5. File › Import file… a .3dm made with rhino3dm (a layer in orange, a block put in twice): three bodies, the
  *    layer's colour.
  * The app is read from the page (read only); taps and typing are real. Nothing leaves the machine.
@@ -93,11 +97,14 @@ const watchToasts = () => P().evaluate(() => {
   const el = document.getElementById("toast");
   new MutationObserver(() => el.textContent && window.__said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true });
 });
+// (SG_ONLY=7 runs only those steps.)
+const ONLY = (process.env.SG_ONLY ?? "").split(",").filter(Boolean).map(Number);
+const step = (n, name, fn) => (ONLY.length && !ONLY.includes(n) ? null : t.step(n, name, fn));
 const toasts = () => P().evaluate(() => window.__said.join(" | "));
 const waitToast = (re) => P().waitForFunction((s) => window.__said.some((x) => new RegExp(s).test(x)), re.source, { timeout: 30000 });
 const bodies = () => P().evaluate(() => window.sg.app.result.bodies.map((b) => { const p = b.positions; const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < p.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[i + k]); hi[k] = Math.max(hi[k], p[i + k]); } return { id: b.id, size: hi.map((v, k) => +(v - lo[k]).toFixed(2)), lo, hi, colour: window.sg.app.store.doc.colors?.[b.id] }; }));
 
-await t.step(1, "Export › SDF, MJCF, FBX", async () => {
+await step(1, "Export › SDF, MJCF, FBX", async () => {
   await desk();
   const sdfZip = unzipSync(new Uint8Array(await grab(() => fileMenu(/^\s*Eksportuj/, /^\s*SDF/))));
   const sdfName = Object.keys(sdfZip).find((n) => n.endsWith(".sdf"));
@@ -114,7 +121,7 @@ await t.step(1, "Export › SDF, MJCF, FBX", async () => {
   return `SDF ${sdf.length} letters, MJCF ${mj.length}, FBX ${fbx.length} bytes`;
 });
 
-await t.step(2, "Sign and save; Check a signature: OK, then a changed copy: does NOT match", async () => {
+await step(2, "Sign and save; Check a signature: OK, then a changed copy: does NOT match", async () => {
   await desk();
   const dl = P().waitForEvent("download", { timeout: 60000 });
   dl.catch(() => {});
@@ -141,7 +148,7 @@ await t.step(2, "Sign and save; Check a signature: OK, then a changed copy: does
   return "signed by Anna Kowalska; changed copy caught";
 });
 
-await t.step(3, "Import a KiCad board: 45 × 30 × 1.2 with holes, parts as blocks", async () => {
+await step(3, "Import a KiCad board: 45 × 30 × 1.2 with holes, parts as blocks", async () => {
   await desk();
   const before = (await bodies()).length;
   await give(() => fileMenu(/^\s*Importuj plik/), "plytka14.kicad_pcb", readFileSync(new URL("../fixtures/plytka14.kicad_pcb", import.meta.url)));
@@ -153,6 +160,10 @@ await t.step(3, "Import a KiCad board: 45 × 30 × 1.2 with holes, parts as bloc
   const vol = await P().evaluate((id) => window.sg.app.result.bodies.find((b) => b.id === id).volume ?? null, board.id);
   const parts = all.filter((b) => b !== board && Math.abs(b.size[2] - 2) < 0.01);
   check(parts.length === 3 && parts.some((p) => p.hi[2] <= 0.01) && parts.some((p) => p.lo[2] >= 1.19), JSON.stringify(parts.map((p) => [p.size, p.lo[2]])));
+  // (Etap 23: the board asks for its Gerber layers after it is in - not wanted here: Gotowe.)
+  const done = P().locator(".dialog:visible button", { hasText: /^\s*Gotowe\s*$/ }).first();
+  if (await done.count()) await click(P(), done);
+  await sleep(300);
   await click(P(), P().locator("button.right-btn:visible", { hasText: "Dopasuj" }).first());
   await sleep(800);
   await P().screenshot({ path: join(SHOTS, "files14-kicad.png") });
@@ -161,7 +172,7 @@ await t.step(3, "Import a KiCad board: 45 × 30 × 1.2 with holes, parts as bloc
   return `board ${board.size.join(" × ")}${vol ? `, ${vol.toFixed(0)} mm³` : ""}; ${parts.length} parts`;
 });
 
-await t.step(4, "Point cloud from an .e57 scan of the box: in mm; laid on the box: all within", async () => {
+await step(4, "Point cloud from an .e57 scan of the box: in mm; laid on the box: all within", async () => {
   await desk();
   const { writeE57 } = await tsImport("../../src/io/e57.ts", import.meta.url);
   const { lo, hi } = await boxOf();
@@ -193,7 +204,7 @@ await t.step(4, "Point cloud from an .e57 scan of the box: in mm; laid on the bo
   return `${pts.length} points from .e57; within: ${before}% → ${after}%; its photo shown and saved (${saved.length} bytes)`;
 });
 
-await t.step(5, "Import a .3dm: the layer's colour, the block put in twice", async () => {
+await step(5, "Import a .3dm: the layer's colour, the block put in twice", async () => {
   await desk();
   const rhino = await rhino3dm();
   const doc = new rhino.File3dm();
@@ -232,7 +243,7 @@ await t.step(5, "Import a .3dm: the layer's colour, the block put in twice", asy
   return `3 bodies: ${all.map((b) => b.size.join("×")).join(", ")}; colour ${big.colour}`;
 });
 
-await t.step(6, "Import a KiCad board with an oval drill: the hole is a slot (Etap 23)", async () => {
+await step(6, "Import a KiCad board with an oval drill: the hole is a slot (Etap 23)", async () => {
   await desk();
   const before = (await bodies()).length;
   const pcb = `(kicad_pcb (version 20221018) (general (thickness 1.6))
@@ -265,4 +276,73 @@ await t.step(6, "Import a KiCad board with an oval drill: the hole is a slot (Et
 if (D) await D.browser.close();
 // (The update check asks for latest.json and is turned away like everything else; nothing else may be asked for.)
 check(!blocked.some((u) => !/\/updates\/latest\.json/.test(u)), `asked the internet: ${JSON.stringify(blocked)}`);
+await step(7, "KiCad board: 3D models of the parts from a .wrl; Gerber copper and silkscreen on its top (Etap 23)", async () => {
+  await desk();
+  const fx = (n) => readFileSync(new URL(`../fixtures/pcb23/${n}`, import.meta.url));
+  const before = (await bodies()).length;
+  await give(() => fileMenu(/^\s*Importuj plik/), "plytka23.kicad_pcb", fx("plytka23.kicad_pcb"));
+  await P().waitForFunction((n) => window.sg.app.result?.bodies.length >= n + 3, before, { timeout: 60000 });
+  await idle(P());
+  const modelsBtn = P().locator("button:visible", { hasText: /Modele 3D elementów \(2\)/ }).first();
+  await modelsBtn.waitFor({ timeout: 10000 });
+  const en0 = await P().evaluate(() => [...document.querySelectorAll(".dialog, .ask, #ctx-menu")].filter((e) => e.getClientRects().length).map((e) => e.innerText).join(" "));
+  let fc = P().waitForEvent("filechooser", { timeout: 15000 });
+  await click(P(), modelsBtn);
+  await (await fc).setFiles([{ name: "Kostka.wrl", mimeType: "model/vrml", buffer: fx("Kostka.wrl") }]);
+  await waitToast(/Modele 3D wstawione na elementach: 2/);
+  await sleep(800);
+  await idle(P());
+  const all = await bodies();
+  const board = all.find((b) => Math.abs(b.size[0] - 40) < 0.01 && Math.abs(b.size[1] - 20) < 0.01);
+  const u1 = all.find((b) => Math.abs(b.lo[2] - 1.6) < 0.01 && Math.abs(b.hi[2] - 2.6) < 0.01);
+  const u2 = all.find((b) => Math.abs(b.lo[2] + 1) < 0.01 && Math.abs(b.hi[2]) < 0.01);
+  check(board && all.length === before + 3, `bodies ${JSON.stringify(all.map((b) => [b.size, b.lo.map((v) => +v.toFixed(2))]))}`);
+  const mid = (b) => [0, 1].map((k) => +((b.lo[k] + b.hi[k]) / 2).toFixed(3));
+  // U1: 4 × 2 turned a quarter (2 along X, 4 along Y), at (110, -110) moved 1 along its turned X (+Y here).
+  check(u1 && Math.abs(u1.size[0] - 2) < 0.01 && Math.abs(u1.size[1] - 4) < 0.01 && Math.abs(mid(u1)[0] - 110) < 0.01 && Math.abs(mid(u1)[1] + 109) < 0.01, `U1 ${JSON.stringify(u1)}`);
+  check(u2 && Math.abs(u2.size[0] - 4) < 0.01 && Math.abs(u2.size[1] - 2) < 0.01 && Math.abs(mid(u2)[0] - 130) < 0.01 && Math.abs(mid(u2)[1] + 110) < 0.01, `U2 ${JSON.stringify(u2)}`);
+  // Then the Gerber files: copper and silkscreen of the top.
+  const gbtn = P().locator("button:visible", { hasText: /Warstwy Gerber/ }).first();
+  await gbtn.waitFor({ timeout: 10000 });
+  fc = P().waitForEvent("filechooser", { timeout: 15000 });
+  await click(P(), gbtn);
+  await (await fc).setFiles([{ name: "plytka23-F_Cu.gbr", mimeType: "application/octet-stream", buffer: fx("plytka23-F_Cu.gbr") }, { name: "plytka23-F_Silkscreen.gbr", mimeType: "application/octet-stream", buffer: fx("plytka23-F_Silkscreen.gbr") }]);
+  await waitToast(/Warstwy Gerber nałożone na płytkę: 2/);
+  await sleep(500);
+  const looks = await P().evaluate(() => JSON.parse(JSON.stringify(window.sg.app.store.doc.faceLooks ?? [])));
+  const top = looks.find((l) => l.face.body === board.id && l.face.normal[2] > 0.999 && l.decal);
+  check(top && Math.abs(top.decal.width - 40) < 1e-6 && Math.abs(top.decal.height - 20) < 1e-6 && Math.abs(top.face.center[2] - 1.6) < 1e-6, `looks ${JSON.stringify(looks.map((l) => [l.face.body, l.face.normal, l.decal && [l.decal.width, l.decal.height, l.decal.offset, l.decal.angle]]))}`);
+  // The image itself: gold on the track (115, -105), green on bare board (120, -112), white on the silkscreen line (120, -118).
+  const px = await P().evaluate(async (src) => {
+    const im = new Image();
+    im.src = src;
+    await im.decode();
+    const c = document.createElement("canvas");
+    c.width = im.width;
+    c.height = im.height;
+    const g = c.getContext("2d");
+    g.drawImage(im, 0, 0);
+    const k = im.width / 40;
+    const at = (x, y) => [...g.getImageData(Math.round((x - 100) * k), Math.round((-100 - y) * k), 1, 1).data];
+    return { size: [im.width, im.height], track: at(115, -105), bare: at(120, -112), silk: at(120, -118) };
+  }, top.decal.src);
+  const gold = ([r, g, b]) => r > 170 && g > 130 && b < 120;
+  const green = ([r, g, b]) => g > r + 30 && g > b + 20;
+  const white = ([r, g, b]) => r > 220 && g > 220 && b > 220;
+  check(gold(px.track) && green(px.bare) && white(px.silk), `pixels ${JSON.stringify(px)}`);
+  // Shown on the board: the face's look drawn over it (the decal's mesh in the scene).
+  const shown = await P().evaluate(() => {
+    let n = 0;
+    window.sg.app.view.scene.traverse((o) => o.material?.map && o.visible && n++);
+    return n;
+  });
+  check(shown > 0, "no decal drawn in the view");
+  await click(P(), P().locator("button.right-btn:visible", { hasText: "Dopasuj" }).first()).catch(() => {});
+  await sleep(800);
+  await P().screenshot({ path: join(SHOTS, "files14-pcb23.png") });
+  const said = await toasts();
+  check(!/\b(the|and|models?|layers?|board|parts?)\b/i.test(en0), `English in the window: ${en0}`);
+  return `U1 ${u1.size.join("×")} at (${mid(u1)}), U2 ${u2.size.join("×")} at (${mid(u2)}) below; decal ${px.size.join("×")} px: track ${px.track}, bare ${px.bare}, silk ${px.silk}; „${said.split(" | ").slice(-2).join(" | ")}”`;
+});
+
 t.finish([]);

@@ -44,12 +44,59 @@ const place = (at: number[]): Place => {
 };
 const flip = (p: Vec2): Vec2 => [p[0], -p[1]];
 
+/**
+ * A footprint's 3D model as the board file names it (the file itself is in KiCad's library, not in the board): its
+ * path, and how it is put on the footprint - moved (mm), turned (degrees about X, Y, Z) and scaled - and where the
+ * footprint is: its place on the board (here, Y up), its angle and side.
+ */
+export interface KicadModel {
+  path: string;
+  offset: [number, number, number];
+  rotate: [number, number, number];
+  scale: [number, number, number];
+  at: Vec2;
+  angle: number;
+  side: "top" | "bottom";
+}
+
+/** A model's file name without its folder or kind ("Package_DIP.3dshapes/DIP-8_W7.62mm.wrl" → "dip-8_w7.62mm"). */
+export const modelKey = (path: string) => path.split(/[\\/]/).pop()!.replace(/\.(wrl|step|stp|wings)$/i, "").toLowerCase();
+
+/**
+ * Where a model's point goes on the board (mm, Y up, the board's underside at 0): as KiCad's 3D view puts it -
+ * scaled, turned about X, Y then Z the other way (its angles taken off in that order), moved, turned over for the
+ * underside, turned with the footprint and put at it, on the board's top or under it.
+ */
+export function modelMatrix(m: KicadModel, thickness: number): number[] {
+  const rad = Math.PI / 180;
+  const Rx = (a: number) => [1, 0, 0, 0, Math.cos(a), -Math.sin(a), 0, Math.sin(a), Math.cos(a)];
+  const Ry = (a: number) => [Math.cos(a), 0, Math.sin(a), 0, 1, 0, -Math.sin(a), 0, Math.cos(a)];
+  const Rz = (a: number) => [Math.cos(a), -Math.sin(a), 0, Math.sin(a), Math.cos(a), 0, 0, 0, 1];
+  const mm = (a: number[], b: number[]) => [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]));
+  const S = [m.scale[0], 0, 0, 0, m.scale[1], 0, 0, 0, m.scale[2]];
+  // In the model's own frame: T(offset) Rz(-z) Ry(-y) Rx(-x) S.
+  let R = mm(Rz(-m.rotate[2] * rad), mm(Ry(-m.rotate[1] * rad), mm(Rx(-m.rotate[0] * rad), S)));
+  let t = [...m.offset];
+  // Underneath: half a turn about Y.
+  if (m.side === "bottom") {
+    const F = Ry(Math.PI);
+    R = mm(F, R);
+    t = [F[0] * t[0] + F[2] * t[2], t[1], F[6] * t[0] + F[8] * t[2]];
+  }
+  const Z = Rz(m.angle * rad);
+  R = mm(Z, R);
+  t = [Z[0] * t[0] + Z[1] * t[1], Z[3] * t[0] + Z[4] * t[1], t[2]];
+  t = [t[0] + m.at[0], t[1] + m.at[1], t[2] + (m.side === "top" ? thickness : 0)];
+  // As a 4×4, columns first.
+  return [R[0], R[3], R[6], 0, R[1], R[4], R[7], 0, R[2], R[5], R[8], 0, t[0], t[1], t[2], 1];
+}
+
 export interface Board {
   thickness: number;
   outline: SketchEntity[];
   /** A round hole; an oval one (a slot) has `slot`: the middles of its two round ends, `dia` its width. */
   holes: { at: Vec2; dia: number; slot?: [Vec2, Vec2] }[];
-  parts: { name: string; lo: Vec2; hi: Vec2; side: "top" | "bottom"; height: number }[];
+  parts: { name: string; lo: Vec2; hi: Vec2; side: "top" | "bottom"; height: number; model?: KicadModel }[];
   /** What was not read, in words. */
   notes: string[];
 }
@@ -145,7 +192,20 @@ export function readKicad(text: string): Board {
         }
       }
       const ref = kids(g, "fp_text").find((t) => t[1] === "reference")?.[2] ?? kids(g, "property").find((t) => t[1] === "Reference")?.[2];
-      if (Number.isFinite(lo[0]) && hi[0] - lo[0] > 0.05 && hi[1] - lo[1] > 0.05) parts.push({ name: String(ref ?? g[1] ?? "part"), lo, hi, side: bottom ? "bottom" : "top", height: 2 });
+      // Its 3D model, if it names one (the first not hidden).
+      const mdl = kids(g, "model").find((x) => !x.includes("hide"));
+      let model: KicadModel | undefined;
+      if (mdl && typeof mdl[1] === "string") {
+        const xyz = (k: string, d: number[]) => {
+          const v = nums(kid(kid(mdl, k) ?? [], "xyz"));
+          return (v.length >= 3 ? v.slice(0, 3) : d) as [number, number, number];
+        };
+        // (Old files: `at`, in inches.)
+        const old = kid(mdl, "at");
+        const offset = kid(mdl, "offset") ? xyz("offset", [0, 0, 0]) : old ? (xyz("at", [0, 0, 0]).map((v) => v * 25.4) as [number, number, number]) : [0, 0, 0] as [number, number, number];
+        model = { path: mdl[1], offset, rotate: xyz("rotate", [0, 0, 0]), scale: xyz("scale", [1, 1, 1]), at: flip([at[0] ?? 0, at[1] ?? 0]), angle: at[2] ?? 0, side: bottom ? "bottom" : "top" };
+      }
+      if (Number.isFinite(lo[0]) && hi[0] - lo[0] > 0.05 && hi[1] - lo[1] > 0.05) parts.push({ name: String(ref ?? g[1] ?? "part"), lo, hi, side: bottom ? "bottom" : "top", height: 2, ...(model ? { model } : {}) });
     }
   }
   if (!outline.length) throw new Error("the board has no outline (nothing on Edge.Cuts)");

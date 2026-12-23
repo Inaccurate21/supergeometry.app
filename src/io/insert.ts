@@ -212,6 +212,8 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
       const steps = await kicadSteps(app, file.name.replace(/\.kicad_pcb$/i, ""), await file.text());
       app.store.commit((d) => d.features.push(...steps.features));
       app.ui.toast(steps.said);
+      // (Only in the app, where a person can pick files: not while a file is read into a project of its own.)
+      if (app.view && typeof document !== "undefined") await boardExtras(app, steps);
       return;
     }
     if (ext === "svg") {
@@ -1070,7 +1072,7 @@ export async function importAsProject(app: AppContext, chosen?: File): Promise<P
  * A KiCad board (io/kicad.ts) as steps: its outline and holes drawn on the ground and pushed up the board's
  * thickness, and each footprint's courtyard a block on its side of the board (a body each, to hide or take away).
  */
-export async function kicadSteps(app: Pick<AppContext, "store">, name: string, text: string): Promise<{ features: Feature[]; said: string }> {
+export async function kicadSteps(app: Pick<AppContext, "store">, name: string, text: string): Promise<{ features: Feature[]; said: string; board: import("./kicad").Board; boardStep: string; blocks: { sketch: string; extrude: string; entity: string; part: import("./kicad").Board["parts"][number] }[] }> {
   const [{ readKicad, boardEntities }, { arrangement, materialRegions, regionRef }, { tr }] = await Promise.all([import("./kicad"), import("../sketch/regions"), import("../i18n")]);
   const b = readKicad(text);
   const entities = boardEntities(b);
@@ -1082,6 +1084,7 @@ export async function kicadSteps(app: Pick<AppContext, "store">, name: string, t
     { ...sk, type: "sketch", plane: GROUND, entities } as Feature,
     { ...ex, type: "extrude", source: { kind: "profile", sketch: sk.id, regions }, distance: b.thickness, mode: "new" } as Feature,
   ];
+  const blocks: { sketch: string; extrude: string; entity: string; part: import("./kicad").Board["parts"][number] }[] = [];
   for (const side of ["top", "bottom"] as const) {
     const parts = b.parts.filter((p) => p.side === side);
     if (!parts.length) continue;
@@ -1089,11 +1092,240 @@ export async function kicadSteps(app: Pick<AppContext, "store">, name: string, t
     const psk = app.store.newIdentity("sketch", tr(side === "top" ? "Parts on top" : "Parts underneath"));
     const pents: SketchEntity[] = parts.map((p, i) => ({ id: `${psk.id}-p${i}`, kind: "rect", center: [(p.lo[0] + p.hi[0]) / 2, (p.lo[1] + p.hi[1]) / 2], w: p.hi[0] - p.lo[0], h: p.hi[1] - p.lo[1], rotation: 0 }));
     const pex = app.store.newIdentity("extrude", tr(side === "top" ? "Parts on top" : "Parts underneath"));
+    parts.forEach((part, i) => blocks.push({ sketch: psk.id, extrude: pex.id, entity: pents[i].id, part }));
     features.push(
       { ...psk, type: "sketch", plane: { ...GROUND, origin: [0, 0, z] }, entities: pents } as Feature,
       { ...pex, type: "extrude", source: { kind: "profile", sketch: psk.id, regions: materialRegions(arrangement(pents)).map(regionRef) }, distance: side === "top" ? 2 : -2, mode: "new", separate: true } as Feature,
     );
   }
   const said = tr("Board {0} mm thick, {1} holes, {2} parts as blocks").replace("{0}", String(b.thickness)).replace("{1}", String(b.holes.length)).replace("{2}", String(b.parts.length)) + (b.notes.length ? ` (${b.notes.map((n) => tr(n)).join("; ")})` : "");
-  return { features, said };
+  return { features, said, board: b, boardStep: ex.id, blocks };
+}
+
+/** Several files picked at once (none: an empty list). */
+export function pickFiles(accept: string): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.accept = acceptFor(accept);
+    input.onchange = () => resolve([...(input.files ?? [])]);
+    input.click();
+  });
+}
+
+/** Until the engine has built what was just put in (or a while has gone by). */
+async function built(app: AppContext, most = 30000): Promise<void> {
+  const k = app.kernel as unknown as { pending?: Map<number, unknown>; regenRunning?: boolean };
+  const t0 = performance.now();
+  let quiet = 0;
+  while (performance.now() - t0 < most && quiet < 3) {
+    await new Promise((r) => setTimeout(r, 60));
+    quiet = k.pending?.size || k.regenRunning ? 0 : quiet + 1;
+  }
+}
+
+/**
+ * After a KiCad board is in: its parts' 3D models from KiCad's library (.wrl or .step files picked, matched to the
+ * footprints by file name) in place of their blocks, and its Gerber layers (copper and silkscreen) painted on its
+ * top and underside as decals. Asked until the person is done.
+ */
+async function boardExtras(app: AppContext, k: Awaited<ReturnType<typeof kicadSteps>>): Promise<void> {
+  const { tr } = await import("../i18n");
+  let modelsDone = false;
+  let gerberDone = false;
+  for (;;) {
+    const wanting = k.blocks.filter((x) => x.part.model).length;
+    const options = [
+      ...(wanting && !modelsDone ? [{ id: "models", label: tr("3D models of the parts ({0})…").replace("{0}", String(wanting)) }] : []),
+      ...(!gerberDone ? [{ id: "gerber", label: tr("Gerber layers (copper, silkscreen)…") }] : []),
+      { id: "done", label: tr("Done") },
+    ];
+    if (options.length === 1) return;
+    const pick = await app.ui.ask(tr("Board inserted"), tr("Bring in more of it? The parts' 3D models are in KiCad's library (.wrl or .step files); the Gerber files are what was sent to make the board."), options);
+    if (pick === "models") {
+      const files = await pickFiles(".wrl,.step,.stp");
+      if (files.length) {
+        const n = await boardModels(app, k, files);
+        modelsDone = n > 0;
+      }
+    } else if (pick === "gerber") {
+      const files = await pickFiles(".gbr,.gtl,.gbl,.gto,.gbo,.gts,.gbs,.gtp,.gbp,.gm1,.gko,.pho,.ger,.art");
+      if (files.length) gerberDone = await boardGerbers(app, k, files);
+    } else return;
+  }
+}
+
+/** The models picked put on their footprints; their blocks taken away. How many were put in. */
+async function boardModels(app: AppContext, k: Awaited<ReturnType<typeof kicadSteps>>, files: File[]): Promise<number> {
+  const [{ modelKey, modelMatrix }, { readVrml }, { stlOfTriangles }, { tr }] = await Promise.all([import("./kicad"), import("./vrml"), import("./moreFormats"), import("../i18n")]);
+  const byKey = new Map<string, File>();
+  // (A .step beats a .wrl of the same name: it is the exact one.)
+  for (const f of files) {
+    const key = modelKey(f.name);
+    if (!byKey.has(key) || /\.(step|stp)$/i.test(f.name)) byKey.set(key, f);
+  }
+  const steps: Feature[] = [];
+  const done: typeof k.blocks = [];
+  const missing = new Set<string>();
+  for (const bl of k.blocks) {
+    const m = bl.part.model;
+    if (!m) continue;
+    const file = byKey.get(modelKey(m.path));
+    if (!file) {
+      missing.add(m.path.split(/[\\/]/).pop()!);
+      continue;
+    }
+    const M = modelMatrix(m, k.board.thickness);
+    if (/\.wrl$/i.test(file.name)) {
+      // KiCad's VRML models are drawn in tenths of an inch.
+      const shapes = readVrml(await file.text());
+      const tris: number[][][] = [];
+      for (const sh of shapes)
+        for (let i = 0; i + 8 < sh.triangles.length; i += 9) {
+          const t: number[][] = [];
+          for (let c = 0; c < 3; c++) {
+            const [x, y, z] = [sh.triangles[i + c * 3] * 2.54, sh.triangles[i + c * 3 + 1] * 2.54, sh.triangles[i + c * 3 + 2] * 2.54];
+            t.push([M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13], M[2] * x + M[6] * y + M[10] * z + M[14]]);
+          }
+          tris.push(t);
+        }
+      if (!tris.length) continue;
+      steps.push({ ...app.store.newIdentity("import", bl.part.name), type: "import", format: "stl", fileName: `${bl.part.name} (${file.name})`, data: toBase64(stlOfTriangles(tris)) } as Feature);
+    } else {
+      // A STEP model: brought in as it is, then turned and moved onto its footprint (one Move step).
+      const imp = app.store.newIdentity("import", bl.part.name);
+      steps.push({ ...imp, type: "import", format: "step", fileName: `${bl.part.name} (${file.name})`, data: toBase64(new Uint8Array(await file.arrayBuffer())) } as Feature);
+      const R = [M[0], M[4], M[8], M[1], M[5], M[9], M[2], M[6], M[10]];
+      const tr3 = R[0] + R[4] + R[8];
+      const angle = Math.acos(Math.max(-1, Math.min(1, (tr3 - 1) / 2)));
+      let axis: [number, number, number] = [R[7] - R[5], R[2] - R[6], R[3] - R[1]];
+      const al = Math.hypot(...axis);
+      if (al > 1e-9) axis = axis.map((v) => v / al) as [number, number, number];
+      else if (angle > 1) {
+        // Half a turn: the axis from the matrix's diagonal.
+        const d = [Math.sqrt(Math.max(0, (R[0] + 1) / 2)), Math.sqrt(Math.max(0, (R[4] + 1) / 2)), Math.sqrt(Math.max(0, (R[8] + 1) / 2))];
+        axis = [d[0], R[1] >= 0 ? d[1] : -d[1], R[2] >= 0 ? d[2] : -d[2]];
+      } else axis = [0, 0, 1];
+      steps.push({ ...app.store.newIdentity("transform", bl.part.name), type: "transform", bodies: [imp.id], copy: false, op: { kind: "move", translate: [M[12], M[13], M[14]], ...(angle > 1e-9 ? { rotate: { origin: [0, 0, 0], axis, angle: (angle * 180) / Math.PI } } : {}) } } as unknown as Feature);
+    }
+    done.push(bl);
+  }
+  if (!done.length) {
+    app.ui.toast(tr("None of the picked files is a model these parts name ({0})").replace("{0}", [...missing].slice(0, 6).join(", ")), "error");
+    return 0;
+  }
+  const gone = new Set(done.map((d) => d.entity));
+  app.store.commit((d) => {
+    // The blocks of the parts that have their model now: out of their sketches (a sketch left empty goes, with its push).
+    const emptied = new Set<string>();
+    d.features = d.features.map((f) => {
+      if (f.type !== "sketch" || !k.blocks.some((b) => b.sketch === f.id)) return f;
+      const entities = f.entities.filter((e) => !gone.has(e.id));
+      if (!entities.length) emptied.add(f.id);
+      return { ...f, entities };
+    });
+    const pushes = new Set(k.blocks.filter((b) => emptied.has(b.sketch)).map((b) => b.extrude));
+    d.features = d.features.filter((f) => !emptied.has(f.id) && !pushes.has(f.id));
+    d.features.push(...steps);
+  });
+  // (The pushes of the sketches that kept some blocks: their regions are those left.)
+  const { arrangement, materialRegions, regionRef } = await import("../sketch/regions");
+  app.store.commit((d) => {
+    d.features = d.features.map((f) => {
+      if (f.type !== "extrude" || !k.blocks.some((b) => b.extrude === f.id) || f.source.kind !== "profile") return f;
+      const sk = d.features.find((x) => x.id === (f.source as { sketch: string }).sketch);
+      return sk && sk.type === "sketch" ? ({ ...f, source: { ...f.source, regions: materialRegions(arrangement(sk.entities)).map(regionRef) } } as Feature) : f;
+    });
+  });
+  app.ui.toast(tr("3D models put on {0} parts").replace("{0}", String(done.length)) + (missing.size ? `; ${tr("not among the files: {0}").replace("{0}", [...missing].slice(0, 6).join(", "))}` : ""));
+  return done.length;
+}
+
+/** The Gerber files picked painted on the board's top and underside (one image a side). Whether any was. */
+async function boardGerbers(app: AppContext, k: Awaited<ReturnType<typeof kicadSteps>>, files: File[]): Promise<boolean> {
+  const [{ readGerber, layerKind, paintGerber }, { withLooks }, { tr }] = await Promise.all([import("./gerber"), import("../doc/looks"), import("../i18n")]);
+  const layers = [] as (ReturnType<typeof readGerber> & { name: string })[];
+  for (const f of files) {
+    try {
+      const l = readGerber(await f.text());
+      const byName = layerKind(f.name);
+      layers.push({ ...l, kind: l.kind ?? byName.kind, side: l.side ?? byName.side, name: f.name });
+    } catch {
+      // (Not a Gerber file: said below.)
+    }
+  }
+  const usable = layers.filter((l) => l.items.length && (l.kind === "copper" || l.kind === "silk") && l.side);
+  if (!usable.length) {
+    app.ui.toast(tr("No copper or silkscreen layer of the top or underside among the picked files"), "error");
+    return false;
+  }
+  await built(app);
+  const body = app.view.body(k.boardStep) ? k.boardStep : (app.result?.bodies.find((b) => b.id.split(":")[0] === k.boardStep)?.id ?? "");
+  const mesh = app.view.body(body);
+  if (!mesh) {
+    app.ui.toast(tr("The board's body is not built: the layers could not be laid on it"), "error");
+    return false;
+  }
+  // The board's extent from its outline (mm, Y up), with a hair's margin.
+  const pts = k.board.outline.flatMap((e) => (e.kind === "line" ? [e.a, e.b] : e.kind === "arc" ? [e.a, e.m, e.b] : e.kind === "circle" ? [[e.center[0] - e.radius, e.center[1] - e.radius], [e.center[0] + e.radius, e.center[1] + e.radius]] : e.kind === "polyline" ? e.points : []) as [number, number][]);
+  const lo = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1]))];
+  const hi = [Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
+  const W = hi[0] - lo[0], H = hi[1] - lo[1];
+  const kpx = Math.min(20, 4096 / Math.max(W, H));
+  const COLORS = { copper: "#d4a94f", silk: "#f4f4f4" } as const;
+  const refs: { face: import("../doc/types").FaceRef; decal: import("../doc/types").Decal }[] = [];
+  let painted = 0;
+  for (const side of ["top", "bottom"] as const) {
+    const mine = usable.filter((l) => l.side === side).sort((a, b) => (a.kind === "copper" ? 0 : 1) - (b.kind === "copper" ? 0 : 1));
+    if (!mine.length) continue;
+    // Its face: flat, facing up (or down), the farthest that way.
+    const want = side === "top" ? 1 : -1;
+    let fi = -1;
+    mesh.faces.forEach((f, i) => {
+      if (f.normal[2] * want > 0.999 && (fi < 0 || f.center[2] * want > mesh.faces[fi].center[2] * want || (Math.abs(f.center[2] - mesh.faces[fi].center[2]) < 1e-6 && f.area > mesh.faces[fi].area))) fi = i;
+    });
+    if (fi < 0) continue;
+    const face = mesh.faces[fi];
+    const cv = document.createElement("canvas");
+    cv.width = Math.max(2, Math.round(W * kpx));
+    cv.height = Math.max(2, Math.round(H * kpx));
+    const c = cv.getContext("2d")!;
+    // The solder mask's green under all, then each layer on its own sheet (its clear parts cut only it).
+    c.fillStyle = "#1e6b3c";
+    c.fillRect(0, 0, cv.width, cv.height);
+    // (Underneath, seen from below: the image turned over so that it lies the right way on that face.)
+    const px = (p: [number, number]): [number, number] => [(p[0] - lo[0]) * kpx, side === "top" ? (hi[1] - p[1]) * kpx : (p[1] - lo[1]) * kpx];
+    for (const l of mine) {
+      const sheet = document.createElement("canvas");
+      sheet.width = cv.width;
+      sheet.height = cv.height;
+      paintGerber(sheet.getContext("2d")! as unknown as import("./gerber").Painter, l, COLORS[l.kind as "copper" | "silk"], px, kpx);
+      c.drawImage(sheet, 0, 0);
+      painted++;
+    }
+    // Laid on the face: as wide and high as the board, its middle on the board's middle, its width along +X.
+    const n = face.normal;
+    let x: number[] = face.plane?.xDir ? [...face.plane.xDir] : [-n[1], n[0], 0];
+    if (Math.hypot(x[0], x[1], x[2]) < 1e-6) x = [1, 0, 0];
+    const xl = Math.hypot(x[0], x[1], x[2]);
+    x = x.map((v) => v / xl);
+    const y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
+    const mid = [(lo[0] + hi[0]) / 2 - face.center[0], (lo[1] + hi[1]) / 2 - face.center[1], 0];
+    const angle = (Math.atan2(y[0], x[0]) * 180) / Math.PI;
+    refs.push({
+      face: { body, center: face.center, normal: face.normal, area: face.area, ...(face.step ? { step: face.step } : {}), ...(face.curve ? { curve: face.curve } : {}) },
+      decal: { src: cv.toDataURL("image/png"), width: W, height: H, ...(Math.abs(angle) > 1e-6 ? { angle } : {}), offset: [mid[0] * x[0] + mid[1] * x[1], mid[0] * y[0] + mid[1] * y[1]] },
+    });
+  }
+  if (!refs.length) {
+    app.ui.toast(tr("The board's top or underside could not be found to lay the layers on"), "error");
+    return false;
+  }
+  app.store.commit((d) => {
+    for (const r of refs) d.faceLooks = withLooks(d.faceLooks, [r.face], (was) => ({ face: r.face, ...(was?.color ? { color: was.color } : {}), decal: r.decal }));
+  });
+  const skipped = layers.length - usable.length;
+  app.ui.toast(tr("Gerber layers laid on the board: {0}").replace("{0}", String(painted)) + (skipped ? `; ${tr("left out (not copper or silkscreen, or not a Gerber file): {0}").replace("{0}", String(skipped))}` : ""));
+  return true;
 }

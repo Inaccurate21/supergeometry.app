@@ -1,0 +1,20 @@
+(kicad_pcb
+	(version 20240108)
+	(generator "test")
+	(general (thickness 1.6))
+	(gr_rect (start 100 100) (end 140 120) (stroke (width 0.1) (type default)) (layer "Edge.Cuts"))
+	(footprint "Test:Kostka"
+		(layer "F.Cu")
+		(at 110 110 90)
+		(property "Reference" "U1" (at 0 -3 90) (layer "F.SilkS"))
+		(fp_rect (start -3 -2) (end 3 2) (stroke (width 0.05) (type solid)) (layer "F.CrtYd"))
+		(model "${KICAD8_3DMODEL_DIR}/Test.3dshapes/Kostka.wrl" (offset (xyz 1 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))
+	)
+	(footprint "Test:Kostka"
+		(layer "B.Cu")
+		(at 130 110)
+		(property "Reference" "U2" (at 0 3 0) (layer "B.SilkS"))
+		(fp_rect (start -3 -2) (end 3 2) (stroke (width 0.05) (type solid)) (layer "B.CrtYd"))
+		(model "${KICAD8_3DMODEL_DIR}/Test.3dshapes/Kostka.wrl" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))
+	)
+)

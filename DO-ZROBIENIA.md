@@ -62,8 +62,10 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 ## Z etapu 14 – większe (przeniesione 22.12)
 - [x] .3dm z dokładnymi powierzchniami – zrobione w etapie 19 (czytnik MIT z MitCad w WebAssembly; plik z samymi
       siatkami dalej przez rhino3dm).
-- [ ] Gerber (warstwy miedzi i opisu jako naklejki na płytce) i modele 3D elementów z bibliotek KiCad (.step/.wrl);
-      dziś elementy to bloki z pól zajętości, 2 mm wysokości.
+- [x] Gerber i modele 3D elementów KiCad – zrobione 23.12 (etap 23: po wstawieniu płytki okno „Płytka wstawiona”:
+      „Modele 3D elementów…” – wybrane pliki .wrl/.step z biblioteki KiCad dopasowane po nazwie, ustawione jak w podglądzie 3D
+      KiCad (przesunięcie, obrót, strona dolna odwrócona), bloki tych elementów usunięte; „Warstwy Gerber…” – miedź i opis
+      strony górnej i dolnej malowane na płytce jako naklejka; makra apertur rysowane jako okrągłe pady).
 - [x] Owalne otwory w .kicad_pcb jako fasolki – zrobione 23.12 (etap 23: fasolka obrócona z padem i elementem).
 - [x] FBX: normalne i hierarchia komponentów – zrobione 23.12 (etap 23: normalne w każdym rogu trójkąta, gładkie na
       ścianie i ostre na krawędzi; bryły pod pustymi modelami komponentów, zagnieżdżonymi jak w Przeglądarce).
