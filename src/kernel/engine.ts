@@ -899,6 +899,17 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       throw e;
     }
   }
+  // Another CAD file (XT, .sldprt/.sldasm, .ipt/.iam, .3dm, a .zip of an assembly): the same, by its own reader.
+  if (kind === "cad") {
+    const { readCad } = await import("./f3dBuild");
+    const a = args as { bytes: Uint8Array; name: string };
+    try {
+      return await readCad(a.bytes, a.name);
+    } catch (e) {
+      if ((e as { refused?: boolean }).refused) return { refused: (e as Error).message };
+      throw e;
+    }
+  }
   const { ctx } = await run(features);
   const a = (args ?? {}) as Record<string, unknown>;
   switch (kind) {

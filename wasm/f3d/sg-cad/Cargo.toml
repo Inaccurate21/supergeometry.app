@@ -1,0 +1,20 @@
+[package]
+name = "sg-cad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+mitcad-asm = { path = "../crates/asm" }
+mitcad-xt = { path = "../crates/xt" }
+mitcad-sldprt = { path = "../crates/sldprt" }
+mitcad-ipt = { path = "../crates/ipt" }
+mitcad-3dm = { path = "../crates/3dm" }
+mitcad-zip = { path = "../crates/zip" }
+mitcad-cfb = { path = "../crates/cfb" }
+miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-alloc"] }
+serde_json.workspace = true

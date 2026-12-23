@@ -24,3 +24,21 @@ Nothing else changes.
 `asm`, `f3d-file`, `zip`, `vec3` (the bodies) and, for components and occurrences, `dump`, `f3d-decode`,
 `f3d-names`, `f3d-design` (the design segment), all from the commit in `UPSTREAM`.
 - (superGeometry) `sweep_loops`: the loops of a sweep's profiles as `_f3d_profile_loops` (as an extrusion's), so the shapes it sweeps are known.
+
+## crates/cfb, xt, sldprt, ipt, 3dm, subdiv, rvt (23.12.2026, same commit)
+
+Copied from the same commit for `sg-cad` (XT, .sldprt/.sldasm, .ipt/.iam, .3dm) and the .rvt import. Changed:
+
+- each `Cargo.toml`: the dev-dependencies taken out (crates of the reader's own tests, not copied); the tests that
+  use them are not built here.
+- `crates/xt/src/clock.rs` (new) and its uses in `xt/src/convert.rs`, `xt/src/profile.rs`, `sldprt/src/part.rs`:
+  `std::time::Instant` panics in WebAssembly without a host; there the clock stands still (steps are not timed).
+- `crates/xt/src/read.rs`: the text form (.x_t) read too (`text_body`, a `text` flag on the parser): numbers in
+  decimal each followed by a space, characters as they stand, logicals T/F, a value not set `?`, pointers and counts
+  as their values, user fields after every node; lines rejoined (they are cut at 80 columns anywhere).
+
+## sg-cad (23.12.2026, ours)
+
+The second module: `read_cad` makes the same F3DB buffer as sg-f3d from XT, .sldprt/.sldasm, .ipt/.iam, .3dm, a
+.zip of an assembly with its parts, and XT found inside other files (.prt, .par, .psm, JT, .shapr). Its test files:
+`cargo run -p sg-cad --example fixture -- ../../tests/fixtures/cad`.

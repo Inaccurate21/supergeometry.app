@@ -44,8 +44,8 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - [ ] Komponenty z jednego szkicu: osobna grubość dla każdego kształtu w oknie (dziś jedna dla wszystkich).
 
 ## Z etapu 14 – większe (przeniesione 22.12)
-- [ ] .3dm z dokładnymi powierzchniami: płaty NURBS i przycięcia z rhino3dm przełożone na ściany OCCT (dziś siatki
-      renderu; plik zapisany bez nich daje komunikat).
+- [x] .3dm z dokładnymi powierzchniami – zrobione w etapie 19 (czytnik MIT z MitCad w WebAssembly; plik z samymi
+      siatkami dalej przez rhino3dm).
 - [ ] Gerber (warstwy miedzi i opisu jako naklejki na płytce) i modele 3D elementów z bibliotek KiCad (.step/.wrl);
       dziś elementy to bloki z pól zajętości, 2 mm wysokości.
 - [ ] Owalne otwory w .kicad_pcb jako fasolki (dziś okrągłe o węższym wymiarze, z komunikatem).
@@ -63,11 +63,8 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - Analiza przepływu powietrza (pomysł właściciela).
 
 ## Z etapu 11 – większe (przeniesione 22.12)
-- L2–L4 Parasolid XT (.x_t/.x_b) i pliki, które go zawierają (.sldprt, .prt, .par, JT, .shapr): brak otwartego
-  czytnika Parasolid w przeglądarce – trzeba by napisać własny parser formatu tekstowego XT (duża praca).
-- L5 .ipt/.iam: format zamknięty, bez otwartej biblioteki o zgodnej licencji – zostawione (decyzja właściciela 23.12).
+- L2–L5 – zrobione w etapie 19 (patrz niżej „Z etapu 19”).
 - L7 .rvt: POPRAWKA 23.12 – MitCad ma własny czytnik na licencji MIT (core/rvt + core/import-rvt, Rust, bez zależności od zamkniętych bibliotek); do przeniesienia jak czytnik .f3d (WASM).
-- L6 .3dm: biblioteka rhino3dm (MIT, WASM ~10 MB) – do dodania jako czytnik ładowany na żądanie.
 - L8 płytki .kicad_pcb / Gerber jako bryła 3D.
 - L9 chmury .e57 (format binarny z XML; potrzebny własny czytnik), duże chmury powyżej 200 tys. punktów (teraz
   przerzedzane).
@@ -475,12 +472,21 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 - Toczenie (L109): bez geometrii płytki (promień naroża przyjęty 0), gwint tylko zewnętrzny.
 - Kontrola druku (L106): ścianki z analizy grubości (próbkowanie promieniami), nie z przekrojów warstw.
 
+## Z etapu 19 (23.12.2026) – inne pliki CAD: co zostało
+- XT: zapis (.x_b/.x_t) – nie ma (trzeba by przełożyć bryłę OCCT na węzły XT); pliki XT sprzed wersji 13 (ok. 2000 r.,
+  bez opisu schematu w pliku) – komunikat; postać tekstowa: pola użytkownika czytane przy każdym węźle (tak czyta się
+  do końca prawdziwy plik z nimi).
+- .prt (NX) / .par / .psm (Solid Edge) / JT / .shapr: szukamy danych XT w środku (wprost, w strumieniach plików
+  złożonych, spakowanych zlib, w .zip) – sprawdzone tylko na naszych plikach próbnych; prawdziwe pliki tych programów
+  mogą trzymać bryły inaczej (np. w partycjach z deltami, w SQLite podzielone na strony) – wtedy komunikat. Bez
+  historii, złożeń i kolorów z tych programów.
+- .ipt/.iam i .sldprt/.sldasm: bez historii (same bryły i rozmieszczenie); części złożenia trzeba dać w .zip razem
+  ze złożeniem; komponenty „wirtualne” (zapisane w złożeniu) pominięte z komunikatem.
+- Bloki/komponenty wstawione z nierównym rozciągnięciem (inna skala w każdą stronę) – pominięte z komunikatem
+  (jądro w przeglądarce nie ma dokładnego przekształcenia ogólnego).
+
 ## Z etapu 18 (23.12.2026) – czego nie zrobiłem i dlaczego
-- L2–L4 Parasolid XT (.x_t/.x_b, a przez nie .sldprt/.prt/.par/JT/.shapr): znalazłem czytnik na licencji MIT napisany od
-  zera według opublikowanego opisu formatu (repozytorium 41Opty41/xtopen, Python) – przeniesienie go jest możliwe
-  licencyjnie, ale dołączenie tego repozytorium do sesji zostało odmówione, a bez opisu formatu i plików próbnych własny
-  czytnik byłby zgadywaniem. Do zrobienia po zgodzie na dołączenie repozytorium.
-- L5 .ipt/.iam: format zamknięty – zostawione. L7 .rvt: wbrew wcześniejszemu wpisowi jest czytnik MIT w MitCad (core/rvt) – do przeniesienia.
+- L2–L5: zrobione w etapie 19 (czytniki MIT z MitCad). L7 .rvt – etap 20.
 - P10 obliczenia na komputerze w LAN, P13 serwer MCP w odbiorniku: wymagają nowej wersji odbiornika (wydanie do
   zatwierdzenia) i łącza odbiornik ↔ otwarta aplikacja – bez zmian, opis w „Z etapu 12”.
 - Śledzenie promieni (L124): materiały uproszczone (bez tekstur i naklejek, bez rozmycia głębi ostrości); styl

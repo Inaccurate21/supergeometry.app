@@ -50,7 +50,12 @@ export function pickFile(accept: string): Promise<File | null> {
  */
 export const MESH_MAX = 250000;
 /** (A mesh as text is some 250 bytes a triangle; a STEP or 3MF file that large is far more than the engine reads.) */
-const FILE_MAX: Record<string, number> = { f3d: 60, f3z: 100, stl: 100, obj: 100, step: 40, stp: 40, "3mf": 40, brep: 40, brp: 40, fcstd: 60, glb: 100, gltf: 100, ifc: 60, dwg: 60 };
+const FILE_MAX: Record<string, number> = { shapr: 200, prt: 100, par: 100, psm: 100, jt: 100, x_b: 60, x_t: 60, xmt_bin: 60, xmt_txt: 60, sldprt: 60, sldasm: 60, ipt: 60, iam: 60, zip: 200, "3dm": 100, f3d: 60, f3z: 100, stl: 100, obj: 100, step: 40, stp: 40, "3mf": 40, brep: 40, brp: 40, fcstd: 60, glb: 100, gltf: 100, ifc: 60, dwg: 60 };
+
+/** The CAD files read by the second reader module (kernel/f3dBuild.ts readCad), by extension. */
+export const CAD_EXTS = ["x_b", "x_t", "xmt_bin", "xmt_txt", "sldprt", "sldasm", "ipt", "iam", "shapr", "prt", "par", "psm", "jt"];
+/** The kinds of model file Insert file takes (and File › Open, as a project of its own). */
+export const PICK = ".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.svg,.dwg,.kicad_pcb,.3dm," + CAD_EXTS.map((e) => `.${e}`).join(",") + ",.zip";
 
 /** How many triangles an STL has: said in a binary one, counted in a text one. */
 export function stlTriangleCount(bytes: Uint8Array): number {
@@ -130,7 +135,7 @@ export function sayRounds(app: AppContext, id: string, name: string, before = -1
 export async function insertFile(app: AppContext, chosen?: File): Promise<void> {
   // (Kinds read by installed add-on importers too.)
   const more = chosen ? "" : await importerExts();
-  const file = chosen ?? await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.svg,.dwg,.kicad_pcb,.3dm,.super,.tessel" + (more ? `,${more}` : ""));
+  const file = chosen ?? await pickFile(`${PICK},.super,.tessel` + (more ? `,${more}` : ""));
   if (!file) return;
   const ext = file.name.split(".").pop()!.toLowerCase();
   // A kind an add-on pack reads: its importer (a module in a worker) makes it a file the app reads, inserted as that.
@@ -176,6 +181,12 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
       app.ui.toast(`Inserted ${entities.length} curves as a sketch on the ground plane${notes.units ? ` (drawn in ${notes.units}, sized in mm)` : ""}${left ? `. ${left}` : ""}`);
       return;
     }
+    // XT, .sldprt/.sldasm, .ipt/.iam, a .zip of an assembly with its parts, and .3dm: exact bodies by the second
+    // reader module (a .3dm whose solids it can't make, or that has none: its meshes, as before).
+    if (CAD_EXTS.includes(ext) || ext === "zip" || ext === "3dm") {
+      const done = await insertCad(app, file, ext);
+      if (done) return;
+    }
     if (ext === "3dm") {
       app.ui.setStatus(`Reading ${file.name}…`);
       const [{ loadRhino, readRhino }, { stlOfTriangles }, wasm, { tr }] = await Promise.all([import("./rhino"), import("./moreFormats"), import("rhino3dm/rhino3dm.wasm?url"), import("../i18n")]);
@@ -191,9 +202,9 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
         r.layers.forEach((l, i) => l.color && (d.colors![steps[i].id] = l.color));
       });
       const parts = [tr("{0} layers, {1} triangles").replace("{0}", String(r.layers.length)).replace("{1}", many(total))];
-      if (r.blocks) parts.push(tr("{0} block insertions put in place").replace("{0}", String(r.blocks)));
+      if (r.blocks) parts.push(tr("block insertions put in place: {0}").replace("{0}", String(r.blocks)));
       if (r.noMesh) parts.push(tr("{0} solids saved without render meshes left out").replace("{0}", String(r.noMesh)));
-      if (r.skipped) parts.push(tr("{0} curves, points or texts left out").replace("{0}", String(r.skipped)));
+      if (r.skipped) parts.push(tr("curves, points or texts left out: {0}").replace("{0}", String(r.skipped)));
       app.ui.toast(`${file.name}: ${parts.join(", ")}`);
       return;
     }
@@ -276,7 +287,7 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
     }
     // (Any file can be picked on an iPad: see acceptFor.)
     if (!["step", "stp", "stl", "obj", "3mf", "glb", "gltf", "ifc"].includes(ext))
-      return app.ui.toast(`Could not insert ${file.name}: it is not a kind of file the app reads (STEP, STL, OBJ, 3MF, glTF, BRep, FreeCAD, IFC, DXF, DWG, SVG, 3DM, KiCad board or a project)`, "error");
+      return app.ui.toast(`Could not insert ${file.name}: it is not a kind of file the app reads (STEP, STL, OBJ, 3MF, glTF, BRep, FreeCAD, IFC, DXF, DWG, SVG, 3DM, XT, SLDPRT/SLDASM, IPT/IAM, KiCad board or a project)`, "error");
     let bytes: Uint8Array = new Uint8Array(await file.arrayBuffer());
     let format: "step" | "stl" = ext === "stl" ? "stl" : "step";
     if (ext === "obj") {
@@ -859,6 +870,105 @@ export function objToStl(text: string): Uint8Array {
 }
 
 /**
+ * Another CAD file (XT, .sldprt/.sldasm, .ipt/.iam, .3dm, a .zip of an assembly and its parts): its bodies exact,
+ * each an import step where its assembly or block puts it, in its colour, named by its components; meshes as mesh
+ * steps. One group in History and one folder, named after the file. False: nothing came in that way (a .3dm then
+ * goes on to its meshes; a .zip of other files is refused in words).
+ */
+async function insertCad(app: AppContext, file: File, ext: string): Promise<boolean> {
+  const [{ tr }, { stlOfTriangles }] = await Promise.all([import("../i18n"), import("./moreFormats")]);
+  app.ui.setStatus(`Reading ${file.name}…`);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  type Got = { bodies: { brep: string; solid: boolean; path?: string; colour?: string }[]; meshes: { name: string; colour?: string; triangles: Float32Array }[]; notes: string[]; counts: Record<string, number>; unit: string | null; main: string | null; refused?: string };
+  let got: Got;
+  try {
+    got = await app.kernel.query<Got>([], "cad", { bytes, name: file.name });
+  } finally {
+    app.ui.setStatus(null);
+  }
+  if (got.refused) throw new Error(got.refused);
+  const title = file.name.replace(/\.[^.]+$/, "");
+  // (What the reader says in detail - its own words, in English - goes to the console; the page says it in short.)
+  if (got.notes.length) console.info(`${file.name}:`, got.notes);
+  // (A .3dm with no solid to make exact - meshes only, or nothing it can read: read as before, mesh by mesh, with its
+  // layers.)
+  if (ext === "3dm" && !got.bodies.length) return false;
+  if (!got.bodies.length && !got.meshes.length) {
+    app.ui.toast(`Could not insert ${file.name}: ${tr(cadRefusal(got.notes))}`, "error");
+    return true;
+  }
+  const tris = got.meshes.reduce((n, m) => n + m.triangles.length / 9, 0);
+  if (tris > MESH_MAX) {
+    app.ui.toast(`Could not insert ${file.name}: it has ${many(tris)} triangles, more than can be brought in (up to ${many(MESH_MAX)}).`, "error");
+    return true;
+  }
+  const count = new Map<string, number>();
+  const baseOf = (b: { path?: string }) => b.path || title;
+  for (const b of got.bodies) count.set(baseOf(b), (count.get(baseOf(b)) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  const named = (base: string) => {
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return (count.get(base) ?? 1) > 1 ? `${base} ${n}` : base;
+  };
+  const steps: Feature[] = got.bodies.map((b) => {
+    const name = named(baseOf(b));
+    return { ...app.store.newIdentity("import", name), name, type: "import" as const, format: "brep" as const, fileName: `${name} (${file.name})`, data: toBase64(new TextEncoder().encode(b.brep)), apart: true } as Feature;
+  });
+  const colours: Record<string, string> = {};
+  got.bodies.forEach((b, i) => b.colour && (colours[steps[i].id] = b.colour));
+  for (const m of got.meshes) {
+    const flat = Array.from({ length: m.triangles.length / 9 }, (_, t) => [0, 1, 2].map((v) => [m.triangles[t * 9 + v * 3], m.triangles[t * 9 + v * 3 + 1], m.triangles[t * 9 + v * 3 + 2]] as [number, number, number]) as [[number, number, number], [number, number, number], [number, number, number]]);
+    const step = { ...app.store.newIdentity("import", m.name), name: m.name, type: "import" as const, format: "stl" as const, fileName: m.name, data: toBase64(stlOfTriangles(flat)), apart: true, round: true } as Feature;
+    steps.push(step);
+    if (m.colour) colours[step.id] = m.colour;
+  }
+  const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  app.store.commit((d) => {
+    d.features.push(...steps);
+    for (const s of steps) d.names = { ...d.names, [s.id]: s.name };
+    if (Object.keys(colours).length) d.colors = { ...d.colors, ...colours };
+    if (steps.length < 2) return;
+    const ids = steps.map((s) => s.id);
+    d.historyGroups = [...(d.historyGroups ?? []), { id: `hgroup-${stamp}`, name: title, steps: ids }];
+    d.folders = [...(d.folders ?? []), { id: `folder-${stamp}`, name: title, items: [...ids], fresh: ids }];
+  });
+  const c = got.counts;
+  const parts = [tr("bodies exact: {0}").replace("{0}", String(got.bodies.length))];
+  if (got.meshes.length) parts.push(tr("meshes: {0}").replace("{0}", String(got.meshes.length)));
+  if (c.placed) parts.push(tr("components placed: {0}").replace("{0}", String(c.placed)));
+  if (c["block instances"]) parts.push(tr("block insertions put in place: {0}").replace("{0}", String(c["block instances"])));
+  if (c.hidden) parts.push(tr("hidden, left out: {0}").replace("{0}", String(c.hidden)));
+  if (c.suppressed) parts.push(tr("suppressed, left out: {0}").replace("{0}", String(c.suppressed)));
+  if (c.curves) parts.push(tr("curves, points or texts left out: {0}").replace("{0}", String(c.curves)));
+  app.ui.toast(`${file.name}: ${parts.join(", ")}`);
+  const open = got.bodies.filter((b) => !b.solid).length;
+  if (open) app.ui.toast(`${file.name}: bodies not closed: ${open} - they come in as surfaces`);
+  const missing = got.notes.filter((n) => n.startsWith("not in the .zip: ")).map((n) => n.slice(17));
+  if (missing.length) app.ui.toast(`${file.name}: ${tr("parts not in the .zip, left out: {0}").replace("{0}", missing.join(", "))}`);
+  if (got.notes.some((n) => n.startsWith("an assembly's parts are files of their own"))) app.ui.toast(tr("an assembly's parts are files of their own: put the assembly and its parts in a .zip and insert that"));
+  if (got.notes.some((n) => / faces could not be made exact - its render mesh comes in$| its faces could not be made$/.test(n))) app.ui.toast(`${file.name}: ${tr("some surfaces could not be made exact: their render meshes came in instead")}`);
+  const stretched = got.notes.find((n) => n.startsWith("placed stretched more one way than another, left out: "));
+  if (stretched) app.ui.toast(`${file.name}: ${tr("bodies placed stretched more one way than another, left out: {0}").replace("{0}", stretched.split(": ").pop()!)}`);
+  if (got.notes.some((n) => /nest too deep/.test(n))) app.ui.toast(`${file.name}: ${tr("nested too deep: the deepest levels are left out")}`);
+  return true;
+}
+
+/** Why another CAD file gave nothing, in short (from the reader's first words). */
+export function cadRefusal(notes: string[]): string {
+  const n = notes.find((x) => !x.startsWith("not in the .zip: ")) ?? notes[0] ?? "";
+  if (n.startsWith("not XT data that can be read")) return /neither the base schema nor embedded/.test(n) ? "it is XT data from before version 13 (about 2000), which this reader doesn't know" : "it isn't XT data that can be read - it may be damaged";
+  if (n.startsWith("not a .zip that can be read")) return "it isn't a .zip that can be read";
+  if (n.startsWith("no file in the .zip this reader takes")) return "there is no XT, .sldprt/.sldasm, .ipt/.iam or .3dm file in the .zip";
+  if (n.startsWith("not an assembly that can be read") || n.startsWith("its components could not be read") || n.startsWith("the assembly lists no components")) return "its assembly couldn't be read - it may be damaged, or of a newer kind than this reader knows";
+  if (n.startsWith("an assembly's parts are files of their own")) return "an assembly's parts are files of their own: put the assembly and its parts in a .zip and insert that";
+  if (n.startsWith("not a .3dm file that can be read")) return "it isn't a .3dm file that can be read";
+  if (n.startsWith("not in the .zip: ")) return "its parts are not in the .zip";
+  if (n.startsWith("no Parasolid data found inside it")) return "no Parasolid data found inside it (it may keep its bodies packed in a way this reader doesn't know)";
+  return notes.length ? "its contents couldn't be read - it may be damaged, or of a newer kind than this reader knows" : "nothing in it to make a body of";
+}
+
+/**
  * An .f3d file's bodies (the exact solids, made by the engine from the file's B-rep), each as BRep text - named
  * after the file, numbered. What could not be made exactly, and bodies left out as hidden, are told.
  */
@@ -917,7 +1027,7 @@ function toBase64(bytes: Uint8Array): string {
  * After the Inpw Pro fork's (1npw/supergeometry.app) import into the project library.
  */
 export async function importAsProject(app: AppContext, chosen?: File): Promise<ProjectDoc | null> {
-  const file = chosen ?? (await pickFile(".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.svg,.dwg,.kicad_pcb,.3dm,.super,.tessel"));
+  const file = chosen ?? (await pickFile(`${PICK},.super,.tessel`));
   if (!file) return null;
   const name = file.name.replace(/\.[^.]+$/, "");
   const ext = file.name.split(".").pop()?.toLowerCase();

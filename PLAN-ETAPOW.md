@@ -142,6 +142,26 @@ Zgoda właściciela 22.12: „rozpisz etapy i rób po kolei, nie przestawaj, nie
 - L2–L4 Parasolid XT tekstowy (.x_t) – próba własnego czytnika; L3 (.sldprt, .prt, .par, JT), L5 (.ipt/.iam),
   L7 (.rvt) – formaty zamknięte: tylko jeśli znajdzie się otwarta biblioteka o zgodnej licencji.
 
+## Etap 19 – formaty CAD z czytnikami MIT (zlecone 23.12) – ZROBIONY 23.12
+- Odkryte 23.12: MitCad (MIT) ma własne czytniki napisane od zera: Parasolid XT (.x_t/.x_b), .sldprt/.sldasm,
+  .ipt/.iam, .3dm (dokładne powierzchnie), .rvt/.rfa. Przenoszę je do WebAssembly obok czytnika .f3d.
+- XT, .sldprt/.sldasm (bryły i położenie komponentów), .ipt/.iam (bryły i wystąpienia), .3dm jako bryły dokładne
+  (siatki tylko jako zapas).
+- Zrobione: moduł sg_cad.wasm (wasm/f3d/sg-cad); XT binarny i tekstowy (tekstowy dopisany u nas), .sldprt, .sldasm
+  i .iam w .zip z częściami, .ipt, .3dm dokładnie; XT szukany też w .prt/.par/.psm/JT/.shapr. Testy: cad19.test
+  (46), przeglądarka cad19 (6/6); files14 dalej 5/5.
+
+## Etap 20 – .rvt/.rfa
+- Kondygnacje jako komponenty, elementy jako bryły (geometria z pliku, zapas: pudełko), materiały jako kolory.
+
+## Etap 21 – .f3d część 5
+- Pozostałe kroki osi czasu (lista w DO-ZROBIENIA, P3 część 5), sprawdzane na zbiorze plików z sieci (lokalnie).
+
+## Etap 22 – symulacja fizyczna do końca
+- Obroty i przewracanie, zderzenia części między sobą, tarcie, siły i sprężyny.
+
+## Etap 23 i dalej – reszta DO-ZROBIENIA, po kolei
+
 ## Równolegle, bez osobnego etapu
 - Kolejka testów 2 (telefon i dotyk), testy przeglądarkowe 101/371/372 do dostosowania, 119 do zbadania.
 - Netlify: po odblokowaniu kredytów (~24.12) – przypomnę.

@@ -57,7 +57,7 @@ SOFTWARE.
 
 ## Reading .f3d files (the MitCad reader)
 
-Insert file reads .f3d files with a WebAssembly module built from the reader crates of MitCad (`wasm/f3d/crates/`: `asm`, `f3d-file`, `zip`, `vec3` for the bodies, `dump`, `f3d-decode`, `f3d-names`, `f3d-design` for components and occurrences; the changes are listed in `wasm/f3d/CHANGES.md`). The making of solids from what it reads (`src/kernel/f3dBuild.ts`) ports MitCad's C++ B-rep builder (`geometry/src/brep_import.cpp`) to TypeScript.
+Insert file reads .f3d files with a WebAssembly module built from the reader crates of MitCad (`wasm/f3d/crates/`: `asm`, `f3d-file`, `zip`, `vec3` for the bodies, `dump`, `f3d-decode`, `f3d-names`, `f3d-design` for components and occurrences; the changes are listed in `wasm/f3d/CHANGES.md`). A second module (`src/io/f3d/sg_cad.wasm`, from `wasm/f3d/sg-cad`) reads Parasolid XT, .sldprt/.sldasm, .ipt/.iam and .3dm with MitCad's crates `xt`, `sldprt`, `ipt`, `3dm`, `cfb`, `subdiv` (and `rvt`, for .rvt), under the same licence. The making of solids from what it reads (`src/kernel/f3dBuild.ts`) ports MitCad's C++ B-rep builder (`geometry/src/brep_import.cpp`) to TypeScript.
 
 - Authors: the MitCad contributors (Copyright (c) 2026 MitCad contributors) - https://github.com/mitcad/Mitcad
 - The copy it was taken from: commit given in `wasm/f3d/UPSTREAM`

@@ -108,11 +108,11 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
 | L1 | `.f3d`/`.f3z` z historią, bez programu źródłowego | MC | **~ → prawie ✓** | bryły, szkice, parametry i oś czasu jako nasze kroki (22.12); zostało: część 5 w DO-ZROBIENIA |
-| L2 | **Parasolid XT** (`.x_t`, `.x_b`) – odczyt i zapis | SH | ✗ | czytnik MIT/Apache wg opublikowanej specyfikacji, ~7 tys. wierszy Rust |
-| L3 | `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku | SH | ✗ | te pliki trzymają bryły w formacie XT – wystarczy L2 + wyjęcie strumienia |
-| L4 | `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią | SH | ✗ | ZIP + SQLite + bryły XT; wymaga L2 |
-| L5 | `.ipt` / `.iam` z historią | MC, SC | ✗ | MC ma czytnik; licencja MIT – do sprawdzenia głębokości |
-| L6 | `.3dm` z bryłami i blokami | MC, SC | ~ | Plik › Importuj: .3dm (rhino3dm, MIT) – siatki, bryły i powierzchnie przez zapisane w pliku siatki renderu, warstwy z kolorami, bloki w każdym miejscu wstawienia, jednostki na mm; bez dokładnych powierzchni NURBS (rhino3dm nie ma siatkowania ani zapisu STEP) |
+| L2 | **Parasolid XT** (`.x_t`, `.x_b`) – odczyt i zapis | SH | ~ | zrobione 23.12 (odczyt): Plik › Wstaw plik / Otwórz – .x_b i .x_t (też tekstowe, z wersji 13 i nowszych), bryły dokładne z kolorami; czytnik MIT przeniesiony do WebAssembly, odczyt postaci tekstowej dopisany u nas; zostało: zapis XT i pliki sprzed wersji 13 |
+| L3 | `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku | SH | ~ | zrobione 23.12: .sldprt (aktywna konfiguracja) i .sldasm w .zip z częściami – komponenty na miejscach, ukryte i wygaszone pominięte; .prt/.par/.psm/JT – wyszukanie zapisanych w środku danych XT (też spakowanych zlib i w strumieniach plików złożonych), sprawdzone na naszych plikach próbnych, nie na prawdziwych |
+| L4 | `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią | SH | ~ | zrobione 23.12: .shapr – bryły z zapisanych w nim danych XT (sprawdzone na naszym pliku próbnym); bez historii |
+| L5 | `.ipt` / `.iam` z historią | MC, SC | ~ | zrobione 23.12: .ipt (bryły) i .iam w .zip z częściami – komponenty i podzłożenia na miejscach (też lustrzane i skalowane), brakujące części wymienione, ukryte i wygaszone pominięte; bez historii |
+| L6 | `.3dm` z bryłami i blokami | MC, SC | ✓ | zrobione 23.12: .3dm dokładnie – bryły, powierzchnie NURBS z przycięciami i wyciągnięcia jako bryły OCCT, bloki w każdym miejscu wstawienia, kolory, jednostki na mm, siatki jako siatki; plik z samymi siatkami jak dotąd (rhino3dm, z warstwami) |
 | L7 | `.rvt` z kondygnacjami | MC | ✗ | |
 | L8 | `.kicad_pcb` / Gerber jako płytka 3D | MC, SC | ✓ | Plik › Importuj: .kicad_pcb – obrys (linie, łuki, okręgi, prostokąty, wielokąty), grubość, otwory padów i przelotek, elementy jako bloki z pól zajętości na wierzchu i od spodu; Gerbera nie czytamy |
 | L9 | Chmura punktów (`.ply`, `.xyz`, `.e57`): wstaw, wyrównaj, odchyłka od bryły | MC, SC | ✓ | Więcej › Wstaw › Chmura punktów: .xyz/.txt/.csv/.pts/.ply/.e57 (wszystkie skany z pozycją, liczby zmiennoprzecinkowe i skalowane, punkty błędne pominięte), kolory odchyłki, dopasowanie do brył, CSV |
@@ -316,7 +316,7 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
-| A. Otwieranie i zapis plików | 11 | 2 | 5 |
+| A. Otwieranie i zapis plików | 12 | 5 | 1 |
 | B. Szkic | 21 | 0 | 0 |
 | C. Bryły | 19 | 0 | 0 |
 | D. Powierzchnie | 8 | 0 | 0 |
@@ -328,7 +328,7 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
 | J. Elementy gotowe i generatory | 7 | 1 | 0 |
 | K. Wygląd, widok, render | 6 | 0 | 0 |
 | L. Praca, historia, ustawienia | 4 | 0 | 0 |
-| **Razem** | **121** | **3** | **5** |
+| **Razem** | **122** | **6** | **1** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -342,13 +342,12 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
   inaczej niż w pliku; battery.f3d – brak punktu ściany w pliku.
 
 ### Brak (✗) – według grup
-- **A. Otwieranie i zapis plików**: L2 **Parasolid XT** (`.x_t`, `.x_b`) – odczyt i zapis, L3 `.sldprt` / NX `.prt` / Solid Edge `.par` / JT – bryły z wnętrza pliku, L4 `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią, L5 `.ipt` / `.iam` z historią, L7 `.rvt` z kondygnacjami
+- **A. Otwieranie i zapis plików**: L7 `.rvt` z kondygnacjami (etap 20)
 
 ### Częściowo (~) – według grup
-- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L6 `.3dm` z bryłami i blokami
+- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L2 Parasolid XT (bez zapisu), L3 `.prt`/`.par`/JT (nie sprawdzone na prawdziwych plikach), L4 `.shapr` (bez historii), L5 `.ipt`/`.iam` (bez historii)
 - **J. Elementy gotowe i generatory**: L119 Paczki części do instalacji / biblioteka społeczności
 
 ### Propozycja na następne kroki
-1. L2–L4 Parasolid XT: istnieje czytnik o otwartej licencji (MIT), napisany od zera według opublikowanego opisu
-   formatu – do przeniesienia, gdy właściciel zgodzi się dołączyć to repozytorium do sesji (23.12 dostęp odmówiony).
-2. L1 część 5, L6 (.3dm z dokładnymi powierzchniami), L119 wspólny katalog paczek; P10, P13 (DO-ZROBIENIA).
+1. Etap 20: L7 `.rvt`/`.rfa`. Etap 21: L1 część 5. Etap 22: pełna symulacja fizyczna.
+2. L119 wspólny katalog paczek; P10, P13 (DO-ZROBIENIA).

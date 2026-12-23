@@ -74,7 +74,14 @@
           ".fcstd",
           ".f3d",
           ".f3z",
-          ".ifc"
+          ".ifc",
+          ".3dm",
+          ".x_b",
+          ".x_t",
+          ".sldprt",
+          ".sldasm",
+          ".ipt",
+          ".iam"
         ]
       }
     }

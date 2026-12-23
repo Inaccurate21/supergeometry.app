@@ -447,10 +447,17 @@ export interface F3dBody {
   path?: string;
 }
 
-/** A row-major 4 x 4 (mm) applied to a shape: a moved copy (the identity: the shape itself). */
+/** A row-major 4 x 4 (mm) applied to a shape: a moved copy (the identity: the shape itself; null: see below). */
 function placedCopy(shape: unknown, m: number[]): unknown {
   if (m.every((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) < 1e-12)) return shape;
   const oc = getOC() as any;
+  // (A turn and a move, mirrored or not, at one size or scaled the same way every way: the transform, exact. One
+  // that stretches some ways more than others - a block placed so - the kernel has no exact way to make: null.)
+  const col = (j: number) => Math.hypot(m[j], m[4 + j], m[8 + j]);
+  const dot = (a: number, b: number) => m[a] * m[b] + m[4 + a] * m[4 + b] + m[8 + a] * m[8 + b];
+  const size = col(0);
+  const similar = size > 1e-12 && [1, 2].every((j) => Math.abs(col(j) - size) < 1e-9 * Math.max(1, size)) && [dot(0, 1), dot(0, 2), dot(1, 2)].every((d) => Math.abs(d) < 1e-9 * size * size);
+  if (!similar) return null;
   const t = new oc.gp_Trsf();
   t.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
   const mk = new oc.BRepBuilderAPI_Transform(shape, t, true);
@@ -484,7 +491,8 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
   const missing = got.placed.filter((p) => p.body >= got.bodies.length).length;
   let made = got.placed.filter((p) => p.body < got.bodies.length).map((p) => {
     const b = built[p.body];
-    const shape = cast(placedCopy(b.shape, p.matrix) as never) as unknown as { boundingBox: { bounds: [number[], number[]] }; serialize(): string };
+    // (An occurrence's placement is a turn and a move: never null here.)
+    const shape = cast((placedCopy(b.shape, p.matrix) ?? b.shape) as never) as unknown as { boundingBox: { bounds: [number[], number[]] }; serialize(): string };
     const [lo, hi] = shape.boundingBox.bounds;
     // (Only a component's body: the design's own are named after the file.)
     const path = p.path.includes("/") ? p.path.split("/").filter(Boolean).join(" / ") : "";
@@ -526,4 +534,58 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
     steps: got.steps,
     atHome,
   };
+}
+
+/** One body of another CAD file, ready for an import step. */
+export interface CadBody extends F3dBody {
+  /** Its colour as the file gives it (#rrggbb). */
+  colour?: string;
+}
+
+/**
+ * Another CAD file's bodies (io/f3dRead.ts readCadBodies): each placed body as BRep text, where its assembly or
+ * block puts it, with its colour; meshes (a .3dm's, or a face that would not convert) as triangles, each copy placed.
+ */
+export async function readCad(bytes: Uint8Array, name: string, wasm?: Uint8Array): Promise<{ bodies: CadBody[]; meshes: { name: string; colour?: string; triangles: Float32Array }[]; notes: string[]; counts: Record<string, number>; unit: string | null; main: string | null }> {
+  const { readCadBodies } = await import("../io/f3dRead");
+  const { cast, measureVolume } = await import("replicad");
+  const got = await readCadBodies(bytes, name, wasm);
+  const notes = [...got.notes];
+  const hex = (c: unknown) => (Array.isArray(c) && c.length === 3 ? "#" + c.map((v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("") : undefined);
+  const colours = Array.isArray(got.extra.colours) ? (got.extra.colours as unknown[]) : [];
+  const built = got.bodies.map((b) => {
+    const r = buildF3dBody(b);
+    notes.push(...r.notes);
+    return r;
+  });
+  const bodies: CadBody[] = [];
+  let stretched = 0;
+  for (const p of got.placed) {
+    const b = built[p.body];
+    if (!b?.shape) continue;
+    const moved = placedCopy(b.shape, p.matrix);
+    if (!moved) {
+      stretched++;
+      continue;
+    }
+    const shape = cast(moved as never) as unknown as { boundingBox: { bounds: [number[], number[]] }; serialize(): string };
+    const [lo, hi] = shape.boundingBox.bounds;
+    const path = p.path.split("/").filter(Boolean).join(" / ");
+    const colour = hex(colours[p.body]);
+    bodies.push({ brep: shape.serialize(), solid: b.solid, box: [...lo, ...hi], volume: b.solid ? measureVolume(shape as never) : 0, ...(path ? { path } : {}), ...(colour ? { colour } : {}) });
+  }
+  if (stretched) notes.push(`placed stretched more one way than another, left out: ${stretched}`);
+  const list = Array.isArray(got.extra.meshes) ? (got.extra.meshes as { name: string; colour: unknown; at: number[][] }[]) : [];
+  const meshes = list.map((m, k) => {
+    const src = got.meshes[k] ?? new Float32Array();
+    const out = new Float32Array(src.length * Math.max(1, m.at.length));
+    m.at.forEach((t, c) => {
+      for (let i = 0; i < src.length; i += 3) {
+        const [x, y, z] = [src[i], src[i + 1], src[i + 2]];
+        for (let a = 0; a < 3; a++) out[c * src.length + i + a] = t[a * 4] * x + t[a * 4 + 1] * y + t[a * 4 + 2] * z + t[a * 4 + 3];
+      }
+    });
+    return { name: m.name, ...(hex(m.colour) ? { colour: hex(m.colour) } : {}), triangles: out };
+  });
+  return { bodies, meshes, notes: [...new Set(notes)], counts: (got.extra.counts as Record<string, number>) ?? {}, unit: (got.extra.unit as string) ?? null, main: (got.extra.main as string) ?? null };
 }

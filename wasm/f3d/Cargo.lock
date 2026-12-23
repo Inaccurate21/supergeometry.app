@@ -30,11 +30,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "mitcad-3dm"
+version = "0.94.0"
+dependencies = [
+ "miniz_oxide",
+ "mitcad-asm",
+ "mitcad-subdiv",
+ "mitcad-vec3",
+ "serde_json",
+]
+
+[[package]]
 name = "mitcad-asm"
 version = "0.94.0"
 dependencies = [
  "mitcad-vec3",
 ]
+
+[[package]]
+name = "mitcad-cfb"
+version = "0.94.0"
 
 [[package]]
 name = "mitcad-dump"
@@ -88,8 +103,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "mitcad-ipt"
+version = "0.94.0"
+dependencies = [
+ "miniz_oxide",
+ "mitcad-asm",
+ "mitcad-cfb",
+ "mitcad-dump",
+ "mitcad-f3d-file",
+ "mitcad-f3d-names",
+ "mitcad-vec3",
+ "ruzstd",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mitcad-rvt"
+version = "0.94.0"
+dependencies = [
+ "miniz_oxide",
+ "mitcad-cfb",
+ "mitcad-vec3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mitcad-sldprt"
+version = "0.94.0"
+dependencies = [
+ "miniz_oxide",
+ "mitcad-asm",
+ "mitcad-cfb",
+ "mitcad-xt",
+ "roxmltree",
+ "serde_json",
+]
+
+[[package]]
+name = "mitcad-subdiv"
+version = "0.94.0"
+dependencies = [
+ "mitcad-vec3",
+ "serde",
+]
+
+[[package]]
 name = "mitcad-vec3"
 version = "0.94.0"
+
+[[package]]
+name = "mitcad-xt"
+version = "0.94.0"
+dependencies = [
+ "mitcad-asm",
+]
 
 [[package]]
 name = "mitcad-zip"
@@ -116,6 +185,12 @@ checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]
+
+[[package]]
+name = "roxmltree"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
 name = "ruzstd"
@@ -164,6 +239,21 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "sg-cad"
+version = "0.94.0"
+dependencies = [
+ "miniz_oxide",
+ "mitcad-3dm",
+ "mitcad-asm",
+ "mitcad-cfb",
+ "mitcad-ipt",
+ "mitcad-sldprt",
+ "mitcad-xt",
+ "mitcad-zip",
+ "serde_json",
 ]
 
 [[package]]

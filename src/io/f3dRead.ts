@@ -51,6 +51,10 @@ export interface F3dContents {
   parameters: unknown;
   /** A single design's other timeline steps (see io/f3dSteps.ts); none for a package. */
   steps: unknown[];
+  /** The rest of the JSON tail as it is (the other CAD readers: colours, meshes, counts, unit). */
+  extra: Record<string, unknown>;
+  /** After the JSON (the other CAD readers): each mesh's triangles, 9 numbers each, in mm. */
+  meshes: Float32Array[];
 }
 
 /** Reads the module's output buffer. */
@@ -96,13 +100,19 @@ export function decodeF3d(buf: Uint8Array): F3dContents {
   const shown = list(() => ({ box: Array.from({ length: 6 }, f64), volume: f64() }));
   const designRead = u32() !== 0;
   const placed = list(() => ({ body: u32(), path: str(), matrix: Array.from({ length: 16 }, f64) }));
-  let more: { sketches?: unknown[]; parameters?: unknown; steps?: unknown[] } = {};
+  let more: { sketches?: unknown[]; parameters?: unknown; steps?: unknown[]; meshes?: unknown[] } = {};
   try {
     more = JSON.parse(str()) ?? {};
   } catch {
     // (None: a module older than the sketches.)
   }
-  return { notes, bodies, shown, designRead, placed, sketches: Array.isArray(more.sketches) ? more.sketches : [], parameters: more.parameters ?? null, steps: Array.isArray(more.steps) ? more.steps : [] };
+  const meshes: Float32Array[] = [];
+  for (let k = 0; k < (Array.isArray(more.meshes) ? more.meshes.length : 0) && at + 4 <= buf.length; k++) {
+    const n = u32();
+    meshes.push(new Float32Array(buf.slice(at, at + n * 4).buffer));
+    at += n * 4;
+  }
+  return { notes, bodies, shown, designRead, placed, sketches: Array.isArray(more.sketches) ? more.sketches : [], parameters: more.parameters ?? null, steps: Array.isArray(more.steps) ? more.steps : [], extra: more as Record<string, unknown>, meshes };
 }
 
 let compiled: Promise<WebAssembly.Module> | null = null;
@@ -127,4 +137,31 @@ export async function readF3dBodies(bytes: Uint8Array, wasm?: Uint8Array): Promi
   }
   const out = new Uint8Array(e.memory.buffer, e.sg_out_ptr(), n).slice();
   return decodeF3d(out);
+}
+
+let compiledCad: Promise<WebAssembly.Module> | null = null;
+
+/**
+ * The bodies of another CAD file - XT (.x_b), .sldprt/.sldasm, .ipt/.iam, .3dm, or a .zip of an assembly with its
+ * parts - read by the second module (wasm/f3d/sg-cad: MIT-licensed readers). `name`: the file's name (its extension
+ * says what it is). The same buffer as the .f3d module's, every body placed.
+ */
+export async function readCadBodies(bytes: Uint8Array, name: string, wasm?: Uint8Array): Promise<F3dContents> {
+  const mod = wasm
+    ? await WebAssembly.compile(wasm as BufferSource)
+    : await (compiledCad ??= fetch(new URL("./f3d/sg_cad.wasm", import.meta.url)).then(async (r) => WebAssembly.compile(await r.arrayBuffer())));
+  const inst = await WebAssembly.instantiate(mod, {});
+  const e = inst.exports as { memory: WebAssembly.Memory; sg_alloc(n: number): number; sg_read_cad(p: number, n: number, q: number, m: number): number; sg_out_ptr(): number };
+  const label = new TextEncoder().encode(name);
+  const p = e.sg_alloc(bytes.length);
+  new Uint8Array(e.memory.buffer, p, bytes.length).set(bytes);
+  const q = e.sg_alloc(Math.max(1, label.length));
+  new Uint8Array(e.memory.buffer, q, label.length).set(label);
+  let n: number;
+  try {
+    n = e.sg_read_cad(p, bytes.length, q, label.length);
+  } catch {
+    throw Object.assign(new Error("its contents couldn't be read - it may be damaged, or of a newer kind than this reader knows"), { refused: true });
+  }
+  return decodeF3d(new Uint8Array(e.memory.buffer, e.sg_out_ptr(), n).slice());
 }

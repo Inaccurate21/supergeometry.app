@@ -1,9 +1,10 @@
-# The .f3d reader as WebAssembly (src/io/f3d/sg_f3d.wasm). Build: wasm/f3d/build.sh.
+# The .f3d reader as WebAssembly (src/io/f3d/sg_f3d.wasm) and the other CAD readers (src/io/f3d/sg_cad.wasm:
+# XT, .sldprt/.sldasm, .ipt/.iam, .3dm). Build: wasm/f3d/build.sh.
 # crates/: eight crates of an MIT-licensed reader, copied unchanged but for the notes in CHANGES.md
 # (see LICENSE-reader and THIRD-PARTY-NOTICES.md).
 [workspace]
 resolver = "3"
-members = ["sg-f3d", "crates/asm", "crates/f3d-file", "crates/zip", "crates/vec3", "crates/dump", "crates/f3d-decode", "crates/f3d-names", "crates/f3d-design"]
+members = ["sg-f3d", "sg-cad", "crates/cfb", "crates/xt", "crates/sldprt", "crates/ipt", "crates/3dm", "crates/subdiv", "crates/rvt", "crates/asm", "crates/f3d-file", "crates/zip", "crates/vec3", "crates/dump", "crates/f3d-decode", "crates/f3d-names", "crates/f3d-design"]
 
 [workspace.package]
 version = "0.94.0"

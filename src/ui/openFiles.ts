@@ -38,7 +38,7 @@ async function flush(): Promise<void> {
 }
 
 /** The kinds of file a tab can be opened with. */
-export const OPENABLE = /\.(super|tessel|json|step|stp|stl|obj|3mf|glb|gltf|brep|brp|fcstd|f3d|f3z|ifc|dxf|dwg|svg)$/i;
+export const OPENABLE = /\.(super|tessel|json|step|stp|stl|obj|3mf|glb|gltf|brep|brp|fcstd|f3d|f3z|ifc|dxf|dwg|svg|3dm|kicad_pcb|x_b|x_t|xmt_bin|xmt_txt|sldprt|sldasm|ipt|iam|shapr|par|psm|jt)$/i;
 
 /**
  * Files from the system: an installed app opened with a file (the browser's launch queue - one window, the files
