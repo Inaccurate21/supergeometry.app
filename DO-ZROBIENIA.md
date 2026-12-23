@@ -60,7 +60,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - [x] Owalne otwory w .kicad_pcb jako fasolki – zrobione 23.12 (etap 23: fasolka obrócona z padem i elementem).
 - [x] FBX: normalne i hierarchia komponentów – zrobione 23.12 (etap 23: normalne w każdym rogu trójkąta, gładkie na
       ścianie i ostre na krawędzi; bryły pod pustymi modelami komponentów, zagnieżdżonymi jak w Przeglądarce).
-- [ ] .e57: obrazy 2D ze skanera.
+- [x] .e57: obrazy 2D ze skanera – zrobione 23.12 (etap 23: miniatury w oknie chmury punktów, dotknięcie zapisuje obraz JPEG/PNG).
 
 ## Z etapu 12 – większe (przeniesione 22.12)
 - P10 obliczenia na komputerze w LAN: odbiornik (Go) musiałby mieć własne jądro geometrii (OCCT natywnie) i ten sam

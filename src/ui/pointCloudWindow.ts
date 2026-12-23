@@ -4,6 +4,7 @@
 // them. The points are not kept in the project (a scan is large): closing the window takes them away.
 
 import { BufferAttribute, BufferGeometry, Points, PointsMaterial } from "three";
+import { readE57Images, type E57Image } from "../io/e57";
 import { alignToSurfaces, applyRigid, deviationCsv, deviations, parsePointCloud, TriangleGrid, type Deviation } from "../io/pointCloud";
 import type { AppContext } from "../tools/tool";
 import { fmtLen } from "../units";
@@ -45,8 +46,12 @@ export async function openPointCloud(h: CloudHost, chosen?: File): Promise<void>
   const file = chosen ?? (await h.pick(".xyz,.txt,.csv,.pts,.ply,.e57"));
   if (!file) return;
   let pts: Float64Array;
+  let pictures: E57Image[] = [];
   try {
-    pts = parsePointCloud(file.name, new Uint8Array(await file.arrayBuffer()));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    pts = parsePointCloud(file.name, bytes);
+    // A scan's own pictures (an .e57 holds the scanner's photos too): shown below, each to save.
+    if (file.name.toLowerCase().endsWith(".e57")) pictures = (() => { try { return readE57Images(bytes); } catch { return []; } })();
   } catch (e) {
     return app.ui.toast(`${tr("Can't read the point cloud")}: ${tr((e as Error).message)}`, "error");
   }
@@ -141,6 +146,24 @@ export async function openPointCloud(h: CloudHost, chosen?: File): Promise<void>
     const pos = g.getAttribute("position") as BufferAttribute;
     h.save(new Blob([deviationCsv(pos.array as Float32Array, dev.d)], { type: "text/csv" }), `${file.name.replace(/\.[^.]+$/, "")} - distances.csv`);
   });
+  if (pictures.length) {
+    const gal = el("div", "cloud-images");
+    gal.append(el("div", "inspect-label", `${tr("Scanner images")}: ${pictures.length}`));
+    for (const pic of pictures) {
+      const url = URL.createObjectURL(new Blob([pic.data as BlobPart], { type: pic.type }));
+      const b = el("button", "cloud-image") as HTMLButtonElement;
+      const img = el("img", "") as HTMLImageElement;
+      img.src = url;
+      img.alt = pic.name;
+      img.style.maxWidth = "96px";
+      img.style.maxHeight = "72px";
+      b.title = `${tr("Save the image")}: ${pic.name}${pic.width ? ` (${pic.width} × ${pic.height})` : ""}`;
+      b.append(img, el("span", "", pic.name));
+      b.addEventListener("click", () => h.save(new Blob([pic.data as BlobPart], { type: pic.type }), `${pic.name}.${pic.type === "image/png" ? "png" : "jpg"}`));
+      gal.append(b);
+    }
+    win.append(gal);
+  }
   win.append(btns, el("div", "var-empty", tr("The points are not kept in the project: closing this window takes them away.")));
   document.body.append(win);
   paint();

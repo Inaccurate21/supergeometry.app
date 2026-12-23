@@ -9,6 +9,7 @@ import { arrangement, materialRegions } from "../src/sketch/regions";
 import { projectOnto, type Tris } from "../src/sketch/projectOnto";
 import type { PlaneDef } from "../src/doc/types";
 import { fbx, readFbx, cornerNormals, type FbxNode } from "../src/io/fbx";
+import { readE57, readE57Images, writeE57 } from "../src/io/e57";
 import { check, done } from "./kit";
 
 const d2 = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -136,6 +137,20 @@ type Line = Extract<SketchEntity, { kind: "line" }>;
   check(layer.includes("LayerElementNormal") && layer.includes("LayerElementMaterial"), `layer ${layer}`);
   const defs = find(nodes, "Definitions").kids.find((k) => k.name === "ObjectType" && k.props[0].v === "Model")!;
   check(find(defs.kids, "Count").props[0].v === 4, "4 models counted");
+}
+
+// .e57: the scanner's 2D images read out of their blobs - one small, one of 3000 bytes that runs over a page's end
+// (each 1024-byte page ends in a check sum the picture must not pick up).
+{
+  const small = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5]);
+  const big = Uint8Array.from({ length: 3000 }, (_, i) => (i * 7) % 251);
+  const file = writeE57([[0, 0, 0], [0.01, 0, 0], [0, 0.01, 0]], { images: [{ name: "Kamera 1", png: small, width: 4, height: 3 }, { name: "Kamera 2", png: big, width: 640, height: 480 }] });
+  const ims = readE57Images(file);
+  check(ims.length === 2 && ims[0].name === "Kamera 1" && ims[0].type === "image/png" && ims[0].width === 4 && ims[0].height === 3 && ims[0].kind === "pinhole", `images ${JSON.stringify(ims.map((i) => [i.name, i.type, i.width, i.height, i.kind, i.data.length]))}`);
+  check(ims[0].data.every((v, i) => v === small[i]) && ims[0].data.length === small.length, "the small picture's bytes");
+  check(ims[1].data.length === 3000 && ims[1].data.every((v, i) => v === big[i]), "the big picture's bytes, across pages");
+  check(readE57(file)[0].points.length === 9, "the points still read beside them");
+  check(readE57Images(writeE57([[0, 0, 0]])).length === 0, "a scan with no pictures: none");
 }
 
 done();

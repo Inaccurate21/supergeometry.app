@@ -238,6 +238,49 @@ export function readE57(b: Uint8Array): E57Scan[] {
   return scans;
 }
 
+/** A picture the scanner took (a "2D image" of the file): its name, the picture's bytes as stored, and its size. */
+export interface E57Image {
+  name: string;
+  type: "image/jpeg" | "image/png";
+  data: Uint8Array;
+  width: number;
+  height: number;
+  /** Which kind of camera model holds it: pinhole, spherical, cylindrical or a plain visual reference. */
+  kind: string;
+}
+
+/**
+ * The 2D images in an .e57 file (`images2D`): each kept as a JPEG or PNG blob in a camera "representation"; the blob's
+ * section starts with a 16-byte header, then the picture.
+ */
+export function readE57Images(b: Uint8Array): E57Image[] {
+  if (new TextDecoder().decode(b.subarray(0, 8)) !== "ASTM-E57") throw new Error("not an E57 file");
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const xml = parseXml(new TextDecoder().decode(logical(b, Number(dv.getBigUint64(24, true)), Number(dv.getBigUint64(32, true)))));
+  const out: E57Image[] = [];
+  for (const im of kid(kid(xml, "e57Root"), "images2D")?.kids ?? []) {
+    for (const kind of ["pinholeRepresentation", "sphericalRepresentation", "cylindricalRepresentation", "visualReferenceRepresentation"]) {
+      const rep = kid(im, kind);
+      if (!rep) continue;
+      const blob = kid(rep, "jpegImage") ?? kid(rep, "pngImage");
+      if (!blob) continue;
+      const len = Number(blob.attrs.length ?? 0);
+      const at = Number(blob.attrs.fileOffset ?? 0);
+      if (!(len > 0)) continue;
+      out.push({
+        name: kid(im, "name")?.text.trim() || `Image ${out.length + 1}`,
+        type: blob.tag === "pngImage" ? "image/png" : "image/jpeg",
+        data: logical(b, advance(at, 16), len),
+        width: num(kid(rep, "imageWidth")),
+        height: num(kid(rep, "imageHeight")),
+        kind: kind.replace("Representation", ""),
+      });
+      break;
+    }
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ writing (for tests: a file to read back)
 
 /** CRC-32C (Castagnoli), the check sum at each page's end, big-endian. */
@@ -254,7 +297,7 @@ function crc32c(b: Uint8Array): number {
  * A small .e57 file: one scan, points in metres as doubles (or as scaled integers of `bits` bits), with an optional
  * pose (w, x, y, z rotation and a shift) and invalid points.
  */
-export function writeE57(points: number[][], opts: { bits?: number; scale?: number; pose?: { q: number[]; t: number[] }; invalid?: number[] } = {}): Uint8Array {
+export function writeE57(points: number[][], opts: { bits?: number; scale?: number; pose?: { q: number[]; t: number[] }; invalid?: number[]; images?: { name: string; png: Uint8Array; width: number; height: number }[] } = {}): Uint8Array {
   const n = points.length;
   const bits = opts.bits ?? 0;
   const scale = opts.scale ?? 1e-6;
@@ -295,9 +338,20 @@ export function writeE57(points: number[][], opts: { bits?: number; scale?: numb
   // Logical layout: header 48, section header 32, packet, then the XML.
   const sectionAt = 48;
   const dataAt = sectionAt + 32;
-  const xmlAtLogical = dataAt + padded;
+  // Each picture a blob section (16-byte header, then its bytes), after the points.
+  const blobs: { at: number; png: Uint8Array }[] = [];
+  let next = dataAt + padded;
+  for (const im of opts.images ?? []) {
+    blobs.push({ at: next, png: im.png });
+    next += 16 + im.png.length;
+    next += (4 - (next % 4)) % 4;
+  }
+  const xmlAtLogical = next;
   const toPhysical = (l: number) => Math.floor(l / (PAGE - 4)) * PAGE + (l % (PAGE - 4));
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<e57Root type="Structure" xmlns="http://www.astm.org/COMMIT/E57/2010-e57-v1.0"><formatName type="String"><![CDATA[ASTM E57 3D Imaging Data File]]></formatName><versionMajor type="Integer">1</versionMajor><data3D type="Vector"><vectorChild type="Structure"><name type="String"><![CDATA[Test scan]]></name>${pose}<points type="CompressedVector" fileOffset="${toPhysical(sectionAt)}" recordCount="${n}"><prototype type="Structure">${fieldXml("X")}${fieldXml("Y")}${fieldXml("Z")}<cartesianInvalidState type="Integer" minimum="0" maximum="1"/></prototype><codecs type="Vector"/></points></vectorChild></data3D></e57Root>`;
+  const images = (opts.images ?? []).length
+    ? `<images2D type="Vector">${(opts.images ?? []).map((im, i) => `<vectorChild type="Structure"><name type="String"><![CDATA[${im.name}]]></name><pinholeRepresentation type="Structure"><pngImage type="Blob" fileOffset="${toPhysical(blobs[i].at)}" length="${im.png.length}"/><imageWidth type="Integer">${im.width}</imageWidth><imageHeight type="Integer">${im.height}</imageHeight></pinholeRepresentation></vectorChild>`).join("")}</images2D>`
+    : "";
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<e57Root type="Structure" xmlns="http://www.astm.org/COMMIT/E57/2010-e57-v1.0"><formatName type="String"><![CDATA[ASTM E57 3D Imaging Data File]]></formatName><versionMajor type="Integer">1</versionMajor><data3D type="Vector"><vectorChild type="Structure"><name type="String"><![CDATA[Test scan]]></name>${pose}<points type="CompressedVector" fileOffset="${toPhysical(sectionAt)}" recordCount="${n}"><prototype type="Structure">${fieldXml("X")}${fieldXml("Y")}${fieldXml("Z")}<cartesianInvalidState type="Integer" minimum="0" maximum="1"/></prototype><codecs type="Vector"/></points></vectorChild></data3D>${images}</e57Root>`;
   const xmlBytes = new TextEncoder().encode(xml);
   const logicalLen = xmlAtLogical + xmlBytes.length;
   const pages = Math.ceil(logicalLen / (PAGE - 4));
@@ -313,6 +367,10 @@ export function writeE57(points: number[][], opts: { bits?: number; scale?: numb
   lv.setBigUint64(sectionAt + 8, BigInt(32 + padded), true);
   lv.setBigUint64(sectionAt + 16, BigInt(toPhysical(dataAt)), true);
   L.set(packet, dataAt);
+  for (const bl of blobs) {
+    lv.setBigUint64(bl.at + 8, BigInt(16 + bl.png.length), true);
+    L.set(bl.png, bl.at + 16);
+  }
   L.set(xmlBytes, xmlAtLogical);
   const out = new Uint8Array(pages * PAGE);
   for (let p = 0; p < pages; p++) {

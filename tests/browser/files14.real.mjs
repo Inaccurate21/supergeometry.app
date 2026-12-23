@@ -170,7 +170,9 @@ await t.step(4, "Point cloud from an .e57 scan of the box: in mm; laid on the bo
     const x = lo[0] + ((hi[0] - lo[0]) * i) / 10, y = lo[1] + ((hi[1] - lo[1]) * j) / 10, z = lo[2] + ((hi[2] - lo[2]) * j) / 10;
     pts.push([x + 3, y, hi[2] + 2], [x + 3, y, lo[2] + 2], [x + 3, lo[1], z + 2], [x + 3, hi[1], z + 2], [lo[0] + 3, y, z + 2], [hi[0] + 3, y, z + 2]);
   }
-  const file = writeE57(pts.map((p) => p.map((v) => v / 1000)), { bits: 24, scale: 1e-6 });
+  // (Etap 23: with a photo of the scanner's in it, shown in the window and saved by a tap.)
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const file = writeE57(pts.map((p) => p.map((v) => v / 1000)), { bits: 24, scale: 1e-6, images: [{ name: "Zdjęcie skanera", png: new Uint8Array(png), width: 1, height: 1 }] });
   await give(() => more("Wstaw", "Chmura punktów"), "skan.e57", file);
   const win = P().locator(".cloud-win").first();
   await win.waitFor({ state: "visible", timeout: 20000 });
@@ -182,7 +184,13 @@ await t.step(4, "Point cloud from an .e57 scan of the box: in mm; laid on the bo
   const after = await within();
   await P().screenshot({ path: join(SHOTS, "files14-e57.png") });
   check(before < 60 && after > 99, `within the tolerance: before ${before}%, after ${after}% (${count.replace(/\s+/g, " ").slice(0, 120)})`);
-  return `${pts.length} points from .e57; within: ${before}% → ${after}%`;
+  const pic = P().locator(".cloud-image:visible", { hasText: "Zdjęcie skanera" }).first();
+  check(await pic.count(), "no scanner image in the window");
+  const loaded = await pic.locator("img").evaluate((im) => im.complete && im.naturalWidth === 1);
+  check(loaded, "the scanner image did not load");
+  const saved = await grab(() => click(P(), pic));
+  check(saved.equals(png), `saved ${saved.length} bytes, not the picture`);
+  return `${pts.length} points from .e57; within: ${before}% → ${after}%; its photo shown and saved (${saved.length} bytes)`;
 });
 
 await t.step(5, "Import a .3dm: the layer's colour, the block put in twice", async () => {
