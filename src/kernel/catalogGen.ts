@@ -1,5 +1,6 @@
 // Catalogue parts (L116): slotted aluminium profiles (the 20, 30 and 40 mm series, one or two cells wide) and
-// pneumatic cylinders to ISO 15552 (bores 32-100). The sizes are the series' common ones (the profile's slot and
+// pneumatic cylinders to ISO 15552 (bores 32-100, a square tube) and ISO 6432 (the round mini ones, bores 8-25: the
+// rod, its thread and the nose's mounting thread as the standard has them; the tube and the lengths the usual ones). The sizes are the series' common ones (the profile's slot and
 // centre bore; the cylinder's square tube, rod, thread, length without stroke, rod end and the tie-rod hole square);
 // the shape is simplified: what a frame or a machine is laid out with. Here only the outlines and sizes; the engine
 // makes the solids. Our own.
@@ -116,23 +117,47 @@ export const CYLINDERS: CylinderSize[] = [
   { bore: 100, tube: 115, rod: 25, thread: "M20×1.5", body: 138, rodOut: 51, holes: 89, holeThread: "M10", tap: 8.5 },
 ];
 
-export function cylinderOf(bore: number): CylinderSize {
-  const c = CYLINDERS.find((x) => x.bore === bore);
-  if (!c) throw new Error(`No ISO 15552 cylinder of bore ${bore} (${CYLINDERS.map((x) => x.bore).join(", ")})`);
+/** The round mini cylinders (ISO 6432): `tube` the round tube's diameter, `holes` 0 (no tie rods), and the nose. */
+export interface MiniCylinderSize extends CylinderSize {
+  /** The nose at the front: its mounting thread's diameter and name, and how far it stands out of the front cap. */
+  nose: number;
+  noseThread: string;
+  noseLength: number;
+}
+
+export const MINI_CYLINDERS: MiniCylinderSize[] = [
+  { bore: 8, tube: 10, rod: 4, thread: "M4", body: 46, rodOut: 16, holes: 0, holeThread: "", tap: 0, nose: 12, noseThread: "M12×1.25", noseLength: 12 },
+  { bore: 10, tube: 12, rod: 4, thread: "M4", body: 46, rodOut: 16, holes: 0, holeThread: "", tap: 0, nose: 12, noseThread: "M12×1.25", noseLength: 12 },
+  { bore: 12, tube: 14, rod: 6, thread: "M6", body: 50, rodOut: 22, holes: 0, holeThread: "", tap: 0, nose: 16, noseThread: "M16×1.5", noseLength: 17 },
+  { bore: 16, tube: 18, rod: 6, thread: "M6", body: 56, rodOut: 22, holes: 0, holeThread: "", tap: 0, nose: 16, noseThread: "M16×1.5", noseLength: 17 },
+  { bore: 20, tube: 22, rod: 8, thread: "M8", body: 68, rodOut: 24, holes: 0, holeThread: "", tap: 0, nose: 22, noseThread: "M22×1.5", noseLength: 20 },
+  { bore: 25, tube: 27, rod: 10, thread: "M10×1.25", body: 69, rodOut: 28, holes: 0, holeThread: "", tap: 0, nose: 22, noseThread: "M22×1.5", noseLength: 22 },
+];
+
+export type CylinderSeries = "15552" | "6432";
+
+export function cylinderOf(bore: number, series: CylinderSeries = "15552"): CylinderSize {
+  const list = series === "6432" ? MINI_CYLINDERS : CYLINDERS;
+  const c = list.find((x) => x.bore === bore);
+  if (!c) throw new Error(`No ISO ${series} cylinder of bore ${bore} (${list.map((x) => x.bore).join(", ")})`);
   return c;
 }
+
+export const isMini = (c: CylinderSize): c is MiniCylinderSize => "nose" in c;
 
 /**
  * A cylinder laid out along Z from its back cap at 0: the tube (body + stroke long), the rod `out` of the stroke
  * pushed out (0 in, 1 all the way), and the force it gives at `bar` (pushing and pulling, N).
  */
-export function cylinderPlan(bore: number, stroke: number, out: number, bar = 6): { size: CylinderSize; tube: number; rodFrom: number; rodTo: number; push: number; pull: number } {
-  const c = cylinderOf(bore);
-  if (!(stroke > 0 && stroke <= 2000)) throw new Error("The stroke goes from 1 to 2000 mm");
+export function cylinderPlan(bore: number, stroke: number, out: number, bar = 6, series: CylinderSeries = "15552"): { size: CylinderSize; tube: number; rodFrom: number; rodTo: number; push: number; pull: number } {
+  const c = cylinderOf(bore, series);
+  if (series === "6432" ? !(stroke > 0 && stroke <= 500) : !(stroke > 0 && stroke <= 2000)) throw new Error(series === "6432" ? "The stroke goes from 1 to 500 mm" : "The stroke goes from 1 to 2000 mm");
   if (!(out >= 0 && out <= 1)) throw new Error("How far out goes from 0 to 1");
   const tube = c.body + stroke;
   const p = bar * 0.1; // N/mm²
   const A = (Math.PI * c.bore * c.bore) / 4;
   const a = (Math.PI * c.rod * c.rod) / 4;
-  return { size: c, tube, rodFrom: tube - 15, rodTo: tube + c.rodOut + out * stroke, push: Math.round(A * p), pull: Math.round((A - a) * p) };
+  // (A mini one's rod end is measured from its nose's face.)
+  const front = isMini(c) ? tube + c.noseLength : tube;
+  return { size: c, tube, rodFrom: tube - Math.min(15, c.body / 4), rodTo: front + c.rodOut + out * stroke, push: Math.round(A * p), pull: Math.round((A - a) * p) };
 }

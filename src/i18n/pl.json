@@ -10266,5 +10266,11 @@
  "The outside": "Zewnętrzny",
  "In the bore": "W otworze",
  "There is no bore there to cut the thread in": "W tym miejscu nie ma otworu, w którym można naciąć gwint",
- "The thread would cut through the wall": "Gwint przeciąłby ściankę na wylot"
+ "The thread would cut through the wall": "Gwint przeciąłby ściankę na wylot",
+ "Rod Ø{0} {1}, tube Ø{2}, nose {3}, {4} mm long; {5} N out, {6} N in": "Tłoczysko Ø{0} {1}, rura Ø{2}, czop {3}, długość {4} mm; {5} N przy wysuwaniu, {6} N przy chowaniu",
+ "ISO {0} Ø{1} × {2} mm: rod Ø{3} {4}, tube Ø{5}, nose {6}, {7} mm long; at {8} bar it pushes {9} N and pulls {10} N.": "ISO {0} Ø{1} × {2} mm: tłoczysko Ø{3} {4}, rura Ø{5}, czop {6}, długość {7} mm; przy {8} bar pcha z siłą {9} N i ciągnie z siłą {10} N.",
+ "ISO {0} (square tube)": "ISO {0} (rura kwadratowa)",
+ "ISO {0} (round, mini)": "ISO {0} (okrągły, mini)",
+ "a pneumatic cylinder to ISO {0} or ISO {1} (mini), its stroke and forces": "siłownik pneumatyczny wg ISO {0} lub ISO {1} (mini), jego skok i siły",
+ "A pneumatic cylinder standing on the plane (its back at the plane): to ISO {0} the square tube with the tie-rod holes, to ISO {1} the round mini one with its threaded nose; the rod pushed out as far as asked. Its forces at the pressure below.": "Siłownik pneumatyczny stojący na płaszczyźnie (tyłem do niej): wg ISO {0} z rurą kwadratową i otworami na ściągi, wg ISO {1} okrągły mini z gwintowanym czopem; tłoczysko wysunięte tyle, ile podano. Jego siły przy ciśnieniu poniżej."
 }

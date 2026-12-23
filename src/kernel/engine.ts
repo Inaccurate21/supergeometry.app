@@ -87,7 +87,7 @@ import { planBolt } from "../doc/bolts";
 import { cutsAlong, layersOf, sheetWay } from "./pieces";
 import { routerProfile } from "./routerProfile";
 import { cabinetBoards, cabinetCutList, cabinetSpec, logCutList, logFrame, logSpec, type Log } from "./woodGen";
-import { cylinderPlan, slotArea, slotOutline } from "./catalogGen";
+import { cylinderPlan, isMini, slotArea, slotOutline } from "./catalogGen";
 import { jointPlan, tenonPlan, type TenonSolid } from "./boxJoint";
 import { hingeSlots, kerfLines, kerfPlan } from "./livingHinge";
 import { chainLinks, chainOf, chainPath, sprocketOutline, sprocketSizes } from "./sprocket";
@@ -6195,8 +6195,19 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         return;
       }
       if (f.kind === "airCylinder") {
-        const plan = cylinderPlan(Number(f.bore ?? 32), pos(f.stroke, "The stroke"), Number(f.extend ?? 0), Number(f.pressure ?? 6));
+        const series = f.series === "6432" ? "6432" : "15552";
+        const plan = cylinderPlan(Number(f.bore ?? (series === "6432" ? 16 : 32)), pos(f.stroke, "The stroke"), Number(f.extend ?? 0), Number(f.pressure ?? 6), series);
         const c = plan.size;
+        if (isMini(c)) {
+          // A round tube, the nose (its mounting thread's size) out of the front, the rod's hole through it.
+          let tube = round(c.tube / 2, 0, plan.tube);
+          tube = fuzzyBoolean("fuse", tube, round(c.nose / 2, plan.tube - 1e-3, plan.tube + c.noseLength)) as Shape3D;
+          tube = fuzzyBoolean("cut", tube, round(c.rod / 2 + 0.5, plan.tube - 1, plan.tube + c.noseLength + 1)) as Shape3D;
+          bodies.set(f.id, tube);
+          bodies.set(`${f.id}:2`, round(c.rod / 2, plan.rodFrom, plan.rodTo));
+          editNotes.push(`ISO 6432 Ø${c.bore} × ${f.stroke} mm: rod Ø${c.rod} ${c.thread}, tube Ø${c.tube}, nose ${c.noseThread}, ${plan.tube} mm long; at ${f.pressure ?? 6} bar it pushes ${plan.push} N and pulls ${plan.pull} N.`);
+          return;
+        }
         const h = c.tube / 2;
         const sq: P2[] = [[-h, -h], [h, -h], [h, h], [-h, h]];
         let tube = prism(sq, 0, plan.tube);

@@ -1508,9 +1508,11 @@ export interface GeneratorFeature extends FeatureBase {
   kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring" | "fitting" | "bin" | "baseplate" | "fitTest" | "bearing" | "spline" | "cycloDrive" | "lantern" | "crown" | "cabinet" | "logFrame" | "slotProfile" | "airCylinder";
   /** Log frame (kernel/woodGen.ts): `width` × `deep` between the walls, logs `diameter` across, `count` courses, each
    *  running `length` past the corner, notched `depth` (a part of the diameter). Slotted profile (kernel/catalogGen.ts):
-   *  `profile` ("2020", "4080"…) `length` long. Air cylinder (ISO 15552): `bore`, `stroke`, the rod `extend` out (0-1),
+   *  `profile` ("2020", "4080"…) `length` long. Air cylinder (ISO 15552 or 6432, `series`): `bore`, `stroke`, the rod `extend` out (0-1),
    *  the `pressure` (bar) for its forces. Cabinet: `drawers` instead of doors, on slides `slide` wide each side. */
   profile?: string;
+  /** Air cylinder: its standard - "15552" (a square tube, the default) or "6432" (a round mini one, bores 8-25). */
+  series?: "15552" | "6432";
   stroke?: number;
   extend?: number;
   pressure?: number;

@@ -510,8 +510,10 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   uda – siatka z komunikatem; testy tests/refoldexact.test.ts, production17.real nr 3). Pełne odgięcie/zagięcie części
   blaszanej na drzewie cech – później.
 - Profile rowkowe (L116): kształt rowka uproszczony (36 punktów dla 2020), wymiary zewnętrzne i rozstaw rowków
-  zgodne z serią; nie odwzorowuje konkretnego producenta. Siłowniki ISO 6432 (mini, Ø8–25) – nie dodane.
-- Toczenie (L109): bez geometrii płytki (promień naroża przyjęty 0), gwint tylko zewnętrzny.
+  zgodne z serią; nie odwzorowuje konkretnego producenta. [x] Siłowniki ISO 6432 (mini, Ø8–25) – dodane 23.12
+  (etap 23: wybór Normy w Siłowniku pneumatycznym; okrągła rura, gwintowany czop z przodu, tłoczysko; tłoczysko, jego
+  gwint i gwint czopa wg normy, długości typowe; skok do 500 mm; testy tests/minicyl.test.ts 9/9, production17.real nr 13).
+- [x] Toczenie (L109): promień naroża płytki i gwint w otworze – zrobione 23.12 (patrz etap 6, Toczenie).
 - Kontrola druku (L106): ścianki z analizy grubości (próbkowanie promieniami), nie z przekrojów warstw.
 
 ## Z etapu 20 (23.12.2026) – .rvt/.rfa: co zostało

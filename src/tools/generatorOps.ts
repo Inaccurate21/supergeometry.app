@@ -12,7 +12,7 @@ import { springFault, springPlan } from "../kernel/spring";
 import { fittingEnds, fittingFault, type FittingSpec } from "../kernel/fitting";
 import { bearingFault, bearingPlan, cycloFault, lanternFault, lanternSizes, binFault, binSizes, fitBar, fitFault, fitHoles, GRID, plateFault, POCKET_H, splineFault, SPLINES } from "../kernel/printGen";
 import { cabinetBoards, cabinetCutList, cabinetFault, cabinetSpec, logCutList, logFault, logFrame, logSpec } from "../kernel/woodGen";
-import { CYLINDERS, cylinderPlan, PROFILES, slotArea, SLOT_SERIES } from "../kernel/catalogGen";
+import { CYLINDERS, cylinderPlan, isMini, MINI_CYLINDERS, PROFILES, slotArea, SLOT_SERIES } from "../kernel/catalogGen";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
 import { planeSlot } from "./slots";
@@ -92,7 +92,7 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
         : k === "slotProfile"
           ? "A slotted aluminium profile standing on the plane: a T-slot in the middle of each cell's side and the centre bore for an end screw. Simplified to the series' sizes."
         : k === "airCylinder"
-          ? "A pneumatic cylinder to ISO 15552 standing on the plane (its back at the plane): the square tube with the tie-rod holes and the rod, pushed out as far as asked. Its forces at the pressure below."
+          ? "A pneumatic cylinder standing on the plane (its back at the plane): to ISO 15552 the square tube with the tie-rod holes, to ISO 6432 the round mini one with its threaded nose; the rod pushed out as far as asked. Its forces at the pressure below."
         : k === "cabinet"
           ? "A cabinet of boards standing on the plane, its front middle at the plane's origin: sides, bottom, top, shelves, a back, a plinth and doors, each its own body, and the cut list below."
         : k === "fitTest"
@@ -325,15 +325,33 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
       ];
     }
     if (f.kind === "airCylinder") {
+      const mini = f.series === "6432";
       let note: string;
       try {
-        const p = cylinderPlan(Number(f.bore ?? 32), Number(f.stroke ?? 100), Number(f.extend ?? 0), Number(f.pressure ?? 6));
-        note = `Rod Ø${p.size.rod} ${p.size.thread}, ${p.size.tube} mm square, ${p.tube} mm long; ${p.push} N out, ${p.pull} N in`;
+        const p = cylinderPlan(Number(f.bore ?? 32), Number(f.stroke ?? 100), Number(f.extend ?? 0), Number(f.pressure ?? 6), mini ? "6432" : "15552");
+        note = isMini(p.size)
+          ? `Rod Ø${p.size.rod} ${p.size.thread}, tube Ø${p.size.tube}, nose ${p.size.noseThread}, ${p.tube} mm long; ${p.push} N out, ${p.pull} N in`
+          : `Rod Ø${p.size.rod} ${p.size.thread}, ${p.size.tube} mm square, ${p.tube} mm long; ${p.push} N out, ${p.pull} N in`;
       } catch (err) {
         note = (err as Error).message;
       }
       return [
-        { type: "choice", label: "Bore", value: String(f.bore ?? 32), options: CYLINDERS.map((c) => ({ id: String(c.bore), label: `Ø${c.bore}` })), onChange: (v) => ((f.bore = Number(v)), again()) },
+        {
+          type: "choice",
+          label: "Standard",
+          value: mini ? "6432" : "15552",
+          options: [{ id: "15552", label: "ISO 15552 (square tube)" }, { id: "6432", label: "ISO 6432 (round, mini)" }],
+          onChange: (v) => {
+            f.series = v === "6432" ? "6432" : undefined;
+            // (A bore the other standard has not: its nearest; a stroke past a mini one's: its longest.)
+            const list = v === "6432" ? MINI_CYLINDERS : CYLINDERS;
+            const b = Number(f.bore ?? 32);
+            if (!list.some((c) => c.bore === b)) f.bore = list.reduce((x, c) => (Math.abs(c.bore - b) < Math.abs(x.bore - b) ? c : x)).bore;
+            if (v === "6432" && Number(f.stroke ?? 100) > 500) f.stroke = 500;
+            again();
+          },
+        },
+        { type: "choice", label: "Bore", value: String(f.bore ?? 32), options: (mini ? MINI_CYLINDERS : CYLINDERS).map((c) => ({ id: String(c.bore), label: `Ø${c.bore}` })), onChange: (v) => ((f.bore = Number(v)), again()) },
         this.num("Stroke", "stroke", "length", { min: 1, onInput: on }),
         this.num("Rod out (0 in, 1 all the way)", "extend", "number", { min: 0, onInput: on }),
         this.num("Pressure (bar)", "pressure", "number", { min: 0.1, onInput: on }),

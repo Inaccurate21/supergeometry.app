@@ -488,6 +488,24 @@ await item(12, "Turning: a nose radius 0.8 typed - the finishing pass written fo
   return `${fin[1] ?? fin[0]}; ${t2.split("\n")[0]}`;
 });
 
+await item(13, "Air Cylinder to ISO 6432: the standard switched, Ø16 picked - a round tube Ø18 and the rod, its forces", async () => {
+  await P().keyboard.press("Control+z");
+  await sleep(800);
+  await create("Siłownik pneumatyczny");
+  await choose(/Norma/, "ISO 6432 \\(okrągły, mini\\)");
+  await choose(/^\s*Otwór/, "Ø16");
+  const text = await panel();
+  check(/Tłoczysko Ø6 M6, rura Ø18, czop M16×1[.,]5/.test(text), `sizes: ${text.slice(0, 500)}`);
+  check(/121 N przy wysuwaniu, 104 N przy chowaniu/.test(text), `forces: ${text.slice(0, 500)}`);
+  const en = await english();
+  await enter();
+  const ids = await bodyIds();
+  const tube = await boundsOf(ids[0]);
+  check(ids.length === 2 && Math.abs(size(tube)[0] - 18) < 0.05 && Math.abs(size(tube)[1] - 18) < 0.05, `${ids.length}: ${bstr(tube)}`);
+  check(!en, `English: ${en}`);
+  return `tube ${size(tube).map(r2).join(" × ")}; ${(text.match(/Tłoczysko[^\n]*/) ?? [""])[0]}`;
+});
+
 const failed = t.finish([]);
 if (D) await D.browser.close();
 process.exit(failed ? 1 : 0);
