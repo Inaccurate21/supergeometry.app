@@ -29,7 +29,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 ## Z etapu 16 – większe (przeniesione 23.12)
 - [ ] Wygięcie: wynik jako bryła dokładna (dziś siatka), gięcie tylko odcinka bryły i wokół wybranej krawędzi/osi
       (dziś cała długość wzdłuż X/Y/Z; funkcja liczy już odcinek – brak okna do wskazania).
-- [ ] Klon: przesunięcie klonu wpisywane w oknie (dziś szerokość bryły + 10 mm wzdłuż X; potem Przesuń).
+- [x] Klon: przesunięcie klonu wpisywane w oknie – zrobione 23.12 (etap 23: okno Klon z X, Y, Z; klon przesuwa się przy wpisywaniu).
 - [x] Symulacja: obroty i przewracanie się części, zderzenia części spadających jednocześnie – zrobione 23.12 (etap 22:
       „Niech spadną” liczy części jako bryły sztywne – obracają się, przewracają, odbijają, ślizgają, spadają na siebie;
       suwaki Odbicie i Tarcie).
@@ -121,12 +121,14 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 
 ## Z etapu 5 – większe (przeniesione 22.12, do zrobienia w osobnych krokach)
 
-- [ ] L28 profil obrotowy – połowa przekroju bryły obrotowej na płaszczyźnie przez oś (dziś: Przekrój daje cały).
-- [ ] L32 notatki „pędzlem” na modelu (rysik): pociągnięcia rzutowane na bryły, zapisywane w projekcie, do ukrycia.
-- [ ] L34 rzutowanie szkicu na powierzchnię zakrzywioną (krzywe 3D na ścianie, wzdłuż normalnej szkicu).
-- [ ] L36 bloki w szkicu (definicja + wstawienia, zmiana definicji zmienia wszystkie).
-- [ ] L37 szkic główny dla kilku komponentów (szkielet).
-- [ ] L23 splajn stopnia 5 z węzłami; L24 uchwyty styczności na końcach splajnu.
+Wszystkie zrobione w etapie 15 (23.12) – opis w PORÓWNANIE.md; to, czego tam jeszcze brakuje, jest w listach „Z etapu 15” wyżej.
+
+- [x] L28 profil obrotowy – połowa przekroju bryły obrotowej na płaszczyźnie przez oś (dziś: Przekrój daje cały).
+- [x] L32 notatki „pędzlem” na modelu (rysik): pociągnięcia rzutowane na bryły, zapisywane w projekcie, do ukrycia.
+- [x] L34 rzutowanie szkicu na powierzchnię zakrzywioną (krzywe 3D na ścianie, wzdłuż normalnej szkicu).
+- [x] L36 bloki w szkicu (definicja + wstawienia, zmiana definicji zmienia wszystkie).
+- [x] L37 szkic główny dla kilku komponentów (szkielet).
+- [x] L23 splajn stopnia 5 z węzłami; L24 uchwyty styczności na końcach splajnu.
 
 ## Zmiany autora czekające na scalenie (od 0.7.27)
 
@@ -347,7 +349,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - [x] **P9** Okno porównania drugiego pliku obok modelu, z pomiarem (etap 11, 22.12: Plik › Porównaj z plikiem…).
 - [ ] **P10** Obliczenia ciężkie na komputerze w sieci LAN (telefon/tablet rysuje, komputer liczy).
 - [x] **P11** Eksport URDF; eksport FBX/VRML (etap 11, 22.12: URDF i VRML; FBX w „Z etapu 11”).
-- [ ] **P12** Render ze śledzeniem promieni w studiu renderów.
+- [x] **P12** Render ze śledzeniem promieni – zrobione 23.12 (Render › Śledzenie promieni, L124).
 - [ ] **P13** Serwer MCP / agent AI z własnym kluczem użytkownika (wysyła dane tylko po włączeniu przez użytkownika).
 - [x] **P14** Wtyczki (polecenia, importery) zamknięte w WASM. Etap 12 (22.12): polecenia jako skrypty w piaskownicy w paczkach (Więcej › Dodatki); etap 18 (23.12): importery jako moduły WebAssembly (bez żadnych importów, w osobnym wątku, z limitem czasu) – przykład w examples/addons/tri-importer. Zostaje: podpis paczki.
 

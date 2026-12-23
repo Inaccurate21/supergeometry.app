@@ -10123,5 +10123,7 @@
  "Parts in each other where they start are left to each other": "Części, które na starcie wchodzą w siebie, nie odpychają się nawzajem",
  "{0} part(s) fell and came to rest": "Części spadły i znieruchomiały: {0}",
  "turned over: {0}": "przewróconych: {0}",
- "still moving when the time ran out (8 s)": "część wciąż się ruszała, gdy minął czas (8 s)"
+ "still moving when the time ran out (8 s)": "część wciąż się ruszała, gdy minął czas (8 s)",
+ "How far from the original the clone stands": "Jak daleko od oryginału stoi klon",
+ "Close Clone": "Zamknij Klon"
 }

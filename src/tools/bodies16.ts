@@ -273,6 +273,49 @@ export function cloneBody(app: AppContext, body: string): void {
   let hi = -Infinity;
   for (let i = 0; i < b.positions.length; i += 3) ((lo = Math.min(lo, b.positions[i])), (hi = Math.max(hi, b.positions[i])));
   const dx = Math.round((hi - lo + 10) * 1000) / 1000;
-  app.store.add({ ...app.store.newIdentity("transform"), name: app.store.newIdentity("transform", "Clone").name, type: "transform", bodies: [body], copy: true, clone: true, op: { kind: "move", translate: [dx, 0, 0] } } as Feature);
+  const id = app.store.newIdentity("transform");
+  app.store.add({ ...id, name: app.store.newIdentity("transform", "Clone").name, type: "transform", bodies: [body], copy: true, clone: true, op: { kind: "move", translate: [dx, 0, 0] } } as Feature);
   app.ui.toast(`Clone ${dx} mm along X: what you do to the original from now on, it gets too`);
+  app.setTool(new CloneTool(app, id.id, [dx, 0, 0]));
+}
+
+/** The clone's window: where it stands from the original (X, Y, Z), moved as each is typed; Done or Esc leaves it. */
+class CloneTool implements Tool {
+  readonly id = "cloneBody";
+  constructor(private app: AppContext, private step: string, private at: [number, number, number]) {}
+
+  enter(): void {
+    this.app.ui.setTools([{ id: "exit", label: "Close Clone", icon: "exit", shortcut: "Esc", run: () => this.app.setTool(null) }]);
+    const set = (k: number) => (v: number) => {
+      if (!Number.isFinite(v)) return;
+      this.at[k] = v;
+      const f = this.app.store.find(this.step) as unknown as { op?: { kind: string; translate: number[] } } | undefined;
+      if (f?.op?.kind === "move") this.app.store.update(this.step, { op: { ...f.op, translate: [...this.at] } } as Partial<Feature>);
+    };
+    this.app.ui.showPanel({
+      title: "Clone",
+      items: [
+        { type: "note", text: "How far from the original the clone stands" },
+        { type: "number", label: "X", value: this.at[0], kind: "length", onInput: set(0) },
+        { type: "number", label: "Y", value: this.at[1], kind: "length", onInput: set(1) },
+        { type: "number", label: "Z", value: this.at[2], kind: "length", onInput: set(2) },
+      ],
+      onDone: () => this.app.setTool(null),
+      onCancel: () => this.app.setTool(null),
+    });
+  }
+
+  tap(): void {}
+
+  key(e: KeyboardEvent): boolean {
+    if (e.key !== "Escape") return false;
+    this.app.setTool(null);
+    return true;
+  }
+
+  exit(): void {
+    this.app.ui.showPanel(null);
+    // (The body tapped for it let go, as Esc does when nothing is open.)
+    this.app.setSelection([]);
+  }
 }
