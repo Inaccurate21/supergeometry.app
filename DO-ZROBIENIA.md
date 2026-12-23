@@ -206,6 +206,13 @@ Wszystkie zrobione w etapie 15 (23.12) – opis w PORÓWNANIE.md; to, czego tam 
 
 Scalać dopiero za zgodą właściciela (nasze zostaje, autora dokładamy).
 
+- **22.12 (wieczór) – wersja dalej 0.7.26** (1 commit, `0f473291` autora): **Skorupa trzyma grubość aż do otwartego końca** –
+  przejście z otwartymi końcami (np. przejściówka kwadrat → koło) miało ściankę za grubą przy szerokim końcu i za cienką przy
+  wąskim; teraz ścianka pochyla się razem z bokiem aż do otworu. Istniejące skorupy bez zmian (nowa wersja kroku).
+  Pliki: src/doc/types.ts, src/kernel/engine.ts (+142), src/ui/updates.ts, tests/ductadapter.test.ts, nowy tests/shellopenend.test.ts.
+  **Konflikt przy próbnym scaleniu (23.12): tylko src/ui/updates.ts** (wpis „Co nowego” – łatwy do połączenia). Plan: scalić
+  w całości, wpis autora pod naszym najnowszym, przetłumaczyć notatkę.
+
 ## Zmiany autora – SCALONE 22.12 (0.7.26, po etapie 5)
 
 Decyzja właściciela 22.12: scalić po etapie 5. Przy scalaniu: okno „Wszystkie zmienne” autora jest w src/ui/allVariablesWindow.ts (nasza lista zmiennych zostaje w variablesWindow.ts); ustawienia druku autora nazwane printWallLoops / printInfillPct (nasze printWalls / printInfill to masa wydruku); kolor Wytrzymałości w shaderze to rodzaj 7 (3–6 to nasze analizy); 3MF łączy nasze sloty filamentu i podpory z ułożeniem i ustawieniami druku autora w jednym model_settings.config; nasze stoły drukarki zostają, „Rozłóż części” działa poza stołem.
@@ -251,7 +258,7 @@ Właściciel chce wszystko, jak zaproponowano (nasze zostaje, autora dokładamy)
     - Wolno brać tylko części z otwartą licencją: folder `mesh2cad/` (MIT, © 2026 gregfranco) i `recovery/thread_kernel.py` (Apache-2.0, z cq_warehouse). Teksty licencji i dane autorów są już w programie (13.12): plik THIRD-PARTY-NOTICES.md, folder licenses/ i koniec okna Więcej → O programie.
     - Reszty Meshmelt (interfejs, `converter_app`, pozostałe pliki `recovery/`) NIE kopiujemy - „wszelkie prawa zastrzeżone”; można się tylko wzorować na pomysłach, pisząc własny kod.
     - Śledzenie zmian autora: codziennie ok. 19:00 (czas polski), razem ze sprawdzaniem superGeometry, sprawdzane są nowe zmiany w `mesh2cad/` i `recovery/thread_kernel.py`; nowe pozycje dopisywane są tutaj i czekają na zgodę.
-    - Ostatnio sprawdzony stan Meshmelt: 54d72db (2026-12-15, „RC26 preview”; bez zmian 22.12). Licencje bez zmian.
+    - Ostatnio sprawdzony stan Meshmelt: 54d72db (2026-12-15, „RC26 preview”; bez zmian 22.12 i 23.12). Licencje bez zmian.
     - Zmiany 15.12 (9689633 → 54d72db), czekają na zgodę:
       - `mesh2cad/brep.py`: nowa naprawa przecinających się krawędzi przycięcia (`_crossing_trim_chains`, `_prepare_trim_support_edges`, `_source_uv_edge`, `_repair_trim_parameters`) - gdy dopasowane krawędzie dwóch ścian się krzyżują, rzutuje tylko dotknięte wierzchołki na prawdziwą powierzchnię i synchronizuje krzywe parametryczne wspólnej krawędzi. WARTO przenieść do `src/mesh2cad/brep.ts` (mniej ścian odrzucanych przy zszywaniu).
       - `mesh2cad/segment.py`: plik przeformatowany; merytorycznie USUNIĘTO raportowanie postępu i podawanie gotowych punktów do dopasowań (wygląda na podgląd zbudowany ze starszego kodu). NIE przenosić - nasz `segment.ts` ma własny postęp i anulowanie.
