@@ -47,7 +47,8 @@ const flip = (p: Vec2): Vec2 => [p[0], -p[1]];
 export interface Board {
   thickness: number;
   outline: SketchEntity[];
-  holes: { at: Vec2; dia: number }[];
+  /** A round hole; an oval one (a slot) has `slot`: the middles of its two round ends, `dia` its width. */
+  holes: { at: Vec2; dia: number; slot?: [Vec2, Vec2] }[];
   parts: { name: string; lo: Vec2; hi: Vec2; side: "top" | "bottom"; height: number }[];
   /** What was not read, in words. */
   notes: string[];
@@ -129,10 +130,17 @@ export function readKicad(text: string): Board {
           const pa = nums(kid(f, "at"));
           const c = pt(["at", String(pa[0] ?? 0), String(pa[1] ?? 0)], P);
           if (drill) {
-            const dv = nums(drill.filter((x) => x !== "oval"));
-            if (drill.includes("oval") && dv.length >= 2 && dv[1] !== dv[0]) notes.push("an oval drill was made round (its narrow width)");
+            const dv = nums(drill.filter((x) => x !== "oval" && !(isList(x) && x[0] === "offset")));
             const d = drill.includes("oval") && dv.length >= 2 ? Math.min(dv[0], dv[1]) : dv[0];
-            if (d) holes.push({ at: c, dia: d });
+            if (d && drill.includes("oval") && dv.length >= 2 && Math.abs(dv[1] - dv[0]) > 1e-6) {
+              // An oval drill: a slot, its long way along the pad's own X (or Y, the longer one), the pad turned by its
+              // angle (the file's is the board's - the footprint's own taken off, it is in the footprint's frame).
+              const e = Math.abs(dv[0] - dv[1]) / 2;
+              const a = (-((pa[2] ?? 0) - (at[2] ?? 0)) * Math.PI) / 180 + (dv[1] > dv[0] ? -Math.PI / 2 : 0);
+              const [dx, dy] = [Math.cos(a) * e, Math.sin(a) * e];
+              const end = (k: number) => pt(["at", String((pa[0] ?? 0) + k * dx), String((pa[1] ?? 0) + k * dy)], P);
+              holes.push({ at: c, dia: d, slot: [end(-1), end(1)] });
+            } else if (d) holes.push({ at: c, dia: d });
           }
         }
       }
@@ -146,5 +154,23 @@ export function readKicad(text: string): Board {
 
 /** The sketch curves of the board with its holes: outline and a circle for each hole. */
 export function boardEntities(b: Board): SketchEntity[] {
-  return [...b.outline, ...b.holes.map((h, i) => ({ id: `pcb-h${i}`, kind: "circle" as const, center: h.at, radius: h.dia / 2 }))];
+  return [
+    ...b.outline,
+    ...b.holes.flatMap((h, i): SketchEntity[] => {
+      if (!h.slot) return [{ id: `pcb-h${i}`, kind: "circle", center: h.at, radius: h.dia / 2 }];
+      // A slot: two sides and two half-round ends.
+      const [p, q] = h.slot;
+      const r = h.dia / 2;
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      const n: Vec2 = [(-(q[1] - p[1]) / l) * r, ((q[0] - p[0]) / l) * r];
+      const u: Vec2 = [((q[0] - p[0]) / l) * r, ((q[1] - p[1]) / l) * r];
+      const add = (a: Vec2, b: Vec2, k = 1): Vec2 => [a[0] + k * b[0], a[1] + k * b[1]];
+      return [
+        { id: `pcb-h${i}a`, kind: "line", a: add(p, n), b: add(q, n) },
+        { id: `pcb-h${i}b`, kind: "arc", a: add(q, n), m: add(q, u), b: add(q, n, -1) },
+        { id: `pcb-h${i}c`, kind: "line", a: add(q, n, -1), b: add(p, n, -1) },
+        { id: `pcb-h${i}d`, kind: "arc", a: add(p, n, -1), m: add(p, u, -1), b: add(p, n) },
+      ];
+    }),
+  ];
 }

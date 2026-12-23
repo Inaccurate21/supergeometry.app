@@ -4,6 +4,8 @@
 import type { SketchConstraint, SketchEntity, Vec2 } from "../src/doc/types";
 import { applyRepeats, makeBlock, placeBlock } from "../src/sketch/repeat";
 import { solve } from "../src/sketch/constraints";
+import { boardEntities, readKicad } from "../src/io/kicad";
+import { arrangement, materialRegions } from "../src/sketch/regions";
 import { check, done } from "./kit";
 
 const d2 = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -45,6 +47,22 @@ type Line = Extract<SketchEntity, { kind: "line" }>;
   const sv2 = solve(moved, [...fixed, { id: "fx", type: "fix", pts: [{ e: "l1", p: "b" }], at: [15, 2] } as unknown as SketchConstraint]);
   const m = sv2.entities.find((e) => e.id === "rp-b1-2-1") as Line;
   check("…the block's line end moved up to (15, 2): the mirrored copy's end goes down, to (5, 56)", d2(m.b, [5, 56]) < 1e-5, JSON.stringify(m));
+}
+
+// KiCad: oval drills as slots (beans), turned with the pad and its footprint.
+{
+  const b = readKicad(`(kicad_pcb (version 20221018) (general (thickness 1.6))
+    (gr_rect (start 0 0) (end 40 20) (layer "Edge.Cuts"))
+    (footprint "A" (layer "F.Cu") (at 10 10) (pad "1" thru_hole oval (at 0 0) (size 2 4) (drill oval 1 3) (layers "*.Cu")))
+    (footprint "B" (layer "F.Cu") (at 30 10 90) (pad "1" thru_hole oval (at 0 0 90) (size 4 2) (drill oval 3 1) (layers "*.Cu"))))`);
+  const [a, c] = b.holes;
+  const len = (h: typeof a) => (h.slot ? Math.hypot(h.slot[1][0] - h.slot[0][0], h.slot[1][1] - h.slot[0][1]) : 0);
+  check("KiCad: an oval drill 1 × 3 is a slot 1 wide, its ends' middles 2 apart, along Y (its long way)", !!a.slot && a.dia === 1 && Math.abs(len(a) - 2) < 1e-9 && Math.abs(a.slot[0][0] - a.slot[1][0]) < 1e-9, a);
+  check("…the drill 3 × 1 on a pad turned 90° with its footprint: along X of the pad, so the board's Y", !!c.slot && Math.abs(len(c) - 2) < 1e-9 && Math.abs(c.slot[0][0] - c.slot[1][0]) < 1e-9, c);
+  check("…no note about drills made round", !b.notes.some((n) => /oval/.test(n)), b.notes);
+  const regions = materialRegions(arrangement(boardEntities(b)));
+  const area = 40 * 20 - 2 * (Math.PI * 0.25 + 2 * 1);
+  check("the board one shape with two slot-shaped holes, its area the board less two slots (π·0.5² + 2·1 each)", regions.length === 1 && regions[0].holes.length === 2 && Math.abs(regions[0].area - area) < 0.01, [regions.length, regions[0]?.holes.length, regions[0]?.area, area]);
 }
 
 done();

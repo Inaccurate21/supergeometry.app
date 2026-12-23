@@ -167,7 +167,8 @@ const pin: Joint = { id: "j3", name: "Pin", type: "pinSlot", a: "a", b: "d", ori
     (module Hole (layer F.Cu) (at 5 5) (pad 1 thru_hole oval (at 0 0) (size 2 3) (drill oval 1 2) (layers *.Cu))))`);
   const arc = old.outline.find((e) => e.kind === "arc") as { m: [number, number] } | undefined;
   check("KiCad older files: arc by centre and angle, through (5, 15) down the page", !!arc && near(arc.m[0], 5, 1e-9) && near(arc.m[1], -15, 1e-9), arc);
-  check("KiCad older files: an oval drill made round, and said", old.holes.length === 1 && old.holes[0].dia === 1 && old.notes.length === 1);
+  // (Etap 23: an oval drill is a slot now, no longer made round with a note.)
+  check("KiCad older files: an oval drill read as a slot 1 wide, nothing left to say", old.holes.length === 1 && old.holes[0].dia === 1 && !!old.holes[0].slot && old.notes.length === 0, old);
   let err = "";
   try { readKicad("(kicad_pcb (general (thickness 1.6)))"); } catch (e) { err = (e as Error).message; }
   check("KiCad: no outline said in words", err.includes("no outline"), err);

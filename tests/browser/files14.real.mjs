@@ -7,6 +7,7 @@
  *    holes, and the parts as blocks over and under it;
  * 4. More › Insert › Point cloud: an .e57 scan of the box (written by io/e57.ts's writer, in metres): read in mm,
  *    laid on the box: all within;
+ * 6. A KiCad board with an oval drill: its hole is a slot, not a round hole.
  * 5. File › Import file… a .3dm made with rhino3dm (a layer in orange, a block put in twice): three bodies, the
  *    layer's colour.
  * The app is read from the page (read only); taps and typing are real. Nothing leaves the machine.
@@ -219,6 +220,36 @@ await t.step(5, "Import a .3dm: the layer's colour, the block put in twice", asy
   const said = await toasts();
   check(/warstw: 2, trójkątów: 36/.test(said) && /wstawień bloków: 2/.test(said), said);
   return `3 bodies: ${all.map((b) => b.size.join("×")).join(", ")}; colour ${big.colour}`;
+});
+
+await t.step(6, "Import a KiCad board with an oval drill: the hole is a slot (Etap 23)", async () => {
+  await desk();
+  const before = (await bodies()).length;
+  const pcb = `(kicad_pcb (version 20221018) (general (thickness 1.6))
+    (gr_rect (start 0 0) (end 40 20) (layer "Edge.Cuts"))
+    (footprint "A" (layer "F.Cu") (at 10 10) (pad "1" thru_hole oval (at 0 0) (size 2 4) (drill oval 1 3) (layers "*.Cu"))))`;
+  await give(() => fileMenu(/^\s*Importuj plik/), "owal.kicad_pcb", Buffer.from(pcb));
+  await P().waitForFunction((n) => window.sg.app.result?.bodies.length >= n + 1, before, { timeout: 60000 });
+  await idle(P());
+  const all = await bodies();
+  const board = all.find((b) => Math.abs(b.size[0] - 40) < 0.01 && Math.abs(b.size[1] - 20) < 0.01);
+  check(board, JSON.stringify(all.map((b) => b.size)));
+  // (Its volume read off its mesh as shown.)
+  const vol = await P().evaluate((id) => {
+    const b = window.sg.app.view.body(id);
+    const p = b.positions, ix = b.indices;
+    let v = 0;
+    for (let i = 0; i < ix.length; i += 3) {
+      const [a, c, d] = [ix[i] * 3, ix[i + 1] * 3, ix[i + 2] * 3];
+      v += p[a] * (p[c + 1] * p[d + 2] - p[c + 2] * p[d + 1]) - p[a + 1] * (p[c] * p[d + 2] - p[c + 2] * p[d]) + p[a + 2] * (p[c] * p[d + 1] - p[c + 1] * p[d]);
+    }
+    return Math.abs(v / 6);
+  }, board.id);
+  const want = (40 * 20 - (Math.PI * 0.25 + 2)) * 1.6;
+  check(vol !== null && Math.abs(vol - want) < 0.05, `volume ${vol}, a slot hole gives ${want} (a round one ${(800 - Math.PI * 0.25) * 1.6})`);
+  const said = await P().evaluate(() => document.querySelector("#toast")?.innerText ?? "");
+  check(!/owal|okrąg/i.test(said), `said: ${said}`);
+  return `board 40 × 20 × 1.6, volume ${Math.round(vol * 100) / 100} mm³ (with a slot 1 × 3); „${said.trim()}”`;
 });
 
 if (D) await D.browser.close();
