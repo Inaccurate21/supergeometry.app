@@ -4402,6 +4402,7 @@ export class App implements AppContext {
           // (Made rigid: its joints held where the project's pose has them now.)
           this.store.commit((d) => (d.folders = (d.folders ?? []).map((q) => (q.id === folderId ? { ...q, rigid: q.rigid ? undefined : true, held: q.rigid ? undefined : { ...(d.pose?.values ?? {}) } } : q)))) },
       { label: "Save as a project of its own", run: () => void this.componentToProject(folderId) },
+      { label: "Save as a linked project (changes there come back here)", run: () => void this.componentToProject(folderId, true) },
     ]);
   }
 
@@ -4432,10 +4433,11 @@ export class App implements AppContext {
   }
 
   /** A component saved as a project of its own in the list (its bodies as they are, as STEP; its sketches with them). */
-  private async componentToProject(folderId: string): Promise<void> {
+  private async componentToProject(folderId: string, linked = false): Promise<void> {
     const f = (this.store.doc.folders ?? []).find((q) => q.id === folderId);
     if (!f) return;
     const items = componentItems(this.store.doc.folders ?? [], folderId);
+    if (linked) return this.componentToLinkedProject(folderId);
     try {
       const doc = emptyDoc();
       doc.name = f.name;
@@ -4452,6 +4454,45 @@ export class App implements AppContext {
       if (!doc.features.length) return this.ui.toast(`${f.name} has no bodies or sketches`, "error");
       await keepProject(newProjectId(), doc.name, JSON.stringify(doc));
       this.ui.toast(`“${f.name}” is a project of its own now (bodies: ${n}); it stays here too`);
+    } catch (err) {
+      this.ui.toast(`Could not save it: ${(err as Error).message}`, "error");
+    }
+  }
+
+  /**
+   * A component saved as a project of its own (its bodies, as STEP) and put back here as a linked component of it:
+   * its bodies here taken away (a Delete step, one step to undo) and the project's put in their place, in a folder
+   * that ⟳ brings up to date whenever that project is changed. Its sketches stay here, where they were (they are
+   * what this project's steps are built from).
+   */
+  private async componentToLinkedProject(folderId: string): Promise<void> {
+    const f = (this.store.doc.folders ?? []).find((q) => q.id === folderId);
+    if (!f) return;
+    const items = componentItems(this.store.doc.folders ?? [], folderId);
+    const bodies = (this.result?.bodies ?? []).map((b) => b.id).filter((b) => items.includes(b) || items.includes(b.split(":")[0]));
+    if (!bodies.length) return this.ui.toast(`${f.name} has no bodies to save`, "error");
+    try {
+      const doc = emptyDoc();
+      doc.name = f.name;
+      for (const id of bodies) {
+        const c = await this.clipBody(id);
+        doc.features.push({ id: newId("import"), name: c.name, type: "import", format: "step", fileName: c.name, data: c.step } as Feature);
+      }
+      const pid = newProjectId();
+      await keepProject(pid, doc.name, JSON.stringify(doc));
+      const modified = (await libraryEntries()).find((e) => e.id === pid)?.modified ?? Date.now();
+      if (this.editingComponent === folderId) this.editInPlace(null);
+      const del = this.store.newIdentity("delete");
+      this.store.commit((d) => {
+        d.features.push({ ...del, type: "delete", bodies } as unknown as Feature);
+        // Its bodies out of the folder; the folder itself goes once nothing is left in it.
+        d.folders = (d.folders ?? []).map((q) => (q.id === folderId ? { ...q, items: q.items.filter((x) => !bodies.includes(x) && !bodies.some((b) => b.split(":")[0] === x)) } : q));
+        const made = insertLinked(d, doc, f.name, pid, modified, newId);
+        d.folders = d.folders.map((q) => (q.id === made.folder && f.parent ? { ...q, parent: f.parent } : q));
+        const left = d.folders.find((q) => q.id === folderId);
+        if (left && !left.items.length && !d.folders.some((q) => q.parent === folderId)) d.folders = d.folders.filter((q) => q.id !== folderId);
+      });
+      this.ui.toast(tr("“{0}” is a project of its own now, linked here: change it there, and ⟳ by its folder brings it here").replace("{0}", f.name));
     } catch (err) {
       this.ui.toast(`Could not save it: ${(err as Error).message}`, "error");
     }

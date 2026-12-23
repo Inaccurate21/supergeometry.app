@@ -10155,5 +10155,7 @@
  "Knots evenly spaced": "Węzły równo rozłożone",
  "Knots set by hand": "Węzły ustawione ręcznie",
  "Handle angle": "Kąt uchwytu",
- "Handle length": "Długość uchwytu"
+ "Handle length": "Długość uchwytu",
+ "Save as a linked project (changes there come back here)": "Zapisz jako projekt połączony (zmiany w nim wracają tutaj)",
+ "“{0}” is a project of its own now, linked here: change it there, and ⟳ by its folder brings it here": "„{0}” jest teraz osobnym projektem, połączonym z tym: zmień go tam, a ⟳ przy jego folderze przeniesie zmiany tutaj"
 }

@@ -7,6 +7,8 @@
  *    as before.
  * 3. Assemblies lists the components: a tap makes one rigid, another flexible again.
  * 4. Bend only a stretch: a bar 80 long bent 90° from 40 mm on - its first half stays flat, the rest goes round.
+ * 5. A component saved as a linked project: its box here replaced by the project's (same place and size), in a folder
+ *    linked to it; ⟳ (update from its project) keeps it so.
  * The project is read from the page (read only); taps and typing are real. Nothing leaves the machine.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/rest23.real.mjs   (SG_ONLY=1)
@@ -285,6 +287,47 @@ await item(4, "Bend from 40 mm: the bar's first half flat, the rest round 90°",
   check(Math.abs(bb.lo[0] - b0.lo[0]) < 0.05 && len > 60 && len < 72 && h > 22 && h < 32, `bent ${bstr(bb)} (was ${bstr(b0)})`);
   check(!en, `English: ${en}`);
   return `${bstr(b0)} bent from 40 mm: ${bstr(bb)}; „${(await toast()).trim()}”`;
+});
+
+await item(5, "Component › Save as a linked project: the box replaced by the linked project's, same size; ⟳ updates", async () => {
+  const [a] = await bodyIds();
+  const b0 = await boundsOf(a);
+  const name = (await P().evaluate((id) => window.sg.app.result?.bodies.find((b) => b.id === id)?.name ?? "", a)).replace(/^Body/, "Bryła");
+  let row = P().locator(".items-name:visible", { hasText: new RegExp(`^\\s*${esc(name)}\\s*$`) }).first();
+  if (!(await row.count())) {
+    await click(P(), P().locator("button:visible", { hasText: /^\s*Przeglądarka\s*$/ }).first()).catch(() => {});
+    await sleep(600);
+    row = P().locator(".items-name:visible", { hasText: new RegExp(`^\\s*${esc(name)}\\s*$`) }).first();
+  }
+  await click(P(), row, { button: "right" });
+  await sleep(500);
+  await click(P(), P().locator("#ctx-menu button:visible, .menu-row:visible", { hasText: /Utwórz komponent/ }).first());
+  await sleep(700);
+  if (await P().locator(".dialog:visible").count()) await P().keyboard.press("Enter");
+  await sleep(700);
+  await click(P(), P().locator("button.component-more:visible").first());
+  await sleep(500);
+  const en = await english();
+  await click(P(), P().locator("#ctx-menu button:visible, .menu-row:visible", { hasText: /Zapisz jako projekt połączony/ }).first());
+  for (let i = 0; i < 30 && (await bodyIds()).includes(a); i++) await sleep(500);
+  await sleep(800);
+  const d = await doc();
+  const linked = d.folders.find((f) => f.link);
+  const ids = await bodyIds();
+  check(linked && !ids.includes(a) && ids.length >= 1, `folders ${JSON.stringify(d.folders)}; bodies ${ids}; „${await toast()}”`);
+  const nb = ids.find((x) => x !== a);
+  const b1 = await boundsOf(nb);
+  const same = b0.lo.every((v, k) => Math.abs(v - b1.lo[k]) < 0.01) && b0.hi.every((v, k) => Math.abs(v - b1.hi[k]) < 0.01);
+  check(same, `the linked box ${bstr(b1)} vs the box ${bstr(b0)}`);
+  check(d.features.some((f) => f.type === "delete" && f.bodies?.includes(a)), "no Delete step for the box");
+  // ⟳ by its folder (Update from its project): still the one box, where it was.
+  await click(P(), P().locator("button.link-btn:visible").first());
+  await sleep(1500);
+  const ids2 = await bodyIds();
+  const b2 = ids2.length && (await boundsOf(ids2.find((x) => x !== a)));
+  check(b2 && b0.hi.every((v, k) => Math.abs(v - b2.hi[k]) < 0.01), `after the update: ${ids2} ${bstr(b2)}; „${await toast()}”`);
+  check(!en, `English: ${en}`);
+  return `the box ${bstr(b0)} now the linked project's ${bstr(b1)}; updated: ${bstr(b2)}`;
 });
 
 const failed = t.finish([...(D?.errors ?? [])]);
