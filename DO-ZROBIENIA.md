@@ -440,6 +440,10 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
   L98 Przegląd parametru (zmienna od–do, do 12 wartości: objętość, masa, wymiary; „Użyj” ustawia wartość; projekt się nie zmienia),
   oraz w Wyświetlanie › Analiza: L92 Linie odbicia (lampy studia odbite w powierzchni) i L95 Dostępność frezu (z ±X/±Y/±Z albo z dowolnej z sześciu stron: zielone dostępne, czerwone zasłonięte lub odwrócone).
   Testy: tests/inspect.test.ts (21/21), tests/reach.test.ts (7/7), tests/browser/analysis4.real.mjs (8/8; projekt testowy tests/fixtures/analysis4.super z make-analysis4.ts).
+- Etap 17 – produkcja i generatory 2: L106 Kontrola druku (Produkcja › Kontrola druku: nawisy, mosty, cienkie ścianki, styk ze stołem, kolory na bryle),
+  L109 Toczenie z gwintem (G32), rowkiem i wytaczaniem, L103 kolory ścian jako malowanie w 3MF, L78 Zagnij ponownie (z Rozwinięcia i ze szkicu),
+  L118 zaślepki / blachy montażowe ramy i Szablon cięcia rury (DXF), L117 szuflady w szafce i Rama z bali, L116 Profil rowkowy i Siłownik pneumatyczny.
+  Testy: tests/production17.test.ts (85/85), tests/browser/production17.real.mjs (10/10).
 
 ## Znalezione przy testach etapu 4 (22.12) – do sprawdzenia, nie związane z analizą
 - [ ] tests/browser/tools-03.real.mjs nr 148 (Szkic › Łuk › Krzywa stożkowa): test nie znajduje sposobu „początek, koniec, potem narożnik…” na liście – sprawdzić, czy lista sposobów łuku się zmieniła (test czy aplikacja).
@@ -457,3 +461,11 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 ## Pomysł właściciela na później (22.12.2026): analiza przepływu powietrza (aerodynamika)
 - Obok analizy nacisku (siła na powierzchnię) dodać analizę strumienia powietrza opływającego bryłę: linie prądu, ciśnienie na ścianach kolorami, opór i siła nośna (np. dla profilu skrzydła z L26, śmigła, obudowy z wentylatorem).
 - Na później – nie wdrażać przed małymi pozycjami z listy i plikami .f3d. Przed startem: rozpoznać otwarte solvery na licencji zgodnej z naszą (bez patentów), sprawdzić, co da się policzyć w przeglądarce i na telefonie.
+
+## Z etapu 17 (23.12.2026) – świadome uproszczenia
+- Zagnij ponownie (L78): wynik jest siatką (zagięta płyta), nie bryłą dokładną – do eksportu STEP trzeba ją
+  zamienić na bryłę z siatki. Pełne odgięcie/zagięcie części blaszanej na drzewie cech – później.
+- Profile rowkowe (L116): kształt rowka uproszczony (36 punktów dla 2020), wymiary zewnętrzne i rozstaw rowków
+  zgodne z serią; nie odwzorowuje konkretnego producenta. Siłowniki ISO 6432 (mini, Ø8–25) – nie dodane.
+- Toczenie (L109): bez geometrii płytki (promień naroża przyjęty 0), gwint tylko zewnętrzny.
+- Kontrola druku (L106): ścianki z analizy grubości (próbkowanie promieniami), nie z przekrojów warstw.

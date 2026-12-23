@@ -179,7 +179,10 @@ export class LatheTool implements Tool {
           : [
             `Round about ${axis}: ${+this.part.length.toFixed(2)} mm long, Ø${+(2 * this.part.radius).toFixed(2)} at most; stock Ø${+(2 * plan.stockR).toFixed(2)}`,
             `${plan.moves.filter((m) => m.kind === "rough").length} roughing passes · cut ${(t.cut / 1000).toFixed(2)} m · about ${Math.max(1, Math.round(t.minutes))} min`,
-            "X a diameter; Z 0 the part's free end (its high end along the axis), the chuck toward Z-. Bores inside are not turned.",
+            ...(plan.moves.some((m) => m.kind === "thread") ? [`Thread: ${plan.moves.filter((m) => m.kind === "thread").length} passes (G32)`] : []),
+            ...(plan.moves.some((m) => m.kind === "groove") ? [`Groove: ${plan.moves.filter((m) => m.kind === "groove").length} plunges`] : []),
+            ...(plan.moves.some((m) => m.kind === "bore") ? [`Boring: ${plan.moves.filter((m) => m.kind === "bore").length} passes`] : []),
+            "X a diameter; Z 0 the part's free end (its high end along the axis), the chuck toward Z-.",
           ];
     this.app.ui.setHint(lines[0]);
     if (this.preview) this.preview.innerHTML = plan ? this.svg(plan.moves, plan.stockR, plan.length) : "";
@@ -193,6 +196,22 @@ export class LatheTool implements Tool {
       num("Spindle (rpm)", "rpm", 1),
       { type: "toggle", label: "Face the end first", value: s.face, onChange: (v) => set("face", v) },
     ];
+    // A thread, a groove, the bore (each on or off; its sizes when on).
+    const len = this.part?.length ?? 20;
+    const put = (k: "thread" | "groove", v: unknown) => (settings.set("latheSetup", { ...settings.value.latheSetup, [k]: v }), this.show());
+    items.push({ type: "toggle", label: "Thread", value: !!s.thread, onChange: (on) => put("thread", on ? { from: 0, length: Math.min(10, +len.toFixed(2)), pitch: 1.5, passes: 6 } : undefined) });
+    if (s.thread) {
+      const th = s.thread;
+      const tn = (label: string, k: keyof typeof th, min: number, kind: "length" | "number" = "length"): PanelItem => ({ type: "number", label, value: th[k], kind, min, onInput: (v: number) => v >= min && put("thread", { ...th, [k]: v }) });
+      items.push(tn("Thread from the end", "from", 0), tn("Thread length", "length", 0.1), tn("Pitch", "pitch", 0.1), tn("Passes", "passes", 1, "number"));
+    }
+    items.push({ type: "toggle", label: "Groove", value: !!s.groove, onChange: (on) => put("groove", on ? { at: +(len / 2).toFixed(2), width: 3, depth: 1, tool: 3 } : undefined) });
+    if (s.groove) {
+      const g = s.groove;
+      const gn = (label: string, k: keyof typeof g, min: number): PanelItem => ({ type: "number", label, value: g[k], kind: "length", min, onInput: (v: number) => v >= min && put("groove", { ...g, [k]: v }) });
+      items.push(gn("Groove middle from the end", "at", 0), gn("Groove width", "width", 0.1), gn("Groove depth", "depth", 0.01), gn("Tool width", "tool", 0.1));
+    }
+    items.push({ type: "number", label: "Bore from a pilot hole Ø (0: no boring)", value: s.pilot ?? 0, kind: "length", min: 0, onInput: (v: number) => v >= 0 && (settings.set("latheSetup", { ...settings.value.latheSetup, pilot: v || undefined }), this.show()) });
     if (plan) items.push({ type: "button", label: "Save G-code", icon: "play", primary: true, onClick: () => saveFile(new Blob([turnGcode(plan!.moves, plan!.stockR, s, `superGeometry turning: ${this.app.view.body(this.body)?.name ?? "part"}`)], { type: "text/plain" }), "turning.gcode") });
     this.app.ui.showPanel({ title: "Turning", beta: true, items, onDone: () => this.app.setTool(null) });
   }
@@ -203,7 +222,7 @@ export class LatheTool implements Tool {
     const vb = `${-length - pad} ${-(stockR + pad)} ${length + 2 * pad} ${stockR + 2 * pad}`;
     const path = (pts: P2[]) => pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(3)},${(-p[1]).toFixed(3)}`).join("");
     const stock = `<path class="mill-part" d="M0,0L0,${-stockR}L${-length},${-stockR}L${-length},0Z" style="fill:none;stroke-dasharray:1 1"/>`;
-    const cuts = moves.map((m) => `<path class="mill-${m.kind === "finish" ? "wall" : m.kind === "face" ? "outline" : "clear"}" d="${path(m.pts)}"/>`).join("");
+    const cuts = moves.map((m) => `<path class="mill-${m.kind === "finish" || m.kind === "thread" ? "wall" : m.kind === "face" || m.kind === "groove" || m.kind === "bore" ? "outline" : "clear"}" d="${path(m.pts)}"/>`).join("");
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet">${stock}${cuts}</svg>`;
   }
 

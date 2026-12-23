@@ -86,14 +86,15 @@ import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { planBolt } from "../doc/bolts";
 import { cutsAlong, layersOf, sheetWay } from "./pieces";
 import { routerProfile } from "./routerProfile";
-import { cabinetBoards, cabinetCutList, cabinetSpec } from "./woodGen";
+import { cabinetBoards, cabinetCutList, cabinetSpec, logCutList, logFrame, logSpec, type Log } from "./woodGen";
+import { cylinderPlan, slotArea, slotOutline } from "./catalogGen";
 import { jointPlan, tenonPlan, type TenonSolid } from "./boxJoint";
 import { hingeSlots, kerfLines, kerfPlan } from "./livingHinge";
 import { chainLinks, chainOf, chainPath, sprocketOutline, sprocketSizes } from "./sprocket";
 import { springPlan } from "./spring";
 import { fittingEnds, type FittingSpec } from "./fitting";
 import { bearingFault, bearingPlan, cycloFault, cycloidOutline, lanternFault, lanternGearOutline, lanternSizes, splineFault, SPLINES, BIN_R, binFault, binSizes, fitBar, fitFault, fitHoles, FOOT, GRID, LIP, MAGNET, PLATE_R, plateFault, POCKET, POCKET_H, roundedLoft, roundedPrism } from "./printGen";
-import { cutList, frameLayout, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
+import { cutList, endPiece, frameLayout, freeEnds, frameSegments, halfSpace as slabOff, memberSolid, profileFault, profileName } from "./frame";
 import { binarySTL, faceTriangles, meshEdgeLines, meshFaces, meshOff, type FaceMesh } from "./meshing";
 import { loftInLine } from "./loftAlign";
 import { checkGeometry, edgeContinuity, faceRadii, holeStacks, isoCurves, isoAt } from "./inspect";
@@ -6156,13 +6157,57 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         editNotes.push(`${spec.nx} × ${spec.ny} cells: ${W} × ${H} mm, ${+top.toFixed(2)} mm tall.`);
         return;
       }
+      if (f.kind === "logFrame") {
+        const logs = logFrame(logSpec(f));
+        // Each log a cylinder along its axis; notched where the logs of the course under it cross it.
+        const make = (l: Log) => (l.axis === "x" ? makeCylinder(l.r, l.length, P(l.at[0] - l.length / 2, l.at[1], l.at[2]), x0) : makeCylinder(l.r, l.length, P(l.at[0], l.at[1] - l.length / 2, l.at[2]), y0)) as Shape3D;
+        const solids = logs.map(make);
+        logs.forEach((l, i) => {
+          const under = logs.map((m, j) => ({ m, j })).filter(({ m }) => m.axis !== l.axis && m.at[2] < l.at[2] - 1e-6 && l.at[2] - m.at[2] < l.r * 2 - 1e-6);
+          // (Copies: a boolean uses up the shapes it is given, and the logs under are needed again, whole.)
+          let s = solids[i].clone() as Shape3D;
+          if (under.length) s = fuzzyBoolean("cut", s, makeCompound(under.map(({ j }) => solids[j].clone() as Shape3D)) as unknown as Shape3D) as Shape3D;
+          bodies.set(i ? `${f.id}:${i + 1}` : f.id, s);
+        });
+        editNotes.push(logCutList(logs).map((c) => `${c.count} × Ø${c.diameter} × ${c.length} mm`).join("; "));
+        return;
+      }
+      if (f.kind === "slotProfile") {
+        const name = f.profile ?? "2020";
+        const length = pos(f.length, "The length");
+        const { outer, bores, r } = slotOutline(name);
+        let bar = prism(outer, 0, length);
+        bar = fuzzyBoolean("cut", bar, makeCompound(bores.map(([u, v]) => round(r, -1, length + 1, u, v))) as unknown as Shape3D) as Shape3D;
+        bodies.set(f.id, bar);
+        const area = slotArea(name);
+        editNotes.push(`${name} × ${length} mm: ${Math.round(area)} mm² section, about ${Math.round(area * length * 2.7e-6 * 1000) / 1000} kg (aluminium).`);
+        return;
+      }
+      if (f.kind === "airCylinder") {
+        const plan = cylinderPlan(Number(f.bore ?? 32), pos(f.stroke, "The stroke"), Number(f.extend ?? 0), Number(f.pressure ?? 6));
+        const c = plan.size;
+        const h = c.tube / 2;
+        const sq: P2[] = [[-h, -h], [h, -h], [h, h], [-h, h]];
+        let tube = prism(sq, 0, plan.tube);
+        // The tie-rod holes at both ends (tapped: the tap drill's size, 2 × the thread deep), and the port bosses' holes.
+        const holes: Shape3D[] = [];
+        const k = c.holes / 2;
+        for (const [u, v] of [[-k, -k], [k, -k], [k, k], [-k, k]] as P2[]) holes.push(round(c.tap / 2, -1, 2 * c.tap, u, v), round(c.tap / 2, plan.tube - 2 * c.tap, plan.tube + 1, u, v));
+        tube = fuzzyBoolean("cut", tube, makeCompound(holes) as unknown as Shape3D) as Shape3D;
+        bodies.set(f.id, tube);
+        bodies.set(`${f.id}:2`, round(c.rod / 2, plan.rodFrom, plan.rodTo));
+        editNotes.push(`ISO 15552 Ø${c.bore} × ${f.stroke} mm: rod Ø${c.rod} ${c.thread}, ${c.tube} mm square, ${plan.tube} mm long; at ${f.pressure ?? 6} bar it pushes ${plan.push} N and pulls ${plan.pull} N.`);
+        return;
+      }
       if (f.kind === "cabinet") {
         const boards = cabinetBoards(cabinetSpec(f));
         boards.forEach((bd, i) => {
           const [a, b] = [bd.lo, bd.hi];
           bodies.set(i ? `${f.id}:${i + 1}` : f.id, prism([[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]], a[2], b[2]));
         });
-        editNotes.push(cabinetCutList(boards).map((c) => `${c.count} × ${c.size.join(" × ")} mm (${c.names.join(", ")})`).join("; "));
+        // (Sizes and counts only: the boards' names are on the bodies, each translated there - a list of them in one line
+        // was left in English.)
+        editNotes.push(cabinetCutList(boards).map((c) => `${c.count} × ${c.size.join(" × ")} mm`).join("; "));
         return;
       }
       if (f.kind === "fitTest") {
@@ -6794,7 +6839,24 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const segs = frameSegments(sk.entities, f.lines);
       if (!segs.length) throw new Error("Pick straight lines of the sketch for the frame to run along");
       // A body for each member (the first under the step's own id).
-      frameLayout(f, sk.plane, segs).forEach((m, i) => bodies.set(i ? `${f.id}:${i + 1}` : f.id, memberSolid(m, f.profile, (a, b) => fuzzyBoolean("cut", a, b))));
+      const members = frameLayout(f, sk.plane, segs);
+      members.forEach((m, i) => bodies.set(i ? `${f.id}:${i + 1}` : f.id, memberSolid(m, f.profile, (a, b) => fuzzyBoolean("cut", a, b))));
+      // Caps or mounting plates on the open ends: bodies after the members.
+      if (f.ends === "cap" || f.ends === "plate") {
+        const thick = f.endThick ?? (f.ends === "cap" ? 3 : 6);
+        if (!(thick > 0)) throw new Error("The cap or plate needs a thickness");
+        let k = members.length;
+        freeEnds(segs).forEach((fr, i) =>
+          fr.forEach((free, e) => {
+            if (!free) return;
+            const pc = endPiece(members[i], e as 0 | 1, f.profile, f.ends as "cap" | "plate", thick, f.plateMargin ?? 15, f.plateHole ?? 9);
+            const at = (q: [number, number]): Vec3 => add(pc.start, add(scale(pc.side, q[0]), scale(pc.up, q[1])));
+            let s: Shape3D = Array.isArray(pc.outline) ? (basicFaceExtrusion(makePolygon(pc.outline.map(at)), new Vector(scale(pc.dir, thick))) as Shape3D) : (makeCylinder(pc.outline.r, thick, pc.start, pc.dir) as Shape3D);
+            if (pc.holes.length) s = fuzzyBoolean("cut", s, makeCompound(pc.holes.map((h) => makeCylinder(h.r, thick + 2, sub(at(h.at), pc.dir), pc.dir))) as unknown as Shape3D) as Shape3D;
+            bodies.set(`${f.id}:${++k}`, s);
+          }),
+        );
+      }
       return;
     }
 

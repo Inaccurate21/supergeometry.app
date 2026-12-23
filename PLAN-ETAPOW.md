@@ -133,7 +133,7 @@ Zgoda właściciela 22.12: „rozpisz etapy i rób po kolei, nie przestawaj, nie
   L54 siatka komórek jako cecha.
 - L84 wykres ruchu, L86 symulacja fizyczna (ciała sztywne), L87 elastyczne podzespoły, L88 edycja w miejscu.
 
-## Etap 17 – produkcja i generatory 2
+## Etap 17 – produkcja i generatory 2 – ZROBIONY 23.12
 - L78 odgięcie/zagięcie, L103 malowanie ścian, L106 analiza druku razem, L109 toczenie (gwint, rowki),
   L116 elementy z katalogów, L117 ramy z bali, L118 zaślepki i cięcie rur.
 

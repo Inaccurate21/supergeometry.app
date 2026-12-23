@@ -258,3 +258,83 @@ export function halfSpace(point: Vec3, normal: Vec3, big: number): Shape3D {
   const q = (x: number, y: number): Vec3 => add(point, add(scale(u, x), scale(v, y)));
   return basicFaceExtrusion(makePolygon([q(-big, -big), q(big, -big), q(big, big), q(-big, big)]), new Vector(scale(n, big))) as Shape3D;
 }
+
+/** Each line's ends that meet no other line (open ends: a cap or a mounting plate goes there) - not at another's end, nor on it. */
+export function freeEnds(segs: [Vec2, Vec2][]): [boolean, boolean][] {
+  const size = Math.max(1, ...segs.map(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1])));
+  const tol = size * 1e-6 + 1e-6;
+  const on = (p: Vec2, self: number) =>
+    segs.some(([a, b], i) => {
+      if (i === self) return false;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const L2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2));
+      return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]) <= tol;
+    });
+  return segs.map(([a, b], i) => [!on(a, i), !on(b, i)]);
+}
+
+/**
+ * A member's open end closed: a cap (the profile's outline, `thick` thick, on the end) or a mounting plate (a square
+ * `margin` bigger than the profile all round, with four holes `hole` across in its corners), laid on the end.
+ */
+export function endPiece(m: Member, end: 0 | 1, p: FrameProfile, kind: "cap" | "plate", thick: number, margin: number, hole: number): { outline: Vec2[] | { r: number }; holes: { at: Vec2; r: number }[]; start: Vec3; dir: Vec3; side: Vec3; up: Vec3; thick: number } {
+  const dir = end === 1 ? m.dir : scale(m.dir, -1);
+  const start = end === 1 ? m.b : m.a;
+  if (kind === "cap") return { outline: profileOutline(p).outer, holes: [], start, dir, side: m.side, up: m.up, thick };
+  const [hw, hh] = profileHalf(p);
+  const X = hw + margin;
+  const Y = hh + margin;
+  const r = hole / 2;
+  const ix = X - Math.max(margin / 2, r + 1);
+  const iy = Y - Math.max(margin / 2, r + 1);
+  return {
+    outline: [
+      [-X, -Y],
+      [X, -Y],
+      [X, Y],
+      [-X, Y],
+    ],
+    holes: hole > 0 ? [[-ix, -iy], [ix, -iy], [ix, iy], [-ix, iy]].map((at) => ({ at: at as Vec2, r })) : [],
+    start,
+    dir,
+    side: m.side,
+    up: m.up,
+    thick,
+  };
+}
+
+/**
+ * The cope of a round tube (outside radius `r`) where it meets another (outside radius `R`) at `angle` degrees
+ * between their axes: how much longer the tube is (from the point nearest the other's axis) all round it - the
+ * template wrapped on the tube, `n` points over its whole round (2πr long).
+ */
+export function copeTemplate(r: number, R: number, angle: number, n = 180): Vec2[] {
+  if (!(r > 0 && R >= r)) throw new Error("The tube must be no bigger than the one it meets");
+  const a = (angle * Math.PI) / 180;
+  if (!(a > 0.05 && a <= Math.PI / 2 + 1e-9)) throw new Error("The angle goes from 3° to 90°");
+  const out: Vec2[] = [];
+  for (let i = 0; i <= n; i++) {
+    const th = (2 * Math.PI * i) / n;
+    const z = Math.sqrt(R * R - r * r * Math.sin(th) ** 2) / Math.sin(a) + (r * Math.cos(th)) / Math.tan(a);
+    out.push([r * th, z]);
+  }
+  const lo = Math.min(...out.map((p) => p[1]));
+  return out.map(([x, y]) => [x, y - lo]);
+}
+
+/** The cope template as a DXF: the cut curve and the tube's length marks (a line along its bottom), to print and wrap. */
+export function copeDXF(pts: Vec2[], r: number, R: number, angle: number): string {
+  const n = (v: number) => (Math.round(v * 1e4) / 1e4).toString();
+  const out: string[] = ["0", "SECTION", "2", "ENTITIES"];
+  out.push("0", "LWPOLYLINE", "8", "CUT", "90", String(pts.length), "70", "0");
+  for (const p of pts) out.push("10", n(p[0]), "20", n(p[1]));
+  const W = 2 * Math.PI * r;
+  const base = -10;
+  out.push("0", "LINE", "8", "EDGE", "10", "0", "20", n(base), "30", "0", "11", n(W), "21", n(base), "31", "0");
+  for (const x of [0, W / 4, W / 2, (3 * W) / 4, W]) out.push("0", "LINE", "8", "MARKS", "10", n(x), "20", n(base), "30", "0", "11", n(x), "21", n(Math.max(...pts.map((p) => p[1]))), "31", "0");
+  out.push("0", "TEXT", "8", "NOTES", "10", "0", "20", n(base - 6), "30", "0", "40", "3.5", "1", `TUBE OD ${n(2 * r)} TO OD ${n(2 * R)} AT ${n(angle)} DEG - WRAP ${n(W)} MM ROUND`);
+  out.push("0", "ENDSEC", "0", "EOF");
+  return out.join("\n");
+}

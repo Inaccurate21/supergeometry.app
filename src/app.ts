@@ -59,11 +59,12 @@ import { HoleOp } from "./tools/holeOp";
 import { BossOp, FillCavityOp, LipOp, PocketOp, RibOp, SnapOp } from "./tools/enclosureOps";
 import { bodyCenter, faceTapEdge, ScaleEdgeOp, AxisOp, ConnectOp, EdgeOp, ExtrudeOp, FillOp, DomeOp, FillToPlaneOp, ThickenOp, ThreadOp, ImageOp, LoftOp, MidplaneOp, MoveFaceOp, PlaneOp, ReplaceFaceOp, ScaleFaceOp, ScaleOp, ScaleRefOp, scaleWay, RevolveOp, ShellOp, SplitOp, SweepOp, TransformOp } from "./tools/ops";
 import { SimplifyOp, SurfaceOp, UcsOp } from "./tools/surfaceOp";
-import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp, recognizeSheet } from "./tools/sheetOps";
+import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp, recognizeSheet, refoldSketch, copeTemplateOf } from "./tools/sheetOps";
 import { CutLayoutTool, MillTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
 import { PrintBedsTool } from "./tools/printBeds";
 import { faceToBed, SupportMarksTool } from "./tools/printFaces";
 import { AlignBodyTool, bendBody, cloneBody } from "./tools/bodies16";
+import { PrintCheckTool } from "./tools/printCheckTool";
 import { componentItems } from "./assembly/assembly16";
 import { BoundaryFillOp, BoundBodyOp, CornerOp, RibGridOp } from "./tools/cornerOps";
 import { NO_COLOUR, placeMesh, slotsFor } from "./production/printBeds";
@@ -2638,6 +2639,8 @@ export class App implements AppContext {
           // Sheet metal and frames: in a row of their own.
           { id: "flangeC", label: "Flange", icon: "foldUp", row: "Sheet & Frame", run: wait("Flange (tap a sheet's edges)", ["edge"], () => this.setTool(new FlangeOp(this, this.pickedEdges()))) },
           { id: "hemC", label: "Hem", icon: "foldDown", row: "Sheet & Frame", run: wait("Hem (tap a sheet's edges)", ["edge"], () => this.setTool(new FlangeOp(this, this.pickedEdges(), true))) },
+          { id: "copeTemplate", label: "Tube Cope Template", icon: "sheet", row: "Sheet & Frame", sub: "the curve to cut a round tube to sit on another, as a DXF to wrap round it", run: () => void copeTemplateOf(this) },
+          { id: "refoldC", label: "Refold", icon: "sheet", row: "Sheet & Frame", sub: "a flat pattern made a sketch, cut in, bent up again", run: wait("Refold (tap the flat sketch)", ["profile", "curve"], () => { const s = this.selection.find((x) => x.kind === "profile" || x.kind === "curve") as { sketch: string } | undefined; if (s) refoldSketch(this, s.sketch); }) },
           { id: "flatC", label: "Flat Pattern", icon: "sheet", row: "Sheet & Frame", run: wait("Flat Pattern (tap the sheet)", ["face", "body"], () => void flatPatternOf(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "pathFlange", label: "Flange Along Edges", icon: "foldUp", row: "Sheet & Frame", sub: "one flange round a chain of a sheet's edges, mitred at the corners", run: () => this.setTool(new PathFlangeOp(this, this.pickedEdges())) },
           { id: "bead", label: "Bead", icon: "slot", row: "Sheet & Frame", sub: "a ridge pressed into a sheet along a sketch's lines", run: wait("Bead (tap the sheet's face)", ["face"], () => {
@@ -2675,6 +2678,9 @@ export class App implements AppContext {
           { id: "gridBin", label: "Grid Bin", icon: "ffBox", row: "Production", sub: "a bin on the 42 mm grid: cells, height units, lip, compartments, magnets", run: () => this.setTool(new GeneratorOp(this, "bin", this.pickedPlane())) },
           { id: "gridPlate", label: "Grid Baseplate", icon: "grid", row: "Production", sub: "a baseplate on the 42 mm grid that bins sit in", run: () => this.setTool(new GeneratorOp(this, "baseplate", this.pickedPlane())) },
           { id: "fitTest", label: "Fit Test", icon: "hole", row: "Production", sub: "a peg and holes each a little looser: this printer's clearance", run: () => this.setTool(new GeneratorOp(this, "fitTest", this.pickedPlane())) },
+          { id: "logFrame", label: "Log Frame", icon: "ffBox", row: "Wood & CNC", sub: "a frame of round logs, notched at the corners, with its cut list", run: () => this.setTool(new GeneratorOp(this, "logFrame", this.pickedPlane())) },
+          { id: "slotProfile", label: "Slotted Profile", icon: "pipe", row: "Mechanical", sub: "aluminium profiles 2020 to 4080, slots and centre bore", run: () => this.setTool(new GeneratorOp(this, "slotProfile", this.pickedPlane())) },
+          { id: "airCylinder", label: "Air Cylinder", icon: "pipe", row: "Mechanical", sub: "a pneumatic cylinder to ISO 15552, its stroke and forces", run: () => this.setTool(new GeneratorOp(this, "airCylinder", this.pickedPlane())) },
           { id: "cabinet", label: "Cabinet", icon: "ffBox", row: "Wood & CNC", sub: "a carcass of boards: sides, shelves, back, plinth, doors, with its cut list", run: () => this.setTool(new GeneratorOp(this, "cabinet", this.pickedPlane())) },
           { id: "panelize", label: "Panels", icon: "split", row: "Wood & CNC", sub: "a panel too big for one sheet, cut into pieces that each fit", run: wait("Panels (tap the panel)", ["face", "body"], () => this.setTool(new BodyCutOp(this, bodiesOf(this.selection)[0] ?? "", "panels"))) },
           { id: "slices", label: "Layers", icon: "sheet", row: "Wood & CNC", sub: "a shape cut into layers to cut from sheet and stack", run: wait("Layers (tap the body)", ["face", "body"], () => this.setTool(new BodyCutOp(this, bodiesOf(this.selection)[0] ?? "", "slices"))) },
@@ -2700,6 +2706,7 @@ export class App implements AppContext {
           { id: "bendBody", label: "Bend", icon: "rotateAxis", row: "Mechanical", sub: "a body bent round an axis (as a mesh)", run: wait("Bend (tap the body)", ["face", "body"], () => void bendBody(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "alignBody", label: "Align to a Body", icon: "move", row: "Mechanical", sub: "a face of one body put flat against a face of another", run: () => this.setTool(new AlignBodyTool(this)) },
           { id: "cloneBody", label: "Clone", icon: "copy", row: "Mechanical", sub: "a copy that gets what is done to its original later on", run: wait("Clone (tap the body)", ["face", "body"], () => cloneBody(this, bodiesOf(this.selection)[0] ?? "")) },
+          { id: "printCheck", label: "Print Check", icon: "interference", row: "Production", sub: "overhangs, thin walls, the bed - all at once, marked on the part", run: wait("Print Check (tap the part)", ["face", "body"], () => this.setTool(new PrintCheckTool(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "supportMarks", label: "Support Marks", icon: "pipe", row: "Production", sub: "faces with supports for sure, or none, for the slicer", run: () => this.setTool(new SupportMarksTool(this)) },
           { id: "printBeds", label: "Print Beds", icon: "grid", row: "Production", sub: "bodies laid out on one or more beds, each colour its filament slot", run: () => this.setTool(new PrintBedsTool(this)) },
         ],
@@ -5485,7 +5492,20 @@ export class App implements AppContext {
       };
       // Each colour its filament slot (as set in Print Beds, else in the order they come) - written when there is more
       // than one colour, or a slot was set by hand.
-      const slots = slotsFor(bodies.map((b) => colours?.[b.id]), this.store.doc.filamentSlots);
+      // (Faces painted another colour count as colours too: each gets its slot, and its triangles are painted with it.)
+      const looks = (this.store.doc.faceLooks ?? []).filter((l) => l.color && bodies.some((b) => b.id === l.face.body));
+      const slots = slotsFor([...bodies.map((b) => colours?.[b.id]), ...looks.map((l) => l.color)], this.store.doc.filamentSlots);
+      const paintOf = (id: string, m: (typeof fine)[number] | undefined): Uint8Array | undefined => {
+        const mine = looks.filter((l) => l.face.body === id && l.color !== colours?.[id]);
+        if (!mine.length || !m?.faces) return undefined;
+        const out = new Uint8Array(m.indices.length / 3);
+        for (const l of mine) {
+          const f = faceIndexOf(this, l.face);
+          const run = f === null ? undefined : m.faces[f];
+          if (run) out.fill(slots.get(l.color!) ?? 0, run[0] / 3, (run[0] + run[1]) / 3);
+        }
+        return out;
+      };
       const useSlots = slots.size > 1 || !!this.store.doc.filamentSlots;
       const parts = bodies.map((b) => {
         const m0 = fine.find((x) => x.id === b.id);
@@ -5501,7 +5521,7 @@ export class App implements AppContext {
           color: colours?.[b.id],
           ...(useSlots ? { slot: slots.get(colours?.[b.id] ?? NO_COLOUR) } : {}),
           // (A body with a texture or infill has other triangles than its faces': its marks are not written.)
-          ...(m && m === m0 ? { supports: painted(b.id, m0) } : {}),
+          ...(m && m === m0 ? { supports: painted(b.id, m0), ...(useSlots ? { paint: paintOf(b.id, m0) } : {}) } : {}),
         };
       });
       // (Laid out side by side, each its best way up, when asked - not a bed's: its layout is its own.)

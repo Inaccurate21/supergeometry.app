@@ -8,6 +8,12 @@ import type { FlatPattern } from "../kernel/sheetMetal";
 import { bendNumbers, bendTableCSV, SHEET_RULES, type BendRow } from "../kernel/sheetPlus";
 import type { CutRow } from "../kernel/frame";
 import { uid } from "../sketch/edit";
+import { arrangement } from "../sketch/regions";
+import { flatSlab, refineForBends, refold } from "../production/refold";
+import { copeDXF, copeTemplate } from "../kernel/frame";
+import { toBase64 } from "./bodies16";
+import { stlOf } from "../io/decimate";
+import type { Feature } from "../doc/types";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
 import { curvesSlot, planeSlot } from "./slots";
@@ -145,6 +151,7 @@ export async function flatPatternOf(app: AppContext, body: string, k?: number): 
     [
       { id: "dxf", label: "Save DXF", primary: true },
       { id: "sketch", label: "To Sketch" },
+      ...(flat.bends.length ? [{ id: "refold", label: "Refold" }] : []),
       ...(flat.bends.length ? [{ id: "csv", label: "Bend Table (CSV)" }] : []),
       { id: "k", label: "K-factor…" },
       { id: "close", label: "Close" },
@@ -161,8 +168,17 @@ export async function flatPatternOf(app: AppContext, body: string, k?: number): 
     const { outline, bends } = flatEntities(flat, uid, at);
     const sk: SketchFeature = { ...app.store.newIdentity("sketch"), type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: [...outline, ...bends] };
     sk.name = `${name} flat`;
+    sk.flatOf = { thickness: flat.thickness, k: flat.k, bends: flat.bends.map((b) => ({ a: [b.a[0] + at[0], b.a[1] + at[1]], b: [b.b[0] + at[0], b.b[1] + at[1]], angle: b.angle, up: b.up, allowance: b.allowance })) };
     app.store.add(sk);
-    app.ui.toast("The flat pattern is a sketch (bend lines as construction lines)");
+    app.ui.toast("The flat pattern is a sketch (bend lines as construction lines): cut in it, then Refold bends it up again");
+  } else if (choice === "refold") {
+    // Beside everything, as for the sketch.
+    let right = 0;
+    for (const b of app.view.bodyList) for (let i = 0; i < b.positions.length; i += 3) right = Math.max(right, b.positions[i]);
+    const dx = Math.ceil(right + 10);
+    const [outer, ...holes] = [...flat.loops].sort((a, b) => Math.abs(loopArea(b)) - Math.abs(loopArea(a)));
+    const shift = (l: Vec2[]) => l.map((p): Vec2 => [p[0] + dx, p[1]]);
+    refoldInto(app, shift(outer), holes.map(shift), { thickness: flat.thickness, k: flat.k, bends: flat.bends.map((b) => ({ ...b, a: [b.a[0] + dx, b.a[1]] as Vec2, b: [b.b[0] + dx, b.b[1]] as Vec2 })) }, `${name} refolded`);
   } else if (choice === "k") {
     const got = await app.ui.dialog("K-factor", [{ key: "k", label: "K-factor (0 to 0.5)", value: String(flat.k) }], "Where the line through the sheet that keeps its length lies: 0.33 for soft, 0.44 most steel, 0.5 the middle.");
     const v = got ? Number(got.k.replace(",", ".")) : NaN;
@@ -306,6 +322,23 @@ export class FrameOp extends FeatureOp<FrameFeature> {
       value: f.corner,
       onChange: (id) => ((f.corner = id as FrameFeature["corner"]), keep(), this.render(), this.update()),
     });
+    items.push({
+      type: "choice",
+      label: "Open ends",
+      options: [
+        { id: "open", label: "Open" },
+        { id: "cap", label: "End cap" },
+        { id: "plate", label: "Mounting plate" },
+      ],
+      value: f.ends ?? "open",
+      onChange: (id) => ((f.ends = id === "open" ? undefined : (id as "cap" | "plate")), f.ends && f.endThick === undefined && (f.endThick = f.ends === "cap" ? 3 : 6), this.render(), this.update()),
+    });
+    if (f.ends) items.push(this.num(f.ends === "cap" ? "Cap thickness" : "Plate thickness", "endThick", "length", { min: 0.1, onInput: on }));
+    if (f.ends === "plate") {
+      if (f.plateMargin === undefined) f.plateMargin = 15;
+      if (f.plateHole === undefined) f.plateHole = 9;
+      items.push(this.num("Plate past the profile", "plateMargin", "length", { min: 1, onInput: on }), this.num("Plate holes Ø (0: none)", "plateHole", "length", { min: 0, onInput: on }));
+    }
     return items;
   }
 
@@ -397,4 +430,68 @@ export class MoldOp extends FeatureOp<MoldFeature> {
   protected ready(): boolean {
     return !!this.feature.body && this.feature.margin > 0;
   }
+}
+
+const loopArea = (l: Vec2[]) => l.reduce((s, p, i) => s + p[0] * l[(i + 1) % l.length][1] - l[(i + 1) % l.length][0] * p[1], 0) / 2;
+
+/** A flat (outline, holes, bends) made a slab, bent up and put in as a new body. */
+export function refoldInto(app: AppContext, outer: Vec2[], holes: Vec2[][], f: NonNullable<SketchFeature["flatOf"]>, label: string): boolean {
+  if (outer.length < 3) return (app.ui.toast("No closed outline to refold", "error"), false);
+  const slab = flatSlab(outer, holes, f.thickness);
+  let L = 0;
+  for (const b of f.bends) L = Math.max(L, b.allowance);
+  const fine = refineForBends(slab, f.bends, Math.max(0.2, L / 10));
+  const bent = refold(fine, f.bends, f.thickness, f.k);
+  const imp = app.store.newIdentity("import");
+  app.store.commit((d) => {
+    d.features.push({ ...imp, type: "import", format: "stl", fileName: label, data: toBase64(stlOf([bent])) } as unknown as Feature);
+  });
+  app.ui.toast(`Refolded: ${f.bends.length} bend(s), as a mesh of ${bent.indices.length / 3} triangles`);
+  return true;
+}
+
+/** Refold a flat sketch (made by Flat Pattern › To Sketch, then cut in): its biggest closed shape, with its holes. */
+export function refoldSketch(app: AppContext, id: string): void {
+  const sk = app.store.features.find((x) => x.id === id) as SketchFeature | undefined;
+  if (!sk || sk.type !== "sketch" || !sk.flatOf) return void app.ui.toast("Tap a flat pattern made a sketch (Flat Pattern › To Sketch)", "error");
+  const regions = arrangement(sk.entities.filter((e) => !(e as { construction?: boolean }).construction)).regions;
+  if (!regions.length) return void app.ui.toast("No closed outline to refold", "error");
+  const r = regions.reduce((a, b) => (Math.abs(loopArea(b.outer.poly)) > Math.abs(loopArea(a.outer.poly)) ? b : a));
+  const o = sk.plane.origin;
+  // (Drawn on the ground plane: the sketch's own coordinates are the world's, moved by its origin.)
+  const mv = (l: Vec2[]) => l.map((p): Vec2 => [p[0] + o[0], p[1] + o[1]]);
+  refoldInto(app, mv(r.outer.poly), r.holes.map((h) => mv(h.poly)), { ...sk.flatOf, bends: sk.flatOf.bends.map((b) => ({ ...b, a: mv([b.a])[0], b: mv([b.b])[0] })) }, `${sk.name ?? "Sketch"} refolded`);
+}
+
+/** Pipe cope template: a round tube cut to sit on another - the curve to wrap round it, as a DXF (and a sketch). */
+export async function copeTemplateOf(app: AppContext): Promise<void> {
+  const v = await app.ui.dialog(
+    "Tube Cope Template",
+    [
+      { key: "d", label: "Tube Ø (outside)", value: "25" },
+      { key: "D", label: "Tube it meets Ø (outside)", value: "40" },
+      { key: "a", label: "Angle between them (°)", value: "90" },
+    ],
+    "Print the template at 100%, wrap it round the tube and cut along the curve.",
+  );
+  if (!v) return;
+  const num = (x: string) => Number(String(x).replace(",", "."));
+  const [d, D, a] = [num(v.d), num(v.D), num(v.a)];
+  let pts: Vec2[];
+  try {
+    pts = copeTemplate(d / 2, D / 2, a);
+  } catch (err) {
+    return void app.ui.toast((err as Error).message, "error");
+  }
+  const depth = Math.max(...pts.map((p) => p[1]));
+  saveFile(new Blob([copeDXF(pts, d / 2, D / 2, a)], { type: "application/dxf" }), `cope ${d} on ${D} at ${a}.dxf`);
+  // And as a sketch, beside everything, to dimension or print with a drawing.
+  let right = 0;
+  for (const b of app.view.bodyList) for (let i = 0; i < b.positions.length; i += 3) right = Math.max(right, b.positions[i]);
+  const at: Vec2 = [Math.ceil(right + 10), 0];
+  const ents = pts.slice(1).map((q, i) => ({ id: uid(), kind: "line", a: [pts[i][0] + at[0], pts[i][1] + at[1]], b: [q[0] + at[0], q[1] + at[1]] }) as unknown as SketchFeature["entities"][number]);
+  const sk: SketchFeature = { ...app.store.newIdentity("sketch"), type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: ents };
+  sk.name = `Cope ${d} on ${D}`;
+  app.store.add(sk);
+  app.ui.toast(`Cope template: ${Math.round(Math.PI * d * 10) / 10} mm round, ${Math.round(depth * 10) / 10} mm deep (saved as DXF, and a sketch)`);
 }

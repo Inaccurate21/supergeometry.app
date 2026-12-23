@@ -289,6 +289,12 @@ export interface SketchFeature extends FeatureBase {
    */
   links?: EdgeLink[];
 
+  /**
+   * A flat pattern turned into this sketch (Flat Pattern › To Sketch): its sheet and bends, so Refold can bend it up
+   * again with whatever was cut in it while flat. Bend lines as the flat gave them (the sketch's own coordinates).
+   */
+  flatOf?: { thickness: number; k: number; bends: { a: Vec2; b: Vec2; angle: number; up: boolean; allowance: number }[] };
+
   /** What was done in the sketch, in order (shown under it in History); repeats are counted. */
   log?: { op: string; n: number; ids?: string[]; redo?: SketchRedo }[];
   /**
@@ -1299,6 +1305,12 @@ export interface FrameFeature extends FeatureBase {
   lines: string[];
   profile: { shape: "square" | "rect" | "round" | "flat" | "angle" | "channel" | "ibeam"; w: number; h: number; t: number };
   corner: "mitre" | "butt" | "none";
+  /** Open ends (meeting no other member) closed with a cap or a mounting plate (`endThick` thick; a plate `plateMargin`
+   *  bigger than the profile all round, four holes `plateHole` across). */
+  ends?: "open" | "cap" | "plate";
+  endThick?: number;
+  plateMargin?: number;
+  plateHole?: number;
 }
 
 /**
@@ -1462,7 +1474,17 @@ export interface GearFeature extends FeatureBase {
  */
 export interface GeneratorFeature extends FeatureBase {
   type: "generator";
-  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring" | "fitting" | "bin" | "baseplate" | "fitTest" | "bearing" | "spline" | "cycloDrive" | "lantern" | "crown" | "cabinet";
+  kind: "knurl" | "pulley" | "hinge" | "sprocket" | "spring" | "fitting" | "bin" | "baseplate" | "fitTest" | "bearing" | "spline" | "cycloDrive" | "lantern" | "crown" | "cabinet" | "logFrame" | "slotProfile" | "airCylinder";
+  /** Log frame (kernel/woodGen.ts): `width` × `deep` between the walls, logs `diameter` across, `count` courses, each
+   *  running `length` past the corner, notched `depth` (a part of the diameter). Slotted profile (kernel/catalogGen.ts):
+   *  `profile` ("2020", "4080"…) `length` long. Air cylinder (ISO 15552): `bore`, `stroke`, the rod `extend` out (0-1),
+   *  the `pressure` (bar) for its forces. Cabinet: `drawers` instead of doors, on slides `slide` wide each side. */
+  profile?: string;
+  stroke?: number;
+  extend?: number;
+  pressure?: number;
+  drawers?: number;
+  slide?: number;
   /** Cycloidal drive (kernel/printGen.ts): `count` ring pins on a circle `diameter` across, each `pin` across, the
    *  eccentricity `ecc`; the disc `thick`, its `bore`, `outCount` output holes for pins `outPin` across on a circle
    *  `outR` from the middle; the housing's `wall`. Lantern pinion (`count` pins `pin` across) and its gear (`teeth`)

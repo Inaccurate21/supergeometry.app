@@ -11,7 +11,8 @@ import { CHAINS, chainLinks, chainOf, sprocketSizes } from "../kernel/sprocket";
 import { springFault, springPlan } from "../kernel/spring";
 import { fittingEnds, fittingFault, type FittingSpec } from "../kernel/fitting";
 import { bearingFault, bearingPlan, cycloFault, lanternFault, lanternSizes, binFault, binSizes, fitBar, fitFault, fitHoles, GRID, plateFault, POCKET_H, splineFault, SPLINES } from "../kernel/printGen";
-import { cabinetBoards, cabinetCutList, cabinetFault, cabinetSpec } from "../kernel/woodGen";
+import { cabinetBoards, cabinetCutList, cabinetFault, cabinetSpec, logCutList, logFault, logFrame, logSpec } from "../kernel/woodGen";
+import { CYLINDERS, cylinderPlan, PROFILES, slotArea, SLOT_SERIES } from "../kernel/catalogGen";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
 import { planeSlot } from "./slots";
@@ -26,7 +27,10 @@ const FIRST: Record<GeneratorFeature["kind"], Partial<GeneratorFeature>> = {
   sprocket: { chain: "08B", teeth: 17, hubD: 40, hubL: 10, bore: 12, teeth2: 0, centres: 200, belt: true },
   bin: { cellsX: 2, cellsY: 1, units: 3, thick: 1.2, floor: 1, lip: true, magnets: false, divX: 1, divY: 1 },
   baseplate: { cellsX: 3, cellsY: 3, floor: 0, magnets: false },
-  cabinet: { width: 600, height: 720, deep: 560, thick: 18, back: 3, plinth: 100, toe: 50, shelves: 1, doors: 2, gap: 2 },
+  cabinet: { width: 600, height: 720, deep: 560, thick: 18, back: 3, plinth: 100, toe: 50, shelves: 1, doors: 2, gap: 2, drawers: 0, slide: 12.5 },
+  logFrame: { width: 3000, deep: 2400, diameter: 200, count: 8, length: 250, depth: 0.5 },
+  slotProfile: { profile: "2020", length: 500 },
+  airCylinder: { bore: 32, stroke: 100, extend: 0, pressure: 6 },
   fitTest: { diameter: 8, count: 6, clearance: 0.05, step: 0.05, thick: 5, length: 12, square: false },
   bearing: { bore: 8, diameter: 30, width: 10, clearance: 0.3, count: 0 },
   cycloDrive: { count: 12, diameter: 60, pin: 6, ecc: 1.5, thick: 6, bore: 16, outCount: 6, outPin: 5, outR: 16, wall: 4, clearance: 0.15 },
@@ -35,7 +39,7 @@ const FIRST: Record<GeneratorFeature["kind"], Partial<GeneratorFeature>> = {
   spline: { splineSize: "6×23×26", teeth: 6, minorD: 23, majorD: 26, keyW: 6, clearance: 0.2, length: 40, hubD: 40, hubL: 20 },
 };
 const last: Partial<Record<GeneratorFeature["kind"], Partial<GeneratorFeature>>> = {};
-const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring", fitting: "Pipe Fitting", bin: "Grid Bin", baseplate: "Grid Baseplate", fitTest: "Fit Test", bearing: "Printed Bearing", spline: "Spline Shaft", cycloDrive: "Cycloidal Drive", lantern: "Lantern Gear", crown: "Crown Wheel", cabinet: "Cabinet" };
+const NAMES = { knurl: "Knurl", pulley: "Pulley", hinge: "Print-in-place Hinge", sprocket: "Sprocket", spring: "Spring", fitting: "Pipe Fitting", bin: "Grid Bin", baseplate: "Grid Baseplate", fitTest: "Fit Test", bearing: "Printed Bearing", spline: "Spline Shaft", cycloDrive: "Cycloidal Drive", lantern: "Lantern Gear", crown: "Crown Wheel", cabinet: "Cabinet", logFrame: "Log Frame", slotProfile: "Slotted Profile", airCylinder: "Air Cylinder" };
 
 export class GeneratorOp extends FeatureOp<GeneratorFeature> {
   readonly id = "generator";
@@ -83,6 +87,12 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
           ? "A ball bearing printed in one go, already together: two rings and the balls between them, a little clearance all round. Print it flat; turn it by hand to free the balls."
         : k === "spline"
           ? "A spline shaft (straight sides, ISO 14 light series or your own sizes) standing on the plane, and a hub beside it with the hole a little bigger to slide on."
+        : k === "logFrame"
+          ? "A frame of round logs standing on the plane: the walls along X and Y take turns, each log notched where the logs across it below sit, running past the corners; the cut list below."
+        : k === "slotProfile"
+          ? "A slotted aluminium profile standing on the plane: a T-slot in the middle of each cell's side and the centre bore for an end screw. Simplified to the series' sizes."
+        : k === "airCylinder"
+          ? "A pneumatic cylinder to ISO 15552 standing on the plane (its back at the plane): the square tube with the tie-rod holes and the rod, pushed out as far as asked. Its forces at the pressure below."
         : k === "cabinet"
           ? "A cabinet of boards standing on the plane, its front middle at the plane's origin: sides, bottom, top, shelves, a back, a plinth and doors, each its own body, and the cut list below."
         : k === "fitTest"
@@ -286,8 +296,48 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
         this.num("Plinth set back", "toe", "length", { min: 0, onInput: on }),
         this.num("Shelves", "shelves", "int", { min: 0, onInput: on }),
         { type: "choice", label: "Doors", value: String(f.doors ?? 2), options: [{ id: "0", label: "None" }, { id: "1", label: "One" }, { id: "2", label: "Two" }], onChange: (v) => ((f.doors = Number(v)), again()) },
-        ...(f.doors ? [this.num("Gap round the doors", "gap", "length", { min: 0, onInput: on })] : []),
+        this.num("Drawers (instead of doors and shelves)", "drawers", "int", { min: 0, onInput: () => ((f.drawers ?? 0) > 0 && ((f.doors = 0), (f.shelves = 0)), again()) }),
+        ...((f.drawers ?? 0) > 0 ? [this.num("Slide each side", "slide", "length", { min: 0, onInput: on })] : []),
+        ...(f.doors || (f.drawers ?? 0) > 0 ? [this.num(f.doors ? "Gap round the doors" : "Gap round the fronts", "gap", "length", { min: 0, onInput: on })] : []),
         { type: "chips", label: "Cut list", chips: [], empty: bad ?? list.map((c) => `${c.count} × ${c.size.join(" × ")}`).join(" · ") },
+      ];
+    }
+    if (f.kind === "logFrame") {
+      const spec = logSpec(f);
+      const bad = logFault(spec);
+      const list = bad ? [] : logCutList(logFrame(spec));
+      return [
+        this.num("Width (between the walls' middles)", "width", "length", { min: 1, onInput: on }),
+        this.num("Depth (between the walls' middles)", "deep", "length", { min: 1, onInput: on }),
+        this.num("Log diameter", "diameter", "length", { min: 1, onInput: on }),
+        this.num("Courses", "count", "int", { min: 1, onInput: on }),
+        this.num("Past the corner", "length", "length", { min: 0, onInput: on }),
+        this.num("Notch (a part of the diameter)", "depth", "number", { min: 0.05, onInput: on }),
+        { type: "chips", label: "Cut list", chips: [], empty: bad ?? list.map((c) => `${c.count} × Ø${c.diameter} × ${c.length}`).join(" · ") },
+      ];
+    }
+    if (f.kind === "slotProfile") {
+      const name = f.profile ?? "2020";
+      return [
+        { type: "choice", label: "Profile", value: name, options: PROFILES.map((p) => ({ id: p, label: p })), onChange: (v) => ((f.profile = v), again()) },
+        this.num("Length", "length", "length", { min: 1, onInput: on }),
+        { type: "chips", label: "Section", chips: [], empty: `${Math.round(slotArea(name))} mm², slot ${SLOT_SERIES[name.slice(0, 2)].open} mm, bore Ø${SLOT_SERIES[name.slice(0, 2)].bore}` },
+      ];
+    }
+    if (f.kind === "airCylinder") {
+      let note: string;
+      try {
+        const p = cylinderPlan(Number(f.bore ?? 32), Number(f.stroke ?? 100), Number(f.extend ?? 0), Number(f.pressure ?? 6));
+        note = `Rod Ø${p.size.rod} ${p.size.thread}, ${p.size.tube} mm square, ${p.tube} mm long; ${p.push} N out, ${p.pull} N in`;
+      } catch (err) {
+        note = (err as Error).message;
+      }
+      return [
+        { type: "choice", label: "Bore", value: String(f.bore ?? 32), options: CYLINDERS.map((c) => ({ id: String(c.bore), label: `Ø${c.bore}` })), onChange: (v) => ((f.bore = Number(v)), again()) },
+        this.num("Stroke", "stroke", "length", { min: 1, onInput: on }),
+        this.num("Rod out (0 in, 1 all the way)", "extend", "number", { min: 0, onInput: on }),
+        this.num("Pressure (bar)", "pressure", "number", { min: 0.1, onInput: on }),
+        { type: "chips", label: "Sizes", chips: [], empty: note },
       ];
     }
     if (f.kind === "fitTest") {

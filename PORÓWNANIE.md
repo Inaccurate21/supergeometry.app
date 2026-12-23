@@ -204,7 +204,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L75 | Perforacja (otwory w siatce na blasze) | SC | **✓** | zrobione 22.12: okrągłe, kwadratowe, sześciokątne, podłużne; rzędy przesunięte, margines, obrót |
 | L76 | Rozpoznaj blachę w zwykłej bryle | SC | **✓** | zrobione 22.12: grubość, gięcia, promienie, rozwinięcie i tabela gięć |
 | L77 | Tabela gięcia (eksport) i biblioteka reguł blachy | SC, MC | **✓** | zrobione 22.12: tabela gięć CSV (naddatek, potrącenie), reguły materiałów w kołnierzu |
-| L78 | Ponowne zagięcie (refold) i odgięcie części | SC, FC | ~ | |
+| L78 | Ponowne zagięcie (refold) i odgięcie części | SC, FC | **✓** | zrobione 23.12: Rozwinięcie › Zagnij ponownie (z blachy) i Zagnij ponownie ze szkicu rozwinięcia (pamięta gięcia); wynik jako siatka |
 | L79 | Tworzywa: „Rest” (wybranie pod drugą część), reguły ścianek | SC | **✓** | zrobione 22.12 (Wybranie pod część z luzem); mamy słupek, zatrzask, wręg, analizę grubości ścianek |
 
 ### G. Złożenia i ruch
@@ -241,13 +241,13 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | # | Funkcja | Kto | My | Uwagi |
 |---|---|---|---|---|
 | L102 | Kilka stołów drukarki w projekcie | KE, MC | **✓** | zrobione 22.12 (etap 1) |
-| L103 | Malowanie ścian na kolory filamentów / regiony druku | MC | ~ | kolory ścian są |
+| L103 | Malowanie ścian na kolory filamentów / regiony druku | MC | **✓** | zrobione 23.12: kolory ścian idą do 3MF jako malowanie trójkątów na sloty filamentu (paint_color / mmu_segmentation) |
 | L104 | Wymuszenie i blokada podpór na wybranych ścianach | MC | **✓** | zrobione 22.12 (etap 1) |
 | L105 | Ściana na stół (wybór ściany leżącej na stole) | SC, MC | **✓** | zrobione 22.12 (etap 1) |
-| L106 | Analiza druku (nawisy, cienkie ścianki razem) | MC | ~ | |
+| L106 | Analiza druku (nawisy, cienkie ścianki razem) | MC | **✓** | zrobione 23.12: Kontrola druku – nawisy, mosty, cienkie ścianki, styk ze stołem i czy się mieści, kolory na bryle |
 | L107 | Dostrajanie pasowań drukowanych (wzorzec do wydruku) | MC | **✓** | zrobione 22.12 (Wzorzec pasowań) |
 | L108 | Filament: warianty na drukarkę i dyszę | MC | ✓ | Ustawienia › Jednostki i siatka › Drukarka 3D: profile drukarka · dysza · filament |
-| L109 | Toczenie na tokarce (CAM) | MC | ~ | zrobione 22.12: zgrubne + wykańczające po zewnętrznym profilu, czoło, G-code; bez wytaczania, gwintów i geometrii płytki |
+| L109 | Toczenie na tokarce (CAM) | MC | **✓** | zrobione 22–23.12: zgrubne + wykańczające, czoło, gwint (G32, przejścia malejące), rowek, wytaczanie od otworu; bez geometrii płytki |
 | L110 | Laser na ścianach zakrzywionych (walce, stożki) | MC | **✓** | zrobione 22.12 (obrotnica: SVG/DXF, pochylenie dla stożka) |
 | L111 | Plasterkowanie na warstwy do lasera (section stack) | SC | **✓** | zrobione 22.12 (Warstwy: płaskie do wycięcia, potem rozkrój) |
 
@@ -258,9 +258,9 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L113 | Łożyska do wydruku | MC | **✓** | zrobione 22.12 (kulkowe, drukowane złożone) |
 | L114 | Wielowypusty na wałku | SC, MC | **✓** | zrobione 22.12 (ISO 14 i własne, z piastą) |
 | L115 | Pojemniki i podstawy w systemie siatki 42 mm | MC | **✓** | zrobione 22.12 |
-| L116 | Siłowniki pneumatyczne, profile aluminiowe, elementy z katalogów | MC, FC | ~ | mamy części znormalizowane |
-| L117 | Konstrukcje drewniane (meble, szafki, ramy z bali) | MC | ~ | zrobione 22.12: szafka z płyt z listą formatek; bez szuflad i ram z bali |
-| L118 | Ramy: zaślepka, blacha montażowa, cięcie rury pod rurę z szablonem DXF | SC | ~ | mamy ramy i wycięcie |
+| L116 | Siłowniki pneumatyczne, profile aluminiowe, elementy z katalogów | MC, FC | **✓** | zrobione 23.12: profile rowkowe 20/30/40 (8 rozmiarów, kształt uproszczony), siłowniki ISO 15552 Ø32–100 z siłami; plus części znormalizowane |
+| L117 | Konstrukcje drewniane (meble, szafki, ramy z bali) | MC | **✓** | zrobione 22–23.12: szafka z płyt z szufladami (prowadnice, lista formatek), rama z bali z wcięciami na narożach |
+| L118 | Ramy: zaślepka, blacha montażowa, cięcie rury pod rurę z szablonem DXF | SC | **✓** | zrobione 23.12: zaślepki i blachy montażowe (z otworami) na wolnych końcach ramy, szablon cięcia rury pod rurę (DXF + szkic) |
 | L119 | Paczki części do instalacji / biblioteka społeczności | FC, MC | ~ | Więcej › Dodatki: paczki poleceń i części z pliku; wspólnego katalogu w sieci brak |
 
 ### K. Wygląd, widok, render
@@ -310,6 +310,7 @@ Etap 14 planu (pliki 2): L6 (~), L8, L9, L10, L11, L15.
 Etap 13 planu (widok, druk, udostępnianie): L123, L108, L32, L17.
 Etap 15 planu (szkic 2): L23, L24, L28, L34, L36, L37.
 Etap 16 planu (bryły i złożenia 2): L51, L54, L56, L57, L84, L86, L87, L88.
+Etap 17 planu (produkcja i generatory 2): L78, L103, L106, L109, L116, L117, L118.
 Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i części (L119) – Więcej › Dodatki; P10, P13, P4 w DO-ZROBIENIA.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
@@ -319,14 +320,14 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
 | C. Bryły | 19 | 0 | 0 |
 | D. Powierzchnie | 8 | 0 | 0 |
 | E. Geometria konstrukcyjna | 4 | 0 | 0 |
-| F. Blacha i tworzywa | 8 | 1 | 0 |
+| F. Blacha i tworzywa | 9 | 0 | 0 |
 | G. Złożenia i ruch | 12 | 0 | 0 |
 | H. Analiza | 10 | 0 | 0 |
-| I. Druk 3D i produkcja | 7 | 3 | 0 |
-| J. Elementy gotowe i generatory | 4 | 4 | 0 |
+| I. Druk 3D i produkcja | 10 | 0 | 0 |
+| J. Elementy gotowe i generatory | 7 | 1 | 0 |
 | K. Wygląd, widok, render | 5 | 0 | 1 |
 | L. Praca, historia, ustawienia | 2 | 2 | 0 |
-| **Razem** | **111** | **12** | **6** |
+| **Razem** | **118** | **5** | **6** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -349,10 +350,8 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
 - **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L6 `.3dm` (siatki zamiast dokładnych powierzchni)
 - **B. Szkic**: L23 Splajn: stopień 5, z węzłami, „w tolerancji” z punktów, L24 Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności, L28 Profil obrotowy (sylwetka bryły obrotowej), L34 Rzutowanie szkicu na powierzchnię zakrzywioną, L36 Bloki w szkicu (grupa krzywych wstawiana wiele razy)
 - **C. Bryły**: L54 Siatka komórek (cell grid) jako cecha, L56 Klon bryły (powiązana kopia), L57 Wyrównaj (Align) bryłę do bryły
-- **F. Blacha i tworzywa**: L78 Ponowne zagięcie (refold) i odgięcie części
 - **G. Złożenia i ruch**: L84 Wykres ruchu i ślad punktu (ślad jest, wykresu brak), L86 Symulacja fizyczna (tylko grawitacja na próbę), L87 Pozy złożenia (elastycznych podzespołów brak), L88 Edycja komponentu w miejscu, wyodrębnij do pliku
-- **I. Druk 3D i produkcja**: L103 Malowanie ścian na kolory filamentów / regiony druku, L106 Analiza druku (nawisy, cienkie ścianki razem), L109 Toczenie na tokarce (CAM)
-- **J. Elementy gotowe i generatory**: L117 Konstrukcje drewniane (meble, szafki, ramy z bali), L116 Siłowniki pneumatyczne, profile aluminiowe, elementy z katalogów, L118 Ramy: zaślepka, blacha montażowa, cięcie rury pod rurę z szablonem DXF, L119 Paczki części do instalacji / biblioteka społeczności
+- **J. Elementy gotowe i generatory**: L119 Paczki części do instalacji / biblioteka społeczności
 - **L. Praca, historia, ustawienia**: L126 Zależności cechy (grupy kroków są), L129 Więcej kursów w aplikacji
 
 ### Propozycja na następne kroki
