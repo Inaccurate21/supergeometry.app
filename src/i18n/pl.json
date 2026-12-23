@@ -10110,5 +10110,12 @@
  "hidden, left out: {0}": "ukryte pominięte: {0}",
  "suppressed, left out: {0}": "wygaszone pominięte: {0}",
  "curves, points or texts left out: {0}": "pominięto krzywych, punktów i tekstów: {0}",
- "no Parasolid data found inside it (it may keep its bodies packed in a way this reader doesn't know)": "nie znaleziono w nim danych Parasolid (może trzymać bryły spakowane w sposób, którego ten czytnik nie zna)"
+ "no Parasolid data found inside it (it may keep its bodies packed in a way this reader doesn't know)": "nie znaleziono w nim danych Parasolid (może trzymać bryły spakowane w sposób, którego ten czytnik nie zna)",
+ "building elements: {0}": "elementy budynku: {0}",
+ "levels: {0}": "kondygnacje: {0}",
+ "walls and floors built from their dimensions: {0}": "ściany i stropy zbudowane z wymiarów: {0}",
+ "known only by a box, left out: {0}": "znane tylko jako prostopadłościan obrysu, pominięte: {0}",
+ "annotations of views, left out: {0}": "opisy widoków, pominięte: {0}",
+ "it isn't an .rvt/.rfa file that can be read - it may be damaged, or of a newer kind than this reader knows": "to nie jest plik .rvt/.rfa, który da się odczytać – może być uszkodzony albo nowszy, niż zna czytnik",
+ "it has no building element whose shape the file keeps or that can be built from its parameters": "nie ma w nim elementu budynku, którego kształt plik przechowuje albo który da się zbudować z jego parametrów"
 }

@@ -81,7 +81,9 @@
           ".sldprt",
           ".sldasm",
           ".ipt",
-          ".iam"
+          ".iam",
+          ".rvt",
+          ".rfa"
         ]
       }
     }

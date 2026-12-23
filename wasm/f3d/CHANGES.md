@@ -42,3 +42,15 @@ Copied from the same commit for `sg-cad` (XT, .sldprt/.sldasm, .ipt/.iam, .3dm) 
 The second module: `read_cad` makes the same F3DB buffer as sg-f3d from XT, .sldprt/.sldasm, .ipt/.iam, .3dm, a
 .zip of an assembly with its parts, and XT found inside other files (.prt, .par, .psm, JT, .shapr). Its test files:
 `cargo run -p sg-cad --example fixture -- ../../tests/fixtures/cad`.
+
+## sg-cad: .rvt / .rfa (23.12.2026, ours, from MitCad's import-rvt)
+
+- `sg-cad/src/rvt_mesh.rs`: `core/import-rvt/src/geometry.rs` of the same commit (an element's geometry the file
+  keeps, made triangles), its tests left out; what it used from the import's other files gathered in `mod helpers`
+  (the polygon triangulation from `core/ifc/src/geometry.rs`, the frame and inverse from `core/ifc/src/math.rs`, the
+  mesh measures).
+- `sg-cad/src/rvt_build.rs` (ours, after `plan.rs`/`footprint.rs`, simplified): walls and floors that keep no
+  geometry, from their parameters - ends square, no openings, no attachment to roofs.
+- `read_rvt` in `lib.rs`: the elements the import would leave out skipped and counted; each element one mesh (mm)
+  named `level / Family:Type:id`, coloured by its type's thickest layer's material.
+- Test files `small.rvt`, `small.rfa`, `building.rvt`, `house.rvt` from `mitcad_rvt::testfile`.

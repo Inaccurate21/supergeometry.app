@@ -64,7 +64,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 
 ## Z etapu 11 – większe (przeniesione 22.12)
 - L2–L5 – zrobione w etapie 19 (patrz niżej „Z etapu 19”).
-- L7 .rvt: POPRAWKA 23.12 – MitCad ma własny czytnik na licencji MIT (core/rvt + core/import-rvt, Rust, bez zależności od zamkniętych bibliotek); do przeniesienia jak czytnik .f3d (WASM).
+- L7 .rvt – zrobione w etapie 20 (patrz niżej „Z etapu 20”).
 - L8 płytki .kicad_pcb / Gerber jako bryła 3D.
 - L9 chmury .e57 (format binarny z XML; potrzebny własny czytnik), duże chmury powyżej 200 tys. punktów (teraz
   przerzedzane).
@@ -472,6 +472,16 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 - Toczenie (L109): bez geometrii płytki (promień naroża przyjęty 0), gwint tylko zewnętrzny.
 - Kontrola druku (L106): ścianki z analizy grubości (próbkowanie promieniami), nie z przekrojów warstw.
 
+## Z etapu 20 (23.12.2026) – .rvt/.rfa: co zostało
+- Ściany i stropy bez zapisanej geometrii budowane uproszczenie: końce ścian cięte prosto (bez połączeń narożnych),
+  bez otworów na drzwi i okna, góra ściany nie dociągana do dachu, profil edytowany ściany pominięty.
+- Dachy, schody, balustrady, ściany kurtynowe i rodziny (meble, drzwi, okna) bez geometrii w pliku – pominięte
+  i policzone jako „znane tylko jako prostopadłościan obrysu” (czytnik MitCad umie część z nich budować z
+  parametrów – do przeniesienia).
+- Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.
+- Elementy przychodzą jako siatki (nie bryły dokładne); linki do innych plików .rvt pominięte.
+- Sprawdzone tylko na plikach próbnych z testów czytnika (prawdziwych plików .rvt brak na wolnej licencji do testów).
+
 ## Z etapu 19 (23.12.2026) – inne pliki CAD: co zostało
 - XT: zapis (.x_b/.x_t) – nie ma (trzeba by przełożyć bryłę OCCT na węzły XT); pliki XT sprzed wersji 13 (ok. 2000 r.,
   bez opisu schematu w pliku) – komunikat; postać tekstowa: pola użytkownika czytane przy każdym węźle (tak czyta się
@@ -486,7 +496,7 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   (jądro w przeglądarce nie ma dokładnego przekształcenia ogólnego).
 
 ## Z etapu 18 (23.12.2026) – czego nie zrobiłem i dlaczego
-- L2–L5: zrobione w etapie 19 (czytniki MIT z MitCad). L7 .rvt – etap 20.
+- L2–L5: zrobione w etapie 19 (czytniki MIT z MitCad). L7 .rvt – etap 20 (zrobione).
 - P10 obliczenia na komputerze w LAN, P13 serwer MCP w odbiorniku: wymagają nowej wersji odbiornika (wydanie do
   zatwierdzenia) i łącza odbiornik ↔ otwarta aplikacja – bez zmian, opis w „Z etapu 12”.
 - Śledzenie promieni (L124): materiały uproszczone (bez tekstur i naklejek, bez rozmycia głębi ostrości); styl

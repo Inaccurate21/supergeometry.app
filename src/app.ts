@@ -5027,7 +5027,7 @@ export class App implements AppContext {
     }
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = acceptFor(".super,.tessel,application/json,.step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.dwg,.svg,.3dm,.kicad_pcb,.x_b,.x_t,.xmt_bin,.xmt_txt,.sldprt,.sldasm,.ipt,.iam,.shapr,.prt,.par,.psm,.jt,.zip");
+    input.accept = acceptFor(".super,.tessel,application/json,.step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.dwg,.svg,.3dm,.kicad_pcb,.x_b,.x_t,.xmt_bin,.xmt_txt,.sldprt,.sldasm,.ipt,.iam,.shapr,.prt,.par,.psm,.jt,.rvt,.rfa,.rte,.rft,.zip");
     input.onchange = () => {
       const file = input.files?.[0];
       if (file) void this.openFileInTab(file);

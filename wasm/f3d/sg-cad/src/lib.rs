@@ -94,6 +94,7 @@ fn kind_of(ext: &str) -> Option<&'static str> {
         "3dm" => "3dm",
         // (Files that carry Parasolid inside them, written by other programs: their XT found and read.)
         "shapr" | "prt" | "par" | "psm" | "jt" => "inside",
+        "rvt" | "rfa" | "rte" | "rft" => "rvt",
         _ => return None,
     })
 }
@@ -221,6 +222,83 @@ fn read_inside(f: &Files, got: &mut Got) {
         }
     }
     got.count_by("Parasolid parts found inside", found.len());
+}
+
+// ---- .rvt / .rfa
+mod rvt_mesh;
+mod rvt_build;
+
+/// A project's (or family's) elements, each a mesh of the geometry the file keeps of it (else the mesh its record
+/// saves), named `level / Family:Type:id`; what is left out counted by reason. Materials: an element's colour where
+/// its type names a material with one.
+fn read_rvt(f: &Files, got: &mut Got) {
+    use mitcad_rvt::{categories, elements::{FOOT_MM, Model}};
+    let file = match mitcad_rvt::RvtFile::parse(f.main.clone()) { Ok(x) => x, Err(e) => { got.note(format!("not an .rvt/.rfa file that can be read: {e}")); return; } };
+    let schema = match file.schema() { Ok(s) => s, Err(e) => { got.note(format!("not an .rvt/.rfa file that can be read: {e}")); return; } };
+    let model = match Model::read(&file, &schema) { Ok(m) => m, Err(e) => { got.note(format!("not an .rvt/.rfa file that can be read: {e}")); return; } };
+    let level_name = |e: &mitcad_rvt::elements::Element| -> String {
+        if let Some(l) = e.level.and_then(|l| model.level(l)) { return l.name.clone(); }
+        let base = e.bbox.map(|b| b[2]);
+        let below = base.and_then(|z| model.levels.iter().filter(|l| l.elevation <= z + 1e-6).max_by(|a, b| a.elevation.total_cmp(&b.elevation)));
+        below.or(model.levels.first()).map(|l| l.name.clone()).unwrap_or_default()
+    };
+    let colours: HashMap<i64, [f64; 3]> = model.materials.iter().filter_map(|m| m.color.map(|c| (m.id, [c[0] as f64 / 255.0, c[1] as f64 / 255.0, c[2] as f64 / 255.0]))).collect();
+    // (An element's material: a parameter of it or of its type that names a material with a colour.)
+    let material_of = |e: &mitcad_rvt::elements::Element| -> Option<[f64; 3]> {
+        // (A wall's, floor's or roof's type: its thickest layer with a coloured material.)
+        if let Some(layers) = e.type_id.and_then(|t| model.building.structures.get(&t)) {
+            let mut ls: Vec<_> = layers.iter().filter(|l| l.material.is_some_and(|m| colours.contains_key(&m))).collect();
+            ls.sort_by(|a, b| b.width.total_cmp(&a.width));
+            if let Some(l) = ls.first() { return l.material.and_then(|m| colours.get(&m).copied()); }
+        }
+        let ids = e.params.iter().chain(e.type_id.and_then(|t| model.element(t)).map(|t| t.params.iter()).into_iter().flatten());
+        for (_, v) in ids {
+            if let mitcad_rvt::elements::ParamValue::Element(id) = v { if let Some(c) = colours.get(id) { return Some(*c); } }
+        }
+        None
+    };
+    let mut cache = rvt_mesh::Cache::default();
+    let skip = std::collections::HashSet::new();
+    let mut tris_total = 0usize;
+    for e in &model.elements {
+        let why: Option<&'static str> = if e.partition.is_none() { Some("no records") }
+            else if e.is_type { Some("types") }
+            else if e.owner_view.is_some() { Some("view-specific (annotations)") }
+            else if e.class.as_deref() == Some("ElementGroup") { Some("groups") }
+            else if e.unplaced_owner.is_some() { Some("in a group's definition") }
+            else if !e.category.is_some_and(categories::is_model) { Some("not a building element") }
+            else { None };
+        if let Some(w) = why { got.count(w); continue; }
+        let mut tri: Vec<f32> = Vec::new();
+        match rvt_mesh::element_mesh(&model, e.id, &mut cache, &skip) {
+            Some(Ok(m)) => {
+                for t in &m.triangles { for &i in t { let p = m.points[i as usize]; tri.extend(p.iter().map(|&c| c as f32)); } }
+            }
+            _ => {
+                if let Some(ms) = model.meshes.get(&e.id) {
+                    for m in ms { for t in &m.triangles { for &i in t { if let Some(p) = m.points.get(i as usize) { tri.extend(p.iter().map(|&c| (c * FOOT_MM) as f32)); } } } }
+                }
+            }
+        }
+        if tri.is_empty() {
+            // (No geometry kept: a wall or floor from its parameters.)
+            let b = &model.building;
+            let made = b.walls.get(&e.id).and_then(|w| rvt_build::wall(&model, b, w)).or_else(|| b.slabs.get(&e.id).and_then(|s| rvt_build::slab(b, s)));
+            if let Some((p, t)) = made {
+                for t in &t { for &i in t { tri.extend(p[i as usize].iter().map(|&c| c as f32)); } }
+                got.count("built from their parameters");
+            }
+        }
+        if tri.is_empty() { got.count("only a box known (left out)"); continue; }
+        tris_total += tri.len() / 9;
+        if tris_total > 20_000_000 { got.note("too many triangles: the rest are left out"); break; }
+        let level = level_name(e);
+        let name = if level.is_empty() { e.display_name() } else { format!("{level} / {}", e.display_name()) };
+        got.count("elements");
+        got.meshes.push((name, tri, material_of(e), vec![[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]]));
+    }
+    got.count_by("levels", model.levels.len());
+    if got.meshes.is_empty() { got.note("no element with a shape: none the file keeps geometry of, nor walls or floors to build"); }
 }
 
 // ---- .sldprt / .sldasm
@@ -486,6 +564,7 @@ pub fn read_cad(ext: &str, name: &str, bytes: Vec<u8>) -> Vec<u8> {
             Some("inv") => read_inv(f, &mut got),
             Some("3dm") => read_3dm(f, &mut got),
             Some("inside") => read_inside(f, &mut got),
+            Some("rvt") => read_rvt(f, &mut got),
             _ => got.note("no file in it this reader takes"),
         }
     } else if got.notes.is_empty() {

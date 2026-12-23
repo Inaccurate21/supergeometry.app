@@ -41,7 +41,7 @@ export interface AddonPack {
 }
 
 /** Kinds of file the app reads itself: an importer can't take one of these over. */
-const OWN_EXT = new Set(["step", "stp", "stl", "obj", "3mf", "glb", "gltf", "brep", "brp", "fcstd", "f3d", "f3z", "ifc", "dxf", "svg", "dwg", "kicad_pcb", "3dm", "super", "tessel", "png", "jpg", "jpeg", "x_b", "x_t", "xmt_bin", "xmt_txt", "sldprt", "sldasm", "ipt", "iam", "zip", "shapr", "prt", "par", "psm", "jt"]);
+const OWN_EXT = new Set(["step", "stp", "stl", "obj", "3mf", "glb", "gltf", "brep", "brp", "fcstd", "f3d", "f3z", "ifc", "dxf", "svg", "dwg", "kicad_pcb", "3dm", "super", "tessel", "png", "jpg", "jpeg", "x_b", "x_t", "xmt_bin", "xmt_txt", "sldprt", "sldasm", "ipt", "iam", "zip", "shapr", "prt", "par", "psm", "jt", "rvt", "rfa", "rte", "rft"]);
 
 /** Most a pack may hold (bytes, all files together) - a part library, not a disk image. */
 export const PACK_MAX = 50 * 1024 * 1024;

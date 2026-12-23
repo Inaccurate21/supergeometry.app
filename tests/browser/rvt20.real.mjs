@@ -1,0 +1,81 @@
+/**
+ * Etap 20: .rvt / .rfa brought in as a hand does it - File → Insert file, our own small files (tests/fixtures/cad,
+ * written from the MIT reader's own test writers) given to the picker the page opened; what comes of each read off
+ * the page: a building's walls and floor as bodies of their sizes, in their material's colour, in a folder named after
+ * the level, what was left out said in Polish; Ctrl+Z takes it back; a family with nothing to show refused in words;
+ * the house (a wall more).
+ *
+ *   npm run build && npx vite preview --port 5179 &   node tests/browser/rvt20.real.mjs
+ */
+import { join } from "node:path";
+import { open, start, suite, click, sleep, check, idle, ROOT } from "./lib.mjs";
+
+const DIR = join(ROOT, "tests", "fixtures", "cad");
+const FT3 = 304.8 ** 3;
+
+const { browser, page, errors } = await open();
+const t = suite("rvt20");
+t.use(page);
+await start(page);
+
+const bodies = () => page.evaluate(async () => (await window.sg.health()).map((b) => ({ name: b.name, volume: b.volume })));
+const said = () => page.evaluate(() => [...document.querySelectorAll(".toast, #toast, [class*=toast]")].filter((e) => e.getClientRects().length).map((e) => e.innerText.trim()).join(" | "));
+const insert = async (file) => {
+  await click(page, page.locator("button.text-btn", { hasText: "Plik" }).first());
+  await sleep(300);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 15000 }), click(page, "#m-import")]);
+  await chooser.setFiles(file);
+};
+const waitBodies = (n) => page.waitForFunction(async (n) => (await window.sg.health()).length >= n, n, { timeout: 90000, polling: 500 });
+const near = (a, b) => Math.abs(a - b) <= 1e-3 * b;
+
+await t.step(1, "Insert file, building.rvt: two walls and the floor, their sizes, the brick colour, a folder for the level, what was left out said", async () => {
+  await insert(join(DIR, "building.rvt"));
+  await waitBodies(3);
+  await idle(page);
+  const b = await bodies();
+  const v = (id) => b.find((x) => x.name.endsWith(`:${id}`))?.volume ?? 0;
+  check(b.length === 3, `bodies: ${JSON.stringify(b)}`);
+  check(near(v(30), 100 * FT3) && near(v(31), 60 * FT3) && v(32) > 0.9 * 120 * FT3 && v(32) < 120 * FT3, `volumes: ${JSON.stringify(b)}`);
+  check(b.some((x) => x.name === "Ground / Basic Wall:Brick 6:30"), `names: ${b.map((x) => x.name).join(", ")}`);
+  const doc = await page.evaluate(() => { const d = window.sg.app.store.doc; return { colours: Object.values(d.colors ?? {}), folders: (d.folders ?? []).map((f) => [f.name, f.items.length]) }; });
+  check(doc.colours.filter((c) => c === "#c06030").length === 3, `colours: ${doc.colours}`);
+  check(doc.folders.some(([n, k]) => n === "building: Ground" && k === 3), `folders: ${JSON.stringify(doc.folders)}`);
+  const s = await said();
+  check(/elementy budynku: 3/.test(s) && /kondygnacje: 2/.test(s) && /zbudowane z wymiarów: 3/.test(s) && /prostopadłościan obrysu, pominięte: 1/.test(s), `said: ${s}`);
+  return `${b.length} bodies | ${JSON.stringify(doc.folders)} | ${s}`;
+});
+
+await t.step(2, "Ctrl+Z: the building goes again", async () => {
+  await click(page, "canvas");
+  for (let i = 0; i < 4 && (await bodies()).length; i++) {
+    await page.keyboard.press("Control+z");
+    await sleep(1200);
+  }
+  await idle(page);
+  check((await bodies()).length === 0, "still there");
+});
+
+await t.step(3, "Insert file, small.rfa (a family with no shape the file keeps): refused in Polish, nothing brought in", async () => {
+  await insert(join(DIR, "small.rfa"));
+  await sleep(5000);
+  const s = await said();
+  check(/wstawić small\.rfa/.test(s) && /elementu budynku/.test(s) && !/reader|element whose/.test(s), `said: ${s}`);
+  check((await bodies()).length === 0, "something came in");
+  return s;
+});
+
+await t.step(4, "Insert file, house.rvt: a wall more (four bodies), roof, door and window told as left out", async () => {
+  await insert(join(DIR, "house.rvt"));
+  await waitBodies(4);
+  await idle(page);
+  const b = await bodies();
+  check(b.length === 4 && b.some((x) => x.name.endsWith(":45") && near(x.volume, 60 * FT3)), `bodies: ${JSON.stringify(b)}`);
+  const s = await said();
+  check(/pominięte: 4/.test(s), `said: ${s}`);
+  return s;
+});
+
+const failed = t.finish(errors);
+await browser.close();
+process.exit(failed ? 1 : 0);

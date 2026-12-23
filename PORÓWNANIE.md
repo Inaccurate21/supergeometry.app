@@ -113,7 +113,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L4 | `.shapr` (projekty z tabletowego programu CAD) – odczyt z historią | SH | ~ | zrobione 23.12: .shapr – bryły z zapisanych w nim danych XT (sprawdzone na naszym pliku próbnym); bez historii |
 | L5 | `.ipt` / `.iam` z historią | MC, SC | ~ | zrobione 23.12: .ipt (bryły) i .iam w .zip z częściami – komponenty i podzłożenia na miejscach (też lustrzane i skalowane), brakujące części wymienione, ukryte i wygaszone pominięte; bez historii |
 | L6 | `.3dm` z bryłami i blokami | MC, SC | ✓ | zrobione 23.12: .3dm dokładnie – bryły, powierzchnie NURBS z przycięciami i wyciągnięcia jako bryły OCCT, bloki w każdym miejscu wstawienia, kolory, jednostki na mm, siatki jako siatki; plik z samymi siatkami jak dotąd (rhino3dm, z warstwami) |
-| L7 | `.rvt` z kondygnacjami | MC | ✗ | |
+| L7 | `.rvt` z kondygnacjami | MC | ~ | etap 20: elementy jako siatki (geometria z pliku albo ściany/stropy z wymiarów), kondygnacje jako foldery, kolory materiałów; dachy, rodziny bez geometrii i otwory w ścianach jeszcze nie |
 | L8 | `.kicad_pcb` / Gerber jako płytka 3D | MC, SC | ✓ | Plik › Importuj: .kicad_pcb – obrys (linie, łuki, okręgi, prostokąty, wielokąty), grubość, otwory padów i przelotek, elementy jako bloki z pól zajętości na wierzchu i od spodu; Gerbera nie czytamy |
 | L9 | Chmura punktów (`.ply`, `.xyz`, `.e57`): wstaw, wyrównaj, odchyłka od bryły | MC, SC | ✓ | Więcej › Wstaw › Chmura punktów: .xyz/.txt/.csv/.pts/.ply/.e57 (wszystkie skany z pozycją, liczby zmiennoprzecinkowe i skalowane, punkty błędne pominięte), kolory odchyłki, dopasowanie do brył, CSV |
 | L10 | Eksport URDF (robotyka), MJCF, SDF | SC, MC | ✓ | Plik › Eksportuj: URDF, SDF i MJCF z masami i złączami (ZIP z siatkami); sprawdzone w symulatorze fizyki |
@@ -316,7 +316,7 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
-| A. Otwieranie i zapis plików | 12 | 5 | 1 |
+| A. Otwieranie i zapis plików | 12 | 6 | 0 |
 | B. Szkic | 21 | 0 | 0 |
 | C. Bryły | 19 | 0 | 0 |
 | D. Powierzchnie | 8 | 0 | 0 |
@@ -328,7 +328,7 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
 | J. Elementy gotowe i generatory | 7 | 1 | 0 |
 | K. Wygląd, widok, render | 6 | 0 | 0 |
 | L. Praca, historia, ustawienia | 4 | 0 | 0 |
-| **Razem** | **122** | **6** | **1** |
+| **Razem** | **122** | **7** | **0** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.
@@ -342,12 +342,12 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
   inaczej niż w pliku; battery.f3d – brak punktu ściany w pliku.
 
 ### Brak (✗) – według grup
-- **A. Otwieranie i zapis plików**: L7 `.rvt` z kondygnacjami (etap 20)
+- brak
 
 ### Częściowo (~) – według grup
-- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L2 Parasolid XT (bez zapisu), L3 `.prt`/`.par`/JT (nie sprawdzone na prawdziwych plikach), L4 `.shapr` (bez historii), L5 `.ipt`/`.iam` (bez historii)
+- **A. Otwieranie i zapis plików**: L1 `.f3d`/`.f3z` z historią, bez programu źródłowego, L2 Parasolid XT (bez zapisu), L3 `.prt`/`.par`/JT (nie sprawdzone na prawdziwych plikach), L4 `.shapr` (bez historii), L5 `.ipt`/`.iam` (bez historii), L7 `.rvt`/`.rfa` (siatki; bez dachów, otworów i rodzin bez zapisanej geometrii)
 - **J. Elementy gotowe i generatory**: L119 Paczki części do instalacji / biblioteka społeczności
 
 ### Propozycja na następne kroki
-1. Etap 20: L7 `.rvt`/`.rfa`. Etap 21: L1 część 5. Etap 22: pełna symulacja fizyczna.
+1. Etap 21: L1 część 5. Etap 22: pełna symulacja fizyczna.
 2. L119 wspólny katalog paczek; P10, P13 (DO-ZROBIENIA).

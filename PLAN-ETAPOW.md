@@ -151,8 +151,13 @@ Zgoda właściciela 22.12: „rozpisz etapy i rób po kolei, nie przestawaj, nie
   i .iam w .zip z częściami, .ipt, .3dm dokładnie; XT szukany też w .prt/.par/.psm/JT/.shapr. Testy: cad19.test
   (46), przeglądarka cad19 (6/6); files14 dalej 5/5.
 
-## Etap 20 – .rvt/.rfa
-- Kondygnacje jako komponenty, elementy jako bryły (geometria z pliku, zapas: pudełko), materiały jako kolory.
+## Etap 20 – .rvt/.rfa – ZROBIONY 23.12
+- Kondygnacje jako foldery, elementy jako bryły (geometria z pliku, zapas: pudełko), materiały jako kolory.
+- Zrobione: czytnik .rvt/.rfa/.rte/.rft w sg_cad.wasm; element = siatka w mm z geometrii, którą plik przechowuje
+  (B-rep z pliku → trójkąty) albo z siatki zapisanej w rekordzie; gdy pliku brak geometrii – ściany i stropy
+  budowane z wymiarów (linia, grubość typu, wysokość; strop z obrysu z otworami); kolor z materiału warstwy typu;
+  nazwa „kondygnacja / Rodzina:Typ:id”, folder na kondygnację; pominięte (typy, opisy widoków, elementy znane
+  tylko z obrysu) policzone w komunikacie. Testy: rvt20.test (21), przeglądarka rvt20 (4/4).
 
 ## Etap 21 – .f3d część 5
 - Pozostałe kroki osi czasu (lista w DO-ZROBIENIA, P3 część 5), sprawdzane na zbiorze plików z sieci (lokalnie).

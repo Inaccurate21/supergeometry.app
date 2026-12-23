@@ -10,6 +10,9 @@
 //! - inside.prt, inside.par, inside.shapr: made up here to stand for files that carry Parasolid inside them (not
 //!   written by those programs): the cylinder's XT between other bytes; a compound file with a stream of zlib-packed
 //!   XT (the cube); a .zip with the cube in the text form, and the same cube a second time (read once).
+//! - small.rvt, small.rfa: the .rvt reader's test project (an element with a saved mesh: a pyramid) and family;
+//!   building.rvt, house.rvt: its building project (two levels, two walls with a material, a floor with a hole, a
+//!   chair known by its box only) and its house (a roof, a third wall, a door and a window besides).
 //! - sample.3dm: the reader's sample model (cm): a box, a cylinder, a plate with a hole, an extrusion, a mesh, a
 //!   curve, a block placed twice.
 use std::fs;
@@ -60,6 +63,10 @@ fn main() {
     fs::write(out.join("inside.par"), cfb.finish()).unwrap();
     let text = text_form(&mitcad_xt::testdata::version_13_cube(0.01));
     fs::write(out.join("inside.shapr"), mitcad_zip::stored_zip(&[("meta.json", b"{}"), ("bodies/a.x_t", &text), ("history/b.x_t", &text)])).unwrap();
+    fs::write(out.join("small.rvt"), mitcad_rvt::testfile::project()).unwrap();
+    fs::write(out.join("small.rfa"), mitcad_rvt::testfile::family()).unwrap();
+    fs::write(out.join("building.rvt"), mitcad_rvt::testfile::building::project()).unwrap();
+    fs::write(out.join("house.rvt"), mitcad_rvt::testfile::building::house()).unwrap();
     fs::write(out.join("sample.3dm"), mitcad_3dm::testfile::sample()).unwrap();
 }
 

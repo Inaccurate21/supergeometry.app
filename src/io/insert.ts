@@ -50,10 +50,10 @@ export function pickFile(accept: string): Promise<File | null> {
  */
 export const MESH_MAX = 250000;
 /** (A mesh as text is some 250 bytes a triangle; a STEP or 3MF file that large is far more than the engine reads.) */
-const FILE_MAX: Record<string, number> = { shapr: 200, prt: 100, par: 100, psm: 100, jt: 100, x_b: 60, x_t: 60, xmt_bin: 60, xmt_txt: 60, sldprt: 60, sldasm: 60, ipt: 60, iam: 60, zip: 200, "3dm": 100, f3d: 60, f3z: 100, stl: 100, obj: 100, step: 40, stp: 40, "3mf": 40, brep: 40, brp: 40, fcstd: 60, glb: 100, gltf: 100, ifc: 60, dwg: 60 };
+const FILE_MAX: Record<string, number> = { shapr: 200, prt: 100, par: 100, psm: 100, jt: 100, rvt: 300, rfa: 100, rte: 100, rft: 100, x_b: 60, x_t: 60, xmt_bin: 60, xmt_txt: 60, sldprt: 60, sldasm: 60, ipt: 60, iam: 60, zip: 200, "3dm": 100, f3d: 60, f3z: 100, stl: 100, obj: 100, step: 40, stp: 40, "3mf": 40, brep: 40, brp: 40, fcstd: 60, glb: 100, gltf: 100, ifc: 60, dwg: 60 };
 
 /** The CAD files read by the second reader module (kernel/f3dBuild.ts readCad), by extension. */
-export const CAD_EXTS = ["x_b", "x_t", "xmt_bin", "xmt_txt", "sldprt", "sldasm", "ipt", "iam", "shapr", "prt", "par", "psm", "jt"];
+export const CAD_EXTS = ["x_b", "x_t", "xmt_bin", "xmt_txt", "sldprt", "sldasm", "ipt", "iam", "shapr", "prt", "par", "psm", "jt", "rvt", "rfa", "rte", "rft"];
 /** The kinds of model file Insert file takes (and File › Open, as a project of its own). */
 export const PICK = ".step,.stp,.stl,.obj,.3mf,.glb,.gltf,.brep,.brp,.fcstd,.f3d,.f3z,.ifc,.dxf,.svg,.dwg,.kicad_pcb,.3dm," + CAD_EXTS.map((e) => `.${e}`).join(",") + ",.zip";
 
@@ -898,6 +898,7 @@ async function insertCad(app: AppContext, file: File, ext: string): Promise<bool
     return true;
   }
   const tris = got.meshes.reduce((n, m) => n + m.triangles.length / 9, 0);
+  const building = ["rvt", "rfa", "rte", "rft"].includes(ext);
   if (tris > MESH_MAX) {
     app.ui.toast(`Could not insert ${file.name}: it has ${many(tris)} triangles, more than can be brought in (up to ${many(MESH_MAX)}).`, "error");
     return true;
@@ -919,7 +920,7 @@ async function insertCad(app: AppContext, file: File, ext: string): Promise<bool
   got.bodies.forEach((b, i) => b.colour && (colours[steps[i].id] = b.colour));
   for (const m of got.meshes) {
     const flat = Array.from({ length: m.triangles.length / 9 }, (_, t) => [0, 1, 2].map((v) => [m.triangles[t * 9 + v * 3], m.triangles[t * 9 + v * 3 + 1], m.triangles[t * 9 + v * 3 + 2]] as [number, number, number]) as [[number, number, number], [number, number, number], [number, number, number]]);
-    const step = { ...app.store.newIdentity("import", m.name), name: m.name, type: "import" as const, format: "stl" as const, fileName: m.name, data: toBase64(stlOfTriangles(flat)), apart: true, round: true } as Feature;
+    const step = { ...app.store.newIdentity("import", m.name), name: m.name, type: "import" as const, format: "stl" as const, fileName: m.name, data: toBase64(stlOfTriangles(flat)), apart: true, ...(building ? {} : { round: true }) } as Feature;
     steps.push(step);
     if (m.colour) colours[step.id] = m.colour;
   }
@@ -931,11 +932,20 @@ async function insertCad(app: AppContext, file: File, ext: string): Promise<bool
     if (steps.length < 2) return;
     const ids = steps.map((s) => s.id);
     d.historyGroups = [...(d.historyGroups ?? []), { id: `hgroup-${stamp}`, name: title, steps: ids }];
-    d.folders = [...(d.folders ?? []), { id: `folder-${stamp}`, name: title, items: [...ids], fresh: ids }];
+    // (A building's elements: a folder per level, `title: level`; else one folder.)
+    const level = (s: Feature) => (building ? (/^(.+?) \/ /.exec(s.name)?.[1] ?? "") : "");
+    const levels = [...new Set(steps.map(level))];
+    if (levels.length > 1 || (levels.length === 1 && levels[0])) {
+      d.folders = [...(d.folders ?? []), ...levels.map((l, k) => { const items = steps.filter((s) => level(s) === l).map((s) => s.id); return { id: `folder-${stamp}-${k}`, name: l ? `${title}: ${l}` : title, items: [...items], fresh: items }; })];
+    } else d.folders = [...(d.folders ?? []), { id: `folder-${stamp}`, name: title, items: [...ids], fresh: ids }];
   });
   const c = got.counts;
-  const parts = [tr("bodies exact: {0}").replace("{0}", String(got.bodies.length))];
-  if (got.meshes.length) parts.push(tr("meshes: {0}").replace("{0}", String(got.meshes.length)));
+  const parts = building ? [tr("building elements: {0}").replace("{0}", String(got.meshes.length))] : [tr("bodies exact: {0}").replace("{0}", String(got.bodies.length))];
+  if (got.meshes.length && !building) parts.push(tr("meshes: {0}").replace("{0}", String(got.meshes.length)));
+  if (building && c.levels) parts.push(tr("levels: {0}").replace("{0}", String(c.levels)));
+  if (c["built from their parameters"]) parts.push(tr("walls and floors built from their dimensions: {0}").replace("{0}", String(c["built from their parameters"])));
+  if (c["only a box known (left out)"]) parts.push(tr("known only by a box, left out: {0}").replace("{0}", String(c["only a box known (left out)"])));
+  if (c["view-specific (annotations)"]) parts.push(tr("annotations of views, left out: {0}").replace("{0}", String(c["view-specific (annotations)"])));
   if (c.placed) parts.push(tr("components placed: {0}").replace("{0}", String(c.placed)));
   if (c["block instances"]) parts.push(tr("block insertions put in place: {0}").replace("{0}", String(c["block instances"])));
   if (c.hidden) parts.push(tr("hidden, left out: {0}").replace("{0}", String(c.hidden)));
@@ -963,6 +973,8 @@ export function cadRefusal(notes: string[]): string {
   if (n.startsWith("not an assembly that can be read") || n.startsWith("its components could not be read") || n.startsWith("the assembly lists no components")) return "its assembly couldn't be read - it may be damaged, or of a newer kind than this reader knows";
   if (n.startsWith("an assembly's parts are files of their own")) return "an assembly's parts are files of their own: put the assembly and its parts in a .zip and insert that";
   if (n.startsWith("not a .3dm file that can be read")) return "it isn't a .3dm file that can be read";
+  if (n.startsWith("not an .rvt/.rfa file that can be read")) return "it isn't an .rvt/.rfa file that can be read - it may be damaged, or of a newer kind than this reader knows";
+  if (n.startsWith("no element with a shape")) return "it has no building element whose shape the file keeps or that can be built from its parameters";
   if (n.startsWith("not in the .zip: ")) return "its parts are not in the .zip";
   if (n.startsWith("no Parasolid data found inside it")) return "no Parasolid data found inside it (it may keep its bodies packed in a way this reader doesn't know)";
   return notes.length ? "its contents couldn't be read - it may be damaged, or of a newer kind than this reader knows" : "nothing in it to make a body of";
