@@ -10,6 +10,8 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 - [x] Klawiatura numeryczna przy myszy: zostaje + opcja wyłączenia – wishes23 krok 2.
 - [ ] DWG: skojarzenie plików .dwg z aplikacją na Androidzie (nowe APK – zgoda jest), multiodnośniki, multilinie, obrazy rastrowe, arkusze (obszar papieru).
 - [ ] Większy projekt .f3d (plik właściciela, 48 MB, NIE do repozytorium): sprawdzić położenie części i kroki, oraz zacinanie przy obracaniu widoku.
+  - 23.12 sprawdzone poza przeglądarką: 118 brył, czytanie 3 s, budowa 125 s. Każde wystąpienie ma położenie „w miejscu” i pustą ścieżkę komponentu, a podglądowych siatek pliku (do porównania) nie ma ani jednej – czytnik nie rozpoznał drzewa komponentów w tym (nowszym) pliku. Skutek: kopie tego samego komponentu leżą jedna na drugiej (np. 4 identyczne bryły w tym samym miejscu) → „rozjechane”. Do zrobienia: odczyt wystąpień i ich macierzy z MetaStream/BulkStream tego wydania pliku.
+  - Zacinanie: jedna bryła ma 42 MB (.smb), druga 13 MB – do sprawdzenia siatka (liczba trójkątów) i rysowanie 118 brył; kilka ścian „wypełnionych w poprzek krawędzi (niedokładne)”.
 - [ ] Oś czasu (linia kroków projektu) jako opcja do włączenia.
 
 ## Decyzje właściciela 2026-12-21 (sprawy z testów drugiej kolejki)
