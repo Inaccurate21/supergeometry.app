@@ -351,6 +351,7 @@ interface Contact {
 
 const SAMPLES = 700;
 const SLOP = 0.02; // mm: a contact this shallow is not pushed apart
+const MARGIN = 0.1; // mm: a point this near the floor is a contact about to be made
 
 function trianglesOf(part: RigidPart): Float64Array {
   const P = part.positions, I = part.indices;
@@ -432,7 +433,9 @@ function floorContacts(a: Body, floor: number, out: Contact[], most: number): vo
   const found: Contact[] = [];
   for (const s of a.shape.points) {
     const p = toWorld(a, s);
-    if (p[2] < floor) found.push(newContact(a, null, p, [0, 0, 1], floor - p[2]));
+    // (A point a hair over the floor counts too, as a contact not yet made: it lets the part come down onto it but
+    // no further, so a part resting on the floor holds the same contacts step after step and stays still.)
+    if (p[2] < floor + MARGIN) found.push(newContact(a, null, p, [0, 0, 1], floor - p[2]));
   }
   out.push(...thin(found, most));
 }
@@ -536,8 +539,9 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
       const vn = dot(sub(pointSpeed(c.a, c.ra), pointSpeed(c.b, c.rb)), c.n);
       // (A hit faster than a fall of about a millimetre bounces; slower ones settle.)
       const bounceFrom = Math.sqrt(2 * g * 1);
-      const bias = Math.min(300, (0.2 / dt) * Math.max(0, c.depth - SLOP));
-      c.target = Math.max(vn < -bounceFrom ? -e * vn : 0, bias);
+      // (Still apart: it may close the gap this step, no more.)
+      const bias = c.depth < 0 ? c.depth / dt : Math.min(300, (0.2 / dt) * Math.max(0, c.depth - SLOP));
+      c.target = c.depth < 0 ? bias : Math.max(vn < -bounceFrom ? -e * vn : 0, bias);
     }
     for (let it = 0; it < 16; it++)
       for (const c of cs) {
