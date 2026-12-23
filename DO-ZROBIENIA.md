@@ -82,7 +82,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   włączeniu przez użytkownika); dziś jest przycisk asystenta przeglądarkowego (rozszerzenie czyta stronę).
   Do zrobienia: serwer MCP w odbiorniku (stdio) z poleceniami „zbuduj krok”, „zmierz”, „eksportuj”.
 - [x] P14 dalej: podpis paczki – zrobione 23.12: Więcej › Dodatki › „Podpisz paczkę…” zapisuje paczkę (.zip) z plikiem pack.sig (ECDSA P-256 kluczem tego urządzenia, ten sam co przy podpisie projektu; podpis obejmuje skrót SHA-256 każdego pliku paczki); przy instalacji podpis jest sprawdzany – na liście „✔ Podpisane: kto · klucz”, paczka bez podpisu „Bez podpisu” (z ostrzeżeniem), paczka zmieniona po podpisaniu (plik zmieniony, dodany, inne nazwisko) nie jest instalowana. Testy: tests/addons.test.ts 21/21, tests/browser/addons12.real.mjs krok 5.
-- L119 dalej: wspólny katalog paczek w sieci (lista z adresu, pobranie po zgodzie).
+- [x] L119 dalej: katalog paczek z adresu – zrobione 23.12: Więcej › Dodatki › „Paczki z katalogu…”: wpisany adres listy JSON ({name, packs:[{name, version, author, about, file, sha256?}]}) czytany dopiero wtedy; plik paczki względny do adresu katalogu lub pełny https; paczka pobierana dopiero po wybraniu i zgodzie („Pobierz i zainstaluj”), sprawdzana SHA-256 z katalogu i podpisem paczki; adresy zapamiętane. Uwaga: w wersji przeglądarkowej (nagłówek CSP na Netlify) da się czytać tylko z raw.githubusercontent.com i własnego adresu – szerzej wymagałoby zmiany CSP (do decyzji). Testy: tests/addons.test.ts 26/26, addons12.real krok 6.
 - P4 dodatek do programu źródłowego plików .f3d (eksport biblioteki) – wymaga tego programu do prób.
 - Analiza przepływu powietrza (pomysł właściciela).
 

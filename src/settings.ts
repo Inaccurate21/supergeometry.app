@@ -203,6 +203,8 @@ export interface Settings {
   signName?: string;
   /** Points of a scan shown at most (Insert › Point cloud; huge: all of them). */
   cloudPoints?: number;
+  /** Add-on catalogues read (their addresses, the last first). */
+  addonCatalogs?: string[];
   /** Scripts kept on this device (More → Scripts): each a name and its code. */
   scripts: { name: string; code: string }[];
   /** Laser / Cut Layout's last settings: sheet, gaps, kerf, machine. */

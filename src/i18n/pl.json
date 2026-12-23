@@ -10330,5 +10330,21 @@
  "Sign a pack": "Podpisz paczkę",
  "the pack was changed after it was signed": "paczka została zmieniona po podpisaniu",
  "Points shown": "Pokazane punkty",
- "All of them": "Wszystkie"
+ "All of them": "Wszystkie",
+ "Packs from a catalogue…": "Paczki z katalogu…",
+ "A list of packs at a web address (JSON): read when you ask, each pack downloaded only when you pick it": "Lista paczek pod adresem w sieci (JSON): czytana, gdy o to poprosisz; każda paczka pobierana dopiero po jej wybraniu",
+ "the address answered": "adres odpowiedział",
+ "Catalogue": "Katalog",
+ "Install from the catalogue": "Instalacja z katalogu",
+ "{0} is downloaded from {1} and installed on this device.": "{0} zostanie pobrana z {1} i zainstalowana na tym urządzeniu.",
+ "Download and install": "Pobierz i zainstaluj",
+ "Packs from a catalogue": "Paczki z katalogu",
+ "Address of the catalogue (JSON)": "Adres katalogu (JSON)",
+ "The list is read from this address now; nothing of yours is sent. On the web version only addresses on raw.githubusercontent.com can be read.": "Lista zostanie teraz odczytana spod tego adresu; nic Twojego nie jest wysyłane. W wersji przeglądarkowej da się czytać tylko adresy na raw.githubusercontent.com.",
+ "Can't read the catalogue": "Nie można odczytać katalogu",
+ "not a web address": "to nie jest adres w sieci",
+ "the catalogue is not valid JSON": "katalog nie jest poprawnym JSON",
+ "the catalogue has no list of packs": "katalog nie ma listy paczek",
+ "the catalogue lists no packs": "katalog nie wymienia żadnej paczki",
+ "the downloaded pack is not the one the catalogue lists (its SHA-256 differs)": "pobrana paczka to nie ta, którą wymienia katalog (inny SHA-256)"
 }

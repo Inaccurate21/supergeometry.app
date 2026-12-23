@@ -4,7 +4,8 @@
  * 2. its command run: the steps it describes come into History, and one Undo takes them all back;
  * 3. its part inserted: the part's body comes into the model;
  * 4. after the page is opened again the pack is still there; Remove the pack: gone;
- * 5. Sign a pack… writes it with a pack.sig; installed, who signed it is shown; changed afterwards, it is refused.
+ * 5. Sign a pack… writes it with a pack.sig; installed, who signed it is shown; changed afterwards, it is refused;
+ * 6. Packs from a catalogue…: a list at an address (served by this machine), a pack picked, agreed to, installed.
  * The app is read from the page (read only); taps are real. The pack is a file given to the file window.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/addons12.real.mjs
@@ -83,6 +84,7 @@ const win = () => P().locator(".addons-win").first();
 const rows = () => P().evaluate(() => [...document.querySelectorAll(".addons-win .addons-row, .addons-win .addons-pack-head .inspect-name")].map((b) => b.innerText.trim()));
 const bracket = `const s = sketch("XY"); s.rect(0, 0, 40, 20); extrude(s, 3);`;
 let pin = "";
+let signedPack = null;
 
 await t.step(1, "Install a pack: listed with its command and part", async () => {
   await desk();
@@ -169,7 +171,45 @@ await t.step(5, "Sign a pack: written with this device's signature; installed - 
   const listed = await rows();
   check(/zmieniona po podpisaniu/.test(toasts) && !listed.some((x) => /Zmienione/.test(x)), `changed pack: ${toasts}; listed ${JSON.stringify(listed)}`);
   await P().screenshot({ path: join(SHOTS, "addons12-signed.png") });
+  signedPack = signed;
   return `${line}; changed pack refused`;
+});
+
+await t.step(6, "Packs from a catalogue: the address typed, the list read, a pack picked, agreed to, downloaded and installed", async () => {
+  // The catalogue and its pack are served by this machine itself (the app's own address): nothing goes out.
+  const base = new URL((await import("./lib.mjs")).URL);
+  const served = [];
+  await P().route(`${base.origin}/katalog-test/**`, (r) => {
+    const u = new URL(r.request().url());
+    served.push(u.pathname);
+    if (u.pathname.endsWith("katalog.json"))
+      return r.fulfill({ contentType: "application/json", body: JSON.stringify({ name: "Katalog próbny", packs: [{ name: "Podpisane z katalogu", version: "2.0", author: "Tester", file: "paczki/podpisane.signed.zip" }] }) });
+    if (u.pathname.endsWith("podpisane.signed.zip")) return r.fulfill({ contentType: "application/zip", body: Buffer.from(signedPack) });
+    return r.fulfill({ status: 404, body: "" });
+  });
+  await click(P(), win().locator(".addons-catalog-pack, button", { hasText: "Paczki z katalogu" }).first());
+  await P().locator("form.dialog", { hasText: "Adres katalogu" }).waitFor({ state: "visible", timeout: 10000 });
+  await sleep(300);
+  await P().keyboard.press("Control+a");
+  await P().keyboard.type(`${base.origin}/katalog-test/katalog.json`);
+  await P().keyboard.press("Enter");
+  await win().locator(".addons-catalog-row").first().waitFor({ state: "visible", timeout: 15000 });
+  const listed = await win().locator(".addons-catalog-row").allInnerTexts();
+  const before = served.length;
+  await click(P(), win().locator(".addons-catalog-get").first());
+  // Asked first: nothing is downloaded until agreed.
+  await P().locator(".dialog:visible", { hasText: "Instalacja z katalogu" }).waitFor({ state: "visible", timeout: 10000 });
+  const askedBefore = served.length === before;
+  await click(P(), P().locator(".dialog:visible button", { hasText: "Pobierz i zainstaluj" }).first());
+  await P().waitForFunction(() => [...document.querySelectorAll(".addons-win .addons-pack-head .inspect-name")].some((e) => /Podpisane/.test(e.textContent)), null, { timeout: 15000 });
+  const signedLine = await P().evaluate(() => [...document.querySelectorAll(".addons-win .addons-signed.on")].map((e) => e.textContent.trim()).join(" | "));
+  const kept = await P().evaluate(() => JSON.parse(localStorage.getItem("supergeometry.settings.v1") ?? "{}").addonCatalogs);
+  await P().screenshot({ path: join(SHOTS, "addons12-catalog.png") });
+  check(listed.some((x) => /Podpisane z katalogu 2\.0 · Tester/.test(x)), `listed ${JSON.stringify(listed)}`);
+  check(askedBefore && served.filter((x) => x.endsWith(".zip")).length === 1, `served ${JSON.stringify(served)}; asked before downloading: ${askedBefore}`);
+  check(/Tester/.test(signedLine), `installed, signed: ${signedLine}`);
+  check(Array.isArray(kept) && kept[0].endsWith("/katalog-test/katalog.json"), `the address kept: ${JSON.stringify(kept)}`);
+  return `listed ${listed.length}; served ${served.join(", ")}; ${signedLine}`;
 });
 
 if (D) await D.browser.close();

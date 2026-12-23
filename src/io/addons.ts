@@ -134,6 +134,73 @@ export async function parsePack(fileName: string, bytes: Uint8Array): Promise<Ad
   return { id: slug(packName), name: packName, version: text(m.version, 20), author: text(m.author, 80), about: text(m.about, 400), commands, parts, ...(importers.length ? { importers } : {}), ...(sig.state === "good" ? { signed: { by: sig.by, at: sig.at, fingerprint: sig.fingerprint } } : {}) };
 }
 
+// ------------------------------------------------------------------ a catalogue of packs (a list at an address)
+
+/**
+ * A catalogue: a JSON list of packs at an address the person typed - read only when they ask, each pack fetched only
+ * when they pick it (and agree). Its form:
+ *
+ *   { "name": "Shelf parts", "packs": [{ "name": "Fittings", "version": "1.2", "author": "…", "about": "…",
+ *       "file": "fittings.signed.zip", "sha256": "…(optional)" }] }
+ *
+ * "file" is a ZIP (a pack), relative to the catalogue's address or a full https address.
+ */
+export interface CatalogEntry {
+  name: string;
+  version?: string;
+  author?: string;
+  about?: string;
+  /** The pack's full address. */
+  url: string;
+  sha256?: string;
+}
+export interface Catalog {
+  name: string;
+  packs: CatalogEntry[];
+}
+
+/** A catalogue's text read (from `base`, its own address): what is wrong said in words. */
+export function parseCatalog(json: string, base: string): Catalog {
+  let m: Record<string, unknown>;
+  try {
+    m = JSON.parse(json);
+  } catch {
+    throw new Error("the catalogue is not valid JSON");
+  }
+  if (!m || typeof m !== "object" || !Array.isArray(m.packs)) throw new Error("the catalogue has no list of packs");
+  const packs: CatalogEntry[] = [];
+  for (const raw of m.packs as unknown[]) {
+    if (!raw || typeof raw !== "object") continue;
+    const e = raw as Record<string, unknown>;
+    const name = text(e.name, 80);
+    const file = text(e.file, 500);
+    if (!name || !file) continue;
+    let url: URL;
+    try {
+      url = new URL(file, base);
+    } catch {
+      continue;
+    }
+    // (Only web addresses: no file:, data: or javascript: from a list someone else wrote.)
+    if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+    const sha = typeof e.sha256 === "string" && /^[0-9a-f]{64}$/i.test(e.sha256) ? e.sha256.toLowerCase() : undefined;
+    packs.push({ name, version: text(e.version, 20), author: text(e.author, 80), about: text(e.about, 400), url: url.href, ...(sha ? { sha256: sha } : {}) });
+  }
+  if (!packs.length) throw new Error("the catalogue lists no packs");
+  return { name: text(m.name, 80) ?? new URL(base).host, packs };
+}
+
+/** A pack fetched from a catalogue entry: checked against its SHA-256 (when the catalogue gives one), then read. */
+export async function packFromCatalog(e: CatalogEntry, get: (url: string) => Promise<Uint8Array>): Promise<AddonPack> {
+  const bytes = await get(e.url);
+  if (e.sha256) {
+    const h = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>));
+    const hex = [...h].map((x) => x.toString(16).padStart(2, "0")).join("");
+    if (hex !== e.sha256) throw new Error("the downloaded pack is not the one the catalogue lists (its SHA-256 differs)");
+  }
+  return parsePack(e.url.replace(/[?#].*$/, "").replace(/^.*\//, "") || "pack.zip", bytes);
+}
+
 // ------------------------------------------------------------------ kept on this device (IndexedDB)
 
 const DB = "sg-addons";

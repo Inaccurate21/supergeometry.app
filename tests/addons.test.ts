@@ -2,7 +2,7 @@
 // And a pack's command run as a script (src/scripting/script.ts) makes the steps it describes.
 import { zipSync, strToU8, strFromU8 } from "fflate";
 import { fingerprint, signPack } from "../src/io/signing";
-import { parsePack } from "../src/io/addons";
+import { packFromCatalog, parseCatalog, parsePack } from "../src/io/addons";
 import { runScript, scriptContext } from "../src/scripting/script";
 import { emptyDoc } from "../src/doc/types";
 import { check, done } from "./kit";
@@ -70,6 +70,25 @@ ok(await fails("x.zip", strToU8("plain text"), /ZIP/), "not a ZIP: said");
   ok(await fails("s.zip", withSig({}, other), /changed after it was signed/), "the signer's name changed: refused");
   const folder = await parsePack("f.zip", zip({ "p/pack.json": strFromU8(files.get("pack.json")!), "p/b.js": bracket, "p/pack.sig": await signPack(new Map([["p/pack.json", files.get("pack.json")!], ["p/b.js", files.get("b.js")!]]), keys, "Kuba") }));
   ok(folder.signed?.by === "Kuba", "signed in the pack's folder");
+}
+
+// A catalogue of packs (L119): read from its address, files relative to it, only web addresses; a pack checked by its SHA-256.
+{
+  const c = parseCatalog(JSON.stringify({ name: "Okucia", packs: [{ name: "A", version: "1", file: "a.zip" }, { name: "B", file: "https://other.example/b.zip" }, { name: "Bad", file: "javascript:alert(1)" }, { name: "NoFile" }, { file: "x.zip" }] }), "https://raw.githubusercontent.com/me/packs/main/catalogue.json");
+  ok(c.name === "Okucia" && c.packs.length === 2 && c.packs[0].url === "https://raw.githubusercontent.com/me/packs/main/a.zip" && c.packs[1].url === "https://other.example/b.zip", `catalogue: ${JSON.stringify(c.packs.map((p) => p.url))}`);
+  let said = "";
+  try { parseCatalog("{nope", "https://x.example/c.json"); } catch (e) { said = (e as Error).message; }
+  ok(/not valid JSON/.test(said), `bad JSON: ${said}`);
+  try { parseCatalog(JSON.stringify({ packs: [{ name: "Bad", file: "data:text/plain,x" }] }), "https://x.example/c.json"); said = ""; } catch (e) { said = (e as Error).message; }
+  ok(/lists no packs/.test(said), `only data: addresses: ${said}`);
+  const bytes = zip({ "pack.json": JSON.stringify({ name: "From the list", commands: [{ name: "B", script: "b.js" }] }), "b.js": bracket });
+  const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  const asked: string[] = [];
+  const get = async (u: string) => (asked.push(u), bytes);
+  const p = await packFromCatalog({ name: "From the list", url: "https://x.example/p/from.zip", sha256: sha }, get);
+  ok(p.name === "From the list" && asked[0] === "https://x.example/p/from.zip", `fetched ${asked.join(", ")}: ${p.name}`);
+  try { await packFromCatalog({ name: "X", url: "https://x.example/p/from.zip", sha256: "0".repeat(64) }, get); said = ""; } catch (e) { said = (e as Error).message; }
+  ok(/SHA-256 differs/.test(said), `a different file than listed: ${said}`);
 }
 
 const r = runScript(pack.commands[0].code, scriptContext(emptyDoc(), [], {}));

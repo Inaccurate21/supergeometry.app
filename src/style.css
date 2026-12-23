@@ -14299,3 +14299,6 @@ body.d2-on #toast {
 .cloud-image { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; background: none; border: 1px solid var(--line, #ccc); border-radius: 6px; cursor: pointer; font-size: 11px; }
 .cloud-count-opts { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .cloud-count-opt.on { outline: 1px solid var(--accent, #4a8cff); }
+.addons-buttons { flex-wrap: wrap; }
+.addons-catalog:not(:empty) { margin: 0 0 8px; padding: 6px; border: 1px solid var(--line, #333); border-radius: 8px; }
+.addons-catalog-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
