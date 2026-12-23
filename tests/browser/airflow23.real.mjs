@@ -177,6 +177,45 @@ await t.step(4, "Print Orientation and Compare say what they found on the screen
   return `orientation: ${orient.slice(0, 2).join(" | ")}; compare: ${compare.join(" | ")}`;
 });
 
+
+await t.step(5, "Laser / nesting and 2.5D Milling say their summary (parts on sheets, cut length; pockets, passes, time) in the small window at the side", async () => {
+  const c = await P.locator("canvas#view").boundingBox();
+  const notes = () => P.evaluate(() => [...document.querySelectorAll(".tool-notes-card .result-line")].filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()));
+  const open = async (name) => {
+    if (!(await P.evaluate(() => (window.sg.state().selection ?? []).length))) {
+      await clickAt(P, c.x + c.width / 2, c.y + c.height / 2);
+      await sleep(300);
+      await click(P, P.locator("button:visible", { hasText: /Cała bryła/ }).first());
+      await sleep(400);
+    }
+    await click(P, P.locator("button.sn-word:visible, button.sn-verb:visible", { hasText: /^\s*Utwórz/ }).first());
+    await sleep(400);
+    await click(P, P.locator("button:visible", { hasText: new RegExp(`^\\s*${name}`) }).first());
+    await sleep(800);
+    // (Started with nothing picked: it asks for the model to be tapped.)
+    if (await P.locator("button:visible", { hasText: /kliknij model/ }).count()) {
+      await clickAt(P, c.x + c.width / 2, c.y + c.height / 2);
+      await sleep(400);
+    }
+    await sleep(2000);
+  };
+  await open("Laser");
+  await P.waitForFunction(() => document.querySelectorAll(".tool-notes-card .result-line").length > 0, null, { timeout: 30000 }).catch(() => {});
+  const laser = await notes();
+  const laserTool = await P.evaluate(() => window.sg.state().tool);
+  await P.screenshot({ path: join(SHOTS, "airflow23-laser.png") });
+  await P.keyboard.press("Escape");
+  await sleep(600);
+  await open("Frezowanie 2.5D");
+  await P.waitForFunction(() => document.querySelectorAll(".tool-notes-card .result-line").length > 0, null, { timeout: 30000 }).catch(() => {});
+  const mill = await notes();
+  await P.keyboard.press("Escape");
+  await sleep(600);
+  check(laser.length > 0 && laser.some((n) => /\d/.test(n)), `Laser notes (${laserTool}): ${JSON.stringify(laser)}`);
+  check(mill.length > 0 && mill.some((n) => /\d/.test(n)), `Milling notes: ${JSON.stringify(mill)}`);
+  return `laser: ${laser.join(" | ")}; milling: ${mill.join(" | ")}`;
+});
+
 const failed = t.finish([]);
 await D.browser.close();
 process.exit(failed ? 1 : 0);
