@@ -7,6 +7,7 @@ import type { ConstraintType, PointRef, SketchConstraint, SketchEntity, Vec2 } f
 import { arcFrom3, entityCorners, entityPolylines, splineSpanAt } from "./curves";
 import { mirrorXf, offsetEntity, transformEntity } from "./edit";
 import { arrangement } from "./regions";
+import { blockXf } from "./repeat";
 
 // ------------------------------------------------------------- parameters
 
@@ -520,7 +521,7 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
       const k = E(1);
       const how = c.how;
       if (!o || !k || !how) return [];
-      const want = how.mirror ? transformEntity(o, mirrorXf(how.mirror[0], how.mirror[1])) : how.offset !== undefined ? offsetEntity(o, how.offset) : null;
+      const want = how.block ? transformEntity(o, blockXf(how.block.base, how.block)) : how.mirror ? transformEntity(o, mirrorXf(how.mirror[0], how.mirror[1])) : how.offset !== undefined ? offsetEntity(o, how.offset) : null;
       if (!want) return [];
       if (how.loose) {
         // A piece of an offset outline: on the original's offset (its ends are its neighbours' business).

@@ -424,6 +424,38 @@ await item(3, "Szkic › Utwórz blok, Wstaw kopię ×2, oryginał zmieniony –
   return `a circle made a block, two copies placed by taps; the original made Ø 20: all three Ø ${after.map((c) => r2(2 * c.radius)).join("/")}; "${t1.trim()}" "${t2.trim()}"`;
 });
 
+// Etap 23: a block's copy twice as big, and mirrored -------------------------------------------------------------------
+await item(7, "Szkic › Utwórz blok › Skala kopii 2, Kopia odbita › kopia wstawiona", async () => {
+  const m = await draw(["Rysuj", "Okrąg"], [[30, 34], [35, 34]]);
+  await noTool();
+  const c0 = m.find((e) => e.kind === "circle");
+  check(c0 && near(c0.radius, 5, 0.01), `circle ${JSON.stringify(c0)}`);
+  await at(35, 34, 600);
+  await clickText("Utwórz blok");
+  await sleep(400);
+  // (The block placed by the middle of its box: the circle's middle, 30,34.)
+  await val("Skala kopii", 2);
+  await clickText("Kopia odbita");
+  await sleep(300);
+  await at(80, 10, 1200);
+  const circles = (await ents()).filter((e) => e.kind === "circle");
+  const copy = circles.find((e) => e.id !== c0.id);
+  check(circles.length === 2 && copy && near(copy.radius, 10, 0.02) && dist(copy.center, [80, 10]) < 0.05, `circles ${JSON.stringify(circles)}`);
+  await P().keyboard.press("Escape");
+  await sleep(400);
+  await noTool();
+  // The original made Ø 8: the copy, twice as big, Ø 16.
+  await at(35, 34, 600);
+  await val("Średnica", 8);
+  await sleep(600);
+  const after = (await ents()).filter((e) => e.kind === "circle");
+  const c2 = after.find((e) => e.id !== c0.id);
+  check(c2 && near(c2.radius, 8, 0.02), `radii ${after.map((c) => r2(c.radius)).join(", ")}`);
+  const en = await english();
+  check(!en, `English: ${en}`);
+  return `copy Ø ${r2(2 * copy.radius)} at ${copy.center.map(r2)}; the original Ø 8 → the copy Ø ${r2(2 * c2.radius)}`;
+});
+
 // L34: projected onto a cylinder ------------------------------------------------------------------------------------
 await item(4, "Szkic na XZ › linia › Rzuć na bryłę (bok walca)", async () => {
   await cylinder();

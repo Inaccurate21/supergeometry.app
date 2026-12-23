@@ -253,7 +253,7 @@ export interface SketchConstraint {
    * The copy stays that as the original changes. `loose`: a piece of an offset outline, trimmed to meet its
    * neighbours - it stays on the original's offset, its ends where its neighbours put them.
    */
-  how?: { offset?: number; mirror?: [Vec2, Vec2]; loose?: boolean };
+  how?: { offset?: number; mirror?: [Vec2, Vec2]; loose?: boolean; block?: BlockPlace & { base: Vec2 } };
   /** dim / distance: where its text was dragged to (sketch units) - the dimension line runs through it, as in Fusion. */
   place?: Vec2;
   /**
@@ -344,6 +344,16 @@ export interface SketchRef {
 }
 
 /** A sketch pattern that follows its count (a pattern made with a plain number is only its copies). */
+/** Where a copy of a sketch block goes: its base point at `at`, turned `rot` degrees, `scale` times as big, mirrored first. */
+export interface BlockPlace {
+  at: Vec2;
+  rot: number;
+  /** As big as the block times this (1 when left out). */
+  scale?: number;
+  /** Mirrored across the line through its base point along the sketch's X, before it is turned. */
+  flip?: boolean;
+}
+
 export interface SketchRepeat {
   id: string;
   /** The curves repeated. */
@@ -363,7 +373,7 @@ export interface SketchRepeat {
   /** A block: its name, the point it is placed by, and each copy's place (its base point goes there, turned by `rot` degrees). */
   name?: string;
   base?: Vec2;
-  places?: { at: Vec2; rot: number }[];
+  places?: BlockPlace[];
 }
 
 /** A closed shape of a sketch filled with a pattern (Fill Pattern). */

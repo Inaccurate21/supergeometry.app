@@ -1,0 +1,50 @@
+// Etap 23 (the rest of DO-ZROBIENIA): sketch blocks' copies scaled and mirrored, and still following the block.
+//
+//   npx tsx tests/rest23.test.ts
+import type { SketchConstraint, SketchEntity, Vec2 } from "../src/doc/types";
+import { applyRepeats, makeBlock, placeBlock } from "../src/sketch/repeat";
+import { solve } from "../src/sketch/constraints";
+import { check, done } from "./kit";
+
+const d2 = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+type Circle = Extract<SketchEntity, { kind: "circle" }>;
+type Line = Extract<SketchEntity, { kind: "line" }>;
+
+{
+  const ents: SketchEntity[] = [
+    { id: "c1", kind: "circle", center: [10, 0], radius: 3 },
+    { id: "l1", kind: "line", a: [5, -5], b: [15, -2] },
+  ];
+  let blk = makeBlock("b1", "Block 1", ["c1", "l1"], [10, -2]);
+  blk = placeBlock(blk, [50, 20], 0, 2); // twice as big
+  blk = placeBlock(blk, [0, 60], 0, 1, true); // mirrored across the X line through its base
+  blk = placeBlock(blk, [-40, 0], 90, 0.5, true); // mirrored, half size, turned 90°
+  check("a copy as big as asked keeps its scale in the block; a plain one has none", blk.places![0].scale === 2 && !blk.places![0].flip && blk.places![1].flip === true && blk.places![1].scale === undefined);
+  const made = applyRepeats(ents, [], [blk], true)!;
+  const get = <T extends SketchEntity>(id: string) => made.entities.find((e) => e.id === id) as T;
+  const c1 = get<Circle>("rp-b1-1-0"), l1 = get<Line>("rp-b1-1-1");
+  check("scaled ×2: the circle radius 6, its middle twice as far from the base point (at 50,20 + 0,4)", Math.abs(c1.radius - 6) < 1e-9 && d2(c1.center, [50, 24]) < 1e-9, JSON.stringify(c1));
+  check("…its line twice as long", Math.abs(d2(l1.a, l1.b) - 2 * Math.hypot(10, 3)) < 1e-9);
+  const c2 = get<Circle>("rp-b1-2-0"), l2 = get<Line>("rp-b1-2-1");
+  check("mirrored: the circle's middle as far under the base point as it was over (0, 58)", d2(c2.center, [0, 58]) < 1e-9 && Math.abs(c2.radius - 3) < 1e-9, JSON.stringify(c2));
+  check("…the line's slope turned over (it rose to the right, now it falls)", (l2.b[1] - l2.a[1]) * (l2.b[0] - l2.a[0]) < 0, JSON.stringify(l2));
+  const c3 = get<Circle>("rp-b1-3-0");
+  // (0, 2) from the base: mirrored (0, -2), half (0, -1), turned 90° → (1, 0).
+  check("mirrored, half size, turned 90°: the circle's middle at (-39, 0), radius 1.5", d2(c3.center, [-39, 0]) < 1e-9 && Math.abs(c3.radius - 1.5) < 1e-9, JSON.stringify(c3));
+  check("the scaled and mirrored copies are tied to the block (follow links), the rest as before", made.constraints.filter((c) => c.type === "follow" && c.how?.block).length === 6, JSON.stringify(made.constraints.map((c) => c.type)));
+
+  // Edit once: the block's circle made radius 5 - each copy follows, at its own scale.
+  const bigger = made.entities.map((e) => (e.id === "c1" ? { ...e, radius: 5 } : e));
+  const fixed: SketchConstraint[] = [...made.constraints, { id: "f", type: "dim", curves: ["c1"], prop: "radius", value: 5 } as unknown as SketchConstraint];
+  const sv = solve(bigger, fixed);
+  const r = [1, 2, 3].map((k) => (sv.entities.find((e) => e.id === `rp-b1-${k}-0`) as Circle).radius);
+  check("edit once: the block's circle radius 5 - copies 10, 5 and 2.5", Math.abs(r[0] - 10) < 1e-6 && Math.abs(r[1] - 5) < 1e-6 && Math.abs(r[2] - 2.5) < 1e-6, `${r} ok=${sv.ok}`);
+  // The block's line end moved: the mirrored copy's end moves the mirrored way.
+  const ln = sv.entities.find((e) => e.id === "l1") as Line;
+  const moved = sv.entities.map((e) => (e.id === "l1" ? { ...ln, b: [15, 2] as Vec2 } : e));
+  const sv2 = solve(moved, [...fixed, { id: "fx", type: "fix", pts: [{ e: "l1", p: "b" }], at: [15, 2] } as unknown as SketchConstraint]);
+  const m = sv2.entities.find((e) => e.id === "rp-b1-2-1") as Line;
+  check("…the block's line end moved up to (15, 2): the mirrored copy's end goes down, to (5, 56)", d2(m.b, [5, 56]) < 1e-5, JSON.stringify(m));
+}
+
+done();

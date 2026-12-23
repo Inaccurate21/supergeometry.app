@@ -43,7 +43,9 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 ## Z etapu 15 – większe (przeniesione 23.12)
 - [ ] Splajn: węzły ustawiane ręcznie (dziś stopień 5 z równymi węzłami) i uchwyty kierunku jako wiązania (dziś
       kropki przeciągane; wymiar kąta/długości uchwytu – nie).
-- [ ] Bloki: skala kopii i odbicie lustrzane (dziś przesunięcie i obrót); lista bloków szkicu w osobnym oknie.
+- [x] Bloki: skala kopii i odbicie lustrzane – zrobione 23.12 (etap 23: „Skala kopii” i „Kopia odbita” przy wstawianiu;
+      kopia dalej idzie za blokiem, w swojej skali i odbiciu).
+- [ ] Bloki: lista bloków szkicu w osobnym oknie.
 - [ ] Rzut na bryłę: wzdłuż wybranego kierunku i na najbliższy punkt (dziś wzdłuż normalnej szkicu, strona bliższa
       lub dalsza); krzywa idąca za bryłą przy jej zmianie (dziś liczona raz).
 - [ ] Komponenty z jednego szkicu: osobna grubość dla każdego kształtu w oknie (dziś jedna dla wszystkich).

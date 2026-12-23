@@ -5,8 +5,8 @@
 // The copies are curves of the sketch, each tied to its original by the same "pattern" link a plain pattern's
 // copies have - named for their pattern, "rp-<pattern>-<copy>-<curve>", their links "rpc-...".
 
-import type { SketchConstraint, SketchEntity, SketchRepeat } from "../doc/types";
-import { rotateXf, transformEntity, translateXf } from "./edit";
+import type { BlockPlace, SketchConstraint, SketchEntity, SketchRepeat } from "../doc/types";
+import { rotateXf, transformEntity, translateXf, type Xf } from "./edit";
 
 export const REPEAT_PREFIX = "rp-";
 const LINK_PREFIX = "rpc-";
@@ -79,9 +79,22 @@ export function makeBlock(id: string, name: string, src: string[], base: [number
   return { id, kind: "place", name, src, base, places: [], count: 1, countExpr: "1" };
 }
 
-/** The block with one more copy, its base point at `at`, turned `rot` degrees. */
-export function placeBlock(r: SketchRepeat, at: [number, number], rot = 0): SketchRepeat {
-  const places = [...(r.places ?? []), { at, rot }];
+/** A block copy's motion of the plane: p ↦ at + R(rot) · scale · (flip) · (p − base). */
+export function blockXf(base: [number, number], pl: BlockPlace): Xf {
+  const t = (pl.rot * Math.PI) / 180;
+  const [c, s] = [Math.cos(t), Math.sin(t)];
+  const k = pl.scale ?? 1;
+  return (p) => {
+    const x = (p[0] - base[0]) * k;
+    const y = (p[1] - base[1]) * k * (pl.flip ? -1 : 1);
+    return [pl.at[0] + c * x - s * y, pl.at[1] + s * x + c * y];
+  };
+}
+
+/** The block with one more copy, its base point at `at`, turned `rot` degrees (scaled and mirrored, if asked). */
+export function placeBlock(r: SketchRepeat, at: [number, number], rot = 0, scale = 1, flip = false): SketchRepeat {
+  const pl: BlockPlace = { at, rot, ...(Math.abs(scale - 1) > 1e-9 ? { scale } : {}), ...(flip ? { flip: true } : {}) };
+  const places = [...(r.places ?? []), pl];
   return { ...r, places, count: places.length + 1, countExpr: String(places.length + 1) };
 }
 
@@ -101,6 +114,15 @@ export function repeatCurves(entities: SketchEntity[], r: SketchRepeat): { curve
       const id = `${REPEAT_PREFIX}${r.id}-${k}-${i}`;
       const base = { id: `${LINK_PREFIX}${r.id}-${k}-${i}`, type: "pattern" as const, curves: [e.id, id], ...(e.kind === "ellipse" ? { lean: true } : {}) };
       if (r.kind === "place") {
+        const pl = r.places?.[k - 1];
+        if (pl && (pl.flip || (pl.scale !== undefined && Math.abs(pl.scale - 1) > 1e-9))) {
+          // Scaled or mirrored: not a shift or a turn, so tied by the same link a mirrored copy has - it is the
+          // original moved that way, as the original is now.
+          const b = r.base ?? [0, 0];
+          curves.push({ ...transformEntity(e, blockXf(b, pl), true), id });
+          links.push({ id: base.id, type: "follow", curves: [e.id, id], how: { block: { ...pl, base: b } } });
+          return;
+        }
         const m = placeMotion(r, k);
         if (!m) return;
         const xf = m.turn ? rotateXf(m.at, (m.turn * Math.PI) / 180) : translateXf(m.at[0], m.at[1]);

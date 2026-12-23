@@ -1188,6 +1188,9 @@ export class SketchTool implements Tool {
   private blockPlace: string | null = null;
   /** How far each new copy of a block is turned (degrees). */
   private blockRot = 0;
+  /** How big each new copy of a block is (1: as the block), and whether it is mirrored. */
+  private blockScale = 1;
+  private blockFlip = false;
 
   /** The block a curve is of (an original or a copy), if any. */
   private blockOf(id: string): SketchRepeat | undefined {
@@ -1204,6 +1207,8 @@ export class SketchTool implements Tool {
       return [
         { type: "button", label: waiting ? "Place a copy: tap where it goes" : "Place a copy", icon: "copy", onClick: () => this.startBlockPlace(b.id) } as PanelItem,
         { type: "number", label: "Copy turned by", value: this.blockRot, kind: "angle", onInput: (v: number) => void (this.blockRot = v) } as PanelItem,
+        { type: "number", label: "Copy scale", value: this.blockScale, kind: "number", min: 0.001, onInput: (v: number) => void (v > 0 && (this.blockScale = v)) } as PanelItem,
+        { type: "toggle", label: "Copy mirrored", value: this.blockFlip, onChange: (v: boolean) => void (this.blockFlip = v) } as PanelItem,
         { type: "button", label: "Take the block apart", icon: "trash", onClick: () => this.explodeBlock(b.id) } as PanelItem,
       ];
     }
@@ -1239,7 +1244,7 @@ export class SketchTool implements Tool {
     if (!r) return void (this.blockPlace = null), false;
     const at = this.snap(p)?.uv ?? this.uvAt(p);
     if (!at) return true;
-    const next = placeBlock(r, [at[0], at[1]], this.blockRot);
+    const next = placeBlock(r, [at[0], at[1]], this.blockRot, this.blockScale, this.blockFlip);
     const repeats = (this.sketch?.repeats ?? []).map((x) => (x.id === id ? next : x));
     const made = applyRepeats(this.entities, this.constraints, repeats, true);
     this.commit(made?.entities ?? this.entities, made?.constraints ?? this.constraints, [], undefined, repeats);

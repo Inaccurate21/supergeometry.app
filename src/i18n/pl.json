@@ -10125,5 +10125,7 @@
  "turned over: {0}": "przewróconych: {0}",
  "still moving when the time ran out (8 s)": "część wciąż się ruszała, gdy minął czas (8 s)",
  "How far from the original the clone stands": "Jak daleko od oryginału stoi klon",
- "Close Clone": "Zamknij Klon"
+ "Close Clone": "Zamknij Klon",
+ "Copy scale": "Skala kopii",
+ "Copy mirrored": "Kopia odbita"
 }
