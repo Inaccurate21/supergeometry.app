@@ -11,7 +11,7 @@ import { CHAINS, chainLinks, chainOf, sprocketSizes } from "../kernel/sprocket";
 import { springFault, springPlan } from "../kernel/spring";
 import { fittingEnds, fittingFault, type FittingSpec } from "../kernel/fitting";
 import { bearingFault, bearingPlan, cycloFault, lanternFault, lanternSizes, binFault, binSizes, fitBar, fitFault, fitHoles, GRID, plateFault, POCKET_H, splineFault, SPLINES } from "../kernel/printGen";
-import { cabinetBoards, cabinetCutList, cabinetFault, cabinetSpec, logCutList, logFault, logFrame, logSpec } from "../kernel/woodGen";
+import { cabinetBoards, cabinetCutList, cabinetFault, cabinetHardware, cabinetSpec, logCutList, logFault, logFrame, logSpec } from "../kernel/woodGen";
 import { CYLINDERS, cylinderPlan, isMini, MINI_CYLINDERS, PROFILES, slotArea, SLOT_SERIES } from "../kernel/catalogGen";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
@@ -285,7 +285,9 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
     if (f.kind === "cabinet") {
       const spec = cabinetSpec(f);
       const bad = cabinetFault(spec);
-      const list = bad ? [] : cabinetCutList(cabinetBoards(spec));
+      const boards = bad ? [] : cabinetBoards(spec);
+      const list = cabinetCutList(boards);
+      const hw = bad ? { hinges: 0, slides: 0, slideLength: 0 } : cabinetHardware(spec, boards);
       return [
         this.num("Width", "width", "length", { min: 1, onInput: on }),
         this.num("Height", "height", "length", { min: 1, onInput: on }),
@@ -295,11 +297,14 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
         this.num("Plinth (0: none)", "plinth", "length", { min: 0, onInput: on }),
         this.num("Plinth set back", "toe", "length", { min: 0, onInput: on }),
         this.num("Shelves", "shelves", "int", { min: 0, onInput: on }),
+        this.num("Partitions (upright, the shelves in every bay)", "partitions", "int", { min: 0, onInput: () => ((f.partitions ?? 0) > 0 && (f.drawers = 0), again()) }),
         { type: "choice", label: "Doors", value: String(f.doors ?? 2), options: [{ id: "0", label: "None" }, { id: "1", label: "One" }, { id: "2", label: "Two" }], onChange: (v) => ((f.doors = Number(v)), again()) },
-        this.num("Drawers (instead of doors and shelves)", "drawers", "int", { min: 0, onInput: () => ((f.drawers ?? 0) > 0 && ((f.doors = 0), (f.shelves = 0)), again()) }),
+        ...((f.doors ?? 2) > 0 ? [{ type: "toggle" as const, label: "Cup hinges (Ø35 cups and the plates' holes bored)", value: !!f.hinges, onChange: (v: boolean) => ((f.hinges = v || undefined), again()) }] : []),
+        this.num("Drawers (instead of doors and shelves)", "drawers", "int", { min: 0, onInput: () => ((f.drawers ?? 0) > 0 && ((f.doors = 0), (f.shelves = 0), (f.partitions = 0)), again()) }),
         ...((f.drawers ?? 0) > 0 ? [this.num("Slide each side", "slide", "length", { min: 0, onInput: on })] : []),
         ...(f.doors || (f.drawers ?? 0) > 0 ? [this.num(f.doors ? "Gap round the doors" : "Gap round the fronts", "gap", "length", { min: 0, onInput: on })] : []),
         { type: "chips", label: "Cut list", chips: [], empty: bad ?? list.map((c) => `${c.count} × ${c.size.join(" × ")}`).join(" · ") },
+        ...(hw.hinges || hw.slides ? [{ type: "chips" as const, label: "Hardware", chips: [], empty: [hw.hinges ? `${hw.hinges} cup hinges Ø35` : "", hw.slides ? `${hw.slides} pairs of drawer slides ${hw.slideLength} mm` : ""].filter(Boolean).join("; ") }] : []),
       ];
     }
     if (f.kind === "logFrame") {

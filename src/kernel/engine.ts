@@ -86,7 +86,7 @@ import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
 import { planBolt } from "../doc/bolts";
 import { cutsAlong, layersOf, sheetWay } from "./pieces";
 import { routerProfile } from "./routerProfile";
-import { cabinetBoards, cabinetCutList, cabinetSpec, logCutList, logFrame, logSpec, type Log } from "./woodGen";
+import { cabinetBoards, cabinetCutList, cabinetHardware, cabinetSpec, logCutList, logFrame, logSpec, type Log } from "./woodGen";
 import { cylinderPlan, isMini, slotArea, slotOutline } from "./catalogGen";
 import { jointPlan, tenonPlan, type TenonSolid } from "./boxJoint";
 import { hingeSlots, kerfLines, kerfPlan } from "./livingHinge";
@@ -6259,14 +6259,23 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         return;
       }
       if (f.kind === "cabinet") {
-        const boards = cabinetBoards(cabinetSpec(f));
+        const spec = cabinetSpec(f);
+        const boards = cabinetBoards(spec);
         boards.forEach((bd, i) => {
           const [a, b] = [bd.lo, bd.hi];
-          bodies.set(i ? `${f.id}:${i + 1}` : f.id, prism([[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]], a[2], b[2]));
+          let solid = prism([[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]], a[2], b[2]);
+          // Its holes (hinge cups, the plates' holes): bored from its face in.
+          if (bd.holes?.length) {
+            const drills = bd.holes.map((h) => makeCylinder(h.d / 2, h.depth + 0.01, sub(h.at, scale(h.dir, 0.01)), h.dir) as Shape3D);
+            solid = fuzzyBoolean("cut", solid, makeCompound(drills) as unknown as Shape3D) as Shape3D;
+          }
+          bodies.set(i ? `${f.id}:${i + 1}` : f.id, solid);
         });
         // (Sizes and counts only: the boards' names are on the bodies, each translated there - a list of them in one line
         // was left in English.)
-        editNotes.push(cabinetCutList(boards).map((c) => `${c.count} × ${c.size.join(" × ")} mm`).join("; "));
+        // (The hardware first, all as one note with "; ": each piece translated on its own.)
+        const hw = cabinetHardware(spec, boards);
+        editNotes.push([...(hw.hinges ? [`${hw.hinges} cup hinges Ø35`] : []), ...(hw.slides ? [`${hw.slides} pairs of drawer slides ${hw.slideLength} mm`] : []), ...cabinetCutList(boards).map((c) => `${c.count} × ${c.size.join(" × ")} mm`)].join("; "));
         return;
       }
       if (f.kind === "fitTest") {

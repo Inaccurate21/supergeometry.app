@@ -259,7 +259,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L114 | Wielowypusty na wałku | SC, MC | **✓** | zrobione 22.12 (ISO 14 i własne, z piastą) |
 | L115 | Pojemniki i podstawy w systemie siatki 42 mm | MC | **✓** | zrobione 22.12 |
 | L116 | Siłowniki pneumatyczne, profile aluminiowe, elementy z katalogów | MC, FC | **✓** | zrobione 23.12: profile rowkowe 20/30/40 (8 rozmiarów, kształt uproszczony), siłowniki ISO 15552 Ø32–100 z siłami; plus części znormalizowane |
-| L117 | Konstrukcje drewniane (meble, szafki, ramy z bali) | MC | **✓** | zrobione 22–23.12: szafka z płyt z szufladami (prowadnice, lista formatek), rama z bali z wcięciami na narożach |
+| L117 | Konstrukcje drewniane (meble, szafki, ramy z bali) | MC | **✓** | zrobione 22–23.12: szafka z płyt z szufladami (prowadnice, lista formatek), przegrody pionowe, zawiasy puszkowe z otworami, lista okuć; rama z bali z wcięciami na narożach |
 | L118 | Ramy: zaślepka, blacha montażowa, cięcie rury pod rurę z szablonem DXF | SC | **✓** | zrobione 23.12: zaślepki i blachy montażowe (z otworami) na wolnych końcach ramy, szablon cięcia rury pod rurę (DXF + szkic) |
 | L119 | Paczki części do instalacji / biblioteka społeczności | FC, MC | ~ | Więcej › Dodatki: paczki poleceń i części z pliku; wspólnego katalogu w sieci brak |
 

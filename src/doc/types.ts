@@ -1538,6 +1538,9 @@ export interface GeneratorFeature extends FeatureBase {
   pressure?: number;
   drawers?: number;
   slide?: number;
+  /** Cabinet: upright partitions (the shelves in every bay) and cup hinges for the doors. */
+  partitions?: number;
+  hinges?: boolean;
   /** Cycloidal drive (kernel/printGen.ts): `count` ring pins on a circle `diameter` across, each `pin` across, the
    *  eccentricity `ecc`; the disc `thick`, its `bore`, `outCount` output holes for pins `outPin` across on a circle
    *  `outR` from the middle; the housing's `wall`. Lantern pinion (`count` pins `pin` across) and its gear (`teeth`)

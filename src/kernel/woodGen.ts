@@ -21,17 +21,40 @@ export interface CabinetSpec {
   /** Drawers over the front instead of doors (0: none), each a box of boards on slides `slide` wide each side. */
   drawers?: number;
   slide?: number;
+  /** Upright partitions between the bottom and the top, evenly across (0: none); the shelves go in every bay. */
+  partitions?: number;
+  /** Cup hinges for the doors: a Ø35 cup bored in each door and the mounting plate's two holes in the side. */
+  hinges?: boolean;
 }
+
+/** A hinge cup's diameter and depth, its middle from the door's edge; the plate's holes (system 32). */
+export const CUP_D = 35;
+export const CUP_DEPTH = 12.5;
+export const CUP_EDGE = 22.5;
+export const PLATE_HOLE_D = 5;
+export const PLATE_FROM_FRONT = 37;
+
+/** How many hinges a door this tall takes. */
+export const hingesFor = (h: number) => (h > 1600 ? 4 : h > 900 ? 3 : 2);
 
 /** A drawer box's boards, the room left over it, and what is kept free behind it (mm). */
 export const DRAWER_T = 12;
 export const DRAWER_GAP = 20;
 export const DRAWER_BACK = 20;
 
+/** A hole bored in a board: from `at` along `dir`, `d` across and `depth` deep. */
+export interface BoardHole {
+  at: [number, number, number];
+  dir: [number, number, number];
+  d: number;
+  depth: number;
+}
+
 export interface Board {
   name: string;
   lo: [number, number, number];
   hi: [number, number, number];
+  holes?: BoardHole[];
 }
 
 export function cabinetFault(s: CabinetSpec): string | null {
@@ -45,11 +68,18 @@ export function cabinetFault(s: CabinetSpec): string | null {
   if (room <= s.shelves + 1) return "The shelves don't fit: fewer of them, or a taller cabinet";
   if (![0, 1, 2].includes(s.doors)) return "0, 1 or 2 doors";
   if (!(s.gap >= 0) || (s.doors && 4 * s.gap >= s.width)) return "The gap round the doors is too wide";
+  const pa = s.partitions ?? 0;
+  if (pa) {
+    if (!(Number.isInteger(pa) && pa >= 0 && pa <= 10)) return "From 0 to 10 partitions";
+    if ((s.width - 2 * s.thick - pa * s.thick) / (pa + 1) < 50) return "The partitions leave bays narrower than 50 mm";
+  }
+  if (s.hinges && s.doors && (s.width - s.gap * (s.doors + 1)) / s.doors < CUP_EDGE + CUP_D / 2 + 10) return "The doors are too narrow for hinge cups";
   const dr = s.drawers ?? 0;
   if (dr) {
     if (!(Number.isInteger(dr) && dr >= 1 && dr <= 10)) return "From 1 to 10 drawers";
     if (s.doors) return "Doors or drawers, not both";
     if (s.shelves) return "Shelves or drawers, not both";
+    if (pa) return "Partitions or drawers, not both";
     const sl = s.slide ?? 12.5;
     if (!(sl >= 0) || s.width - 2 * s.thick - 2 * sl < 4 * DRAWER_T) return "The drawers don't fit between the sides with these slides";
     if ((s.height - s.plinth - (dr + 1) * s.gap) / dr < DRAWER_GAP + 3 * DRAWER_T) return "Too many drawers for the height";
@@ -71,14 +101,25 @@ export function cabinetBoards(s: CabinetSpec): Board[] {
     { name: "Bottom panel", lo: [x0 + t, 0, p], hi: [x1 - t, inD, p + t] },
     { name: "Top panel", lo: [x0 + t, 0, H - t], hi: [x1 - t, inD, H] },
   ];
-  // Shelves: the room between the bottom and the top shared out evenly.
+  // Partitions: upright boards between the bottom and the top, the room across shared out evenly into bays.
+  const pa = s.partitions ?? 0;
+  const bay = (W - 2 * t - pa * t) / (pa + 1);
+  const bays: [number, number][] = [];
+  for (let k = 0; k <= pa; k++) {
+    const u = x0 + t + k * (bay + t);
+    bays.push([u, u + bay]);
+    if (k < pa) out.push({ name: `Partition ${k + 1}`, lo: [u + bay, 0, p + t], hi: [u + bay + t, inD, H - t] });
+  }
+  // Shelves: the room between the bottom and the top shared out evenly - in every bay.
   const z0 = p + t;
   const z1 = H - t;
   const step = (z1 - z0 - s.shelves * t) / (s.shelves + 1);
-  for (let i = 0; i < s.shelves; i++) {
-    const z = z0 + (i + 1) * step + i * t;
-    out.push({ name: `Shelf ${i + 1}`, lo: [x0 + t, 0, z], hi: [x1 - t, inD, z + t] });
-  }
+  bays.forEach(([u0, u1], k) => {
+    for (let i = 0; i < s.shelves; i++) {
+      const z = z0 + (i + 1) * step + i * t;
+      out.push({ name: pa ? `Shelf ${i + 1}, bay ${k + 1}` : `Shelf ${i + 1}`, lo: [u0, 0, z], hi: [u1, inD, z + t] });
+    }
+  });
   if (b > 0) out.push({ name: "Back panel", lo: [x0 + t, inD, p], hi: [x1 - t, D, H] });
   if (p > 0) out.push({ name: "Plinth", lo: [x0 + t, s.toe, 0], hi: [x1 - t, s.toe + t, p] });
   const dr = s.drawers ?? 0;
@@ -112,10 +153,32 @@ export function cabinetBoards(s: CabinetSpec): Board[] {
     const each = (W - g * (s.doors + 1)) / s.doors;
     for (let i = 0; i < s.doors; i++) {
       const u = x0 + g + i * (each + g);
-      out.push({ name: s.doors === 1 ? "Door" : i ? "Right door" : "Left door", lo: [u, -t, p + g], hi: [u + each, 0, H - g] });
+      const door: Board = { name: s.doors === 1 ? "Door" : i ? "Right door" : "Left door", lo: [u, -t, p + g], hi: [u + each, 0, H - g] };
+      if (s.hinges) {
+        // Hung on the cabinet's side: a single door and the left one on the left, the right one on the right. Its
+        // cups bored from its inside face, 100 from its top and bottom (and evenly between, a tall door); the plate's
+        // two holes in the side's inside face at the same heights.
+        const right = s.doors === 2 && i === 1;
+        const dh = H - g - (p + g);
+        const n = hingesFor(dh);
+        const ws = Array.from({ length: n }, (_, k) => p + g + 100 + (k * (dh - 200)) / (n - 1));
+        const cu = right ? u + each - CUP_EDGE : u + CUP_EDGE;
+        door.holes = ws.map((w) => ({ at: [cu, 0, w], dir: [0, -1, 0], d: CUP_D, depth: CUP_DEPTH }));
+        const side = out[right ? 1 : 0];
+        const face = right ? x1 - t : x0 + t;
+        side.holes = [...(side.holes ?? []), ...ws.flatMap((w) => [PLATE_FROM_FRONT, PLATE_FROM_FRONT + 32].map((v) => ({ at: [face, v, w] as [number, number, number], dir: [right ? 1 : -1, 0, 0] as [number, number, number], d: PLATE_HOLE_D, depth: 12 })))];
+      }
+      out.push(door);
     }
   }
   return out;
+}
+
+/** What the cabinet takes besides its boards: hinges, and drawer slides as pairs with their length (mm). */
+export function cabinetHardware(s: CabinetSpec, boards: Board[]): { hinges: number; slides: number; slideLength: number } {
+  const hinges = s.hinges ? boards.filter((b) => / door$|^Door$/.test(b.name)).reduce((n, b) => n + (b.holes?.length ?? 0), 0) : 0;
+  const sides = boards.filter((b) => /^Drawer \d+ left side$/.test(b.name));
+  return { hinges, slides: sides.length, slideLength: sides.length ? Math.round(sides[0].hi[1] - sides[0].lo[1]) : 0 };
 }
 
 /** The boards as a cut list: alike sizes counted together, each longest side first (mm). */
@@ -131,8 +194,8 @@ export function cabinetCutList(boards: Board[]): { size: [number, number, number
 }
 
 /** A cabinet step's values as its spec (missing ones: a kitchen base unit's). */
-export function cabinetSpec(f: { width?: number; height?: number; deep?: number; thick?: number; back?: number; plinth?: number; toe?: number; shelves?: number; doors?: number; gap?: number; drawers?: number; slide?: number }): CabinetSpec {
-  return { width: Number(f.width ?? 600), height: Number(f.height ?? 720), depth: Number(f.deep ?? 560), thick: Number(f.thick ?? 18), back: Number(f.back ?? 3), plinth: Number(f.plinth ?? 100), toe: Number(f.toe ?? 50), shelves: Math.round(f.shelves ?? 1), doors: Math.round(f.doors ?? 2), gap: Number(f.gap ?? 2), drawers: Math.round(f.drawers ?? 0), slide: Number(f.slide ?? 12.5) };
+export function cabinetSpec(f: { width?: number; height?: number; deep?: number; thick?: number; back?: number; plinth?: number; toe?: number; shelves?: number; doors?: number; gap?: number; drawers?: number; slide?: number; partitions?: number; hinges?: boolean }): CabinetSpec {
+  return { width: Number(f.width ?? 600), height: Number(f.height ?? 720), depth: Number(f.deep ?? 560), thick: Number(f.thick ?? 18), back: Number(f.back ?? 3), plinth: Number(f.plinth ?? 100), toe: Number(f.toe ?? 50), shelves: Math.round(f.shelves ?? 1), doors: Math.round(f.doors ?? 2), gap: Number(f.gap ?? 2), drawers: Math.round(f.drawers ?? 0), slide: Number(f.slide ?? 12.5), partitions: Math.round(f.partitions ?? 0), hinges: !!f.hinges };
 }
 
 // ------------------------------------------------------------------------------------------------ log frame

@@ -315,6 +315,42 @@ await step(9, "Router Edge round the whole outline: the block's top front edge t
   return `round the outline, r ${r}: ${(v0 - h.volume).toFixed(2)} mm³`;
 });
 
+await step(10, "Cabinet with a partition and cup hinges: 1 typed, the hinges turned on, Enter - 11 boards, the doors bored, the hinges listed", async () => {
+  const n0 = (await features()).length;
+  await menu(page, "Utwórz", "Szafka");
+  await sleep(800);
+  const w = page.locator("button.sn-word:visible", { hasText: /Przegrody pionowe/ }).first();
+  check((await w.count()) === 1, "the partitions' field");
+  await click(page, w);
+  await sleep(300);
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("1");
+  await page.keyboard.press("Enter");
+  await settle();
+  const tg = page.locator("button.sn-word:visible, #panel label:visible", { hasText: /Zawiasy puszkowe/ }).first();
+  check((await tg.count()) === 1, "the hinges' toggle");
+  await click(page, tg);
+  await settle();
+  const said = await page.evaluate(() => document.body.innerText);
+  check(/4 zawiasy puszkowe Ø35/.test(said), `the hardware listed: ${(said.match(/Okucia[^\n]*\n?[^\n]*/) ?? [""])[0]}`);
+  await enter((await features()).length);
+  await toSelect();
+  const f = (await features()).at(-1);
+  const hs = (await health()).filter((h) => h.id === f.id || h.id.startsWith(`${f.id}:`));
+  await fit();
+  await shot(page, "wood6-10");
+  check(f.kind === "cabinet" && f.partitions === 1 && f.hinges === true, `step ${JSON.stringify(f).slice(0, 300)}`);
+  // 2 sides, bottom, top, a partition, a shelf in each of the 2 bays, back, plinth, 2 doors.
+  check(hs.length === 11 && hs.every((h) => h.healthy), `boards ${hs.length}`);
+  const names = await page.evaluate(() => window.sg.app.view.bodyList.map((b) => b.name));
+  const door = hs[names.findIndex((n) => /Left door$/.test(n))];
+  const full = ((600 - 6) / 2) * 616 * 18;
+  check(door && Math.abs(full - door.volume - 2 * Math.PI * 17.5 ** 2 * 12.5) < 1, `the left door bored: ${door && full - door.volume}`);
+  check(names.some((n) => /Partition 1$/.test(n)) && names.some((n) => /Shelf 1, bay 2$/.test(n)), `names: ${names.join(" | ").slice(0, 300)}`);
+  void n0;
+  return `${hs.length} boards; ${(said.match(/4 zawiasy[^;\n]*/) ?? [""])[0]}`;
+});
+
 const failed = t.finish(errors);
 await browser.close();
 process.exit(failed ? 1 : 0);

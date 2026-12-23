@@ -10305,5 +10305,16 @@
  "Round the whole outline: {0} edges, {1} inside corner(s) mitred": "Dookoła całego obrysu: {0} {#0:krawędź|krawędzie|krawędzi}, {1} {#1:narożnik wewnętrzny ścięty na ukos|narożniki wewnętrzne ścięte na ukos|narożników wewnętrznych ściętych na ukos}",
  "The bit can't follow this edge - try a smaller bit": "Frez nie przejdzie wzdłuż tej krawędzi – spróbuj mniejszego",
  "A router bit rides on a flat face": "Frez prowadzi się po płaskiej ścianie",
- "A router bit runs along an edge between two faces": "Frez idzie wzdłuż krawędzi między dwiema ścianami"
+ "A router bit runs along an edge between two faces": "Frez idzie wzdłuż krawędzi między dwiema ścianami",
+ "Partitions (upright, the shelves in every bay)": "Przegrody pionowe (półki w każdej komorze)",
+ "Cup hinges (Ø35 cups and the plates' holes bored)": "Zawiasy puszkowe (otwory Ø35 i otwory prowadnika)",
+ "Hardware": "Okucia",
+ "{0} cup hinges Ø35": "{0} {#0:zawias puszkowy|zawiasy puszkowe|zawiasów puszkowych} Ø35",
+ "{0} pairs of drawer slides {1} mm": "{0} {#0:para prowadnic|pary prowadnic|par prowadnic} szuflad {1} mm",
+ "Partition {0}": "Przegroda {0}",
+ "Shelf {0}, bay {1}": "Półka {0}, komora {1}",
+ "From 0 to 10 partitions": "Od 0 do 10 przegród",
+ "The partitions leave bays narrower than 50 mm": "Przegrody zostawiają komory węższe niż 50 mm",
+ "The doors are too narrow for hinge cups": "Drzwi są za wąskie na puszki zawiasów",
+ "Partitions or drawers, not both": "Przegrody albo szuflady, nie oba naraz"
 }

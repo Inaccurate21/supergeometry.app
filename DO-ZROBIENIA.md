@@ -165,7 +165,12 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       dla krawędzi wybranych pojedynczo; łuki i inne krzywe – profil prowadzony wzdłuż krzywej, pionowo do ściany;
       testy tests/routeredge23.test.ts 11/11, routeredge 12/12, wood6.real nr 9). Promień frezu w narożniku
       wewnętrznym (pozostały zaokrąglony materiał) – świadomie jako ukos.
-- Szafka: szuflady, przegrody pionowe, okucia (zawiasy puszkowe, prowadnice), ramy z bali (L117 w pełni).
+- [x] Szafka: szuflady, przegrody pionowe, okucia, ramy z bali – zrobione (szuflady z prowadnicami i rama z bali
+      w etapie 17; 23.12 etap 23: „Przegrody pionowe (półki w każdej komorze)” – komory równej szerokości, półki
+      w każdej; „Zawiasy puszkowe” – puszka Ø35 × 12,5 w drzwiach 22,5 od krawędzi zawiasowej, 100 od góry i dołu
+      (3 przy drzwiach > 900, 4 przy > 1600), dwa otwory Ø5 prowadnika w boku (37 i 69 od frontu); lista okuć
+      (zawiasy, pary prowadnic z długością) w panelu i uwagach; testy tests/cabinet23.test.ts 18/18, cabinet 10/10,
+      wood6.real nr 10).
 - Lista formatek szafki w narzędziu rozkroju (od razu jako arkusze z formatkami).
 - [x] Toczenie: wytaczanie, gwinty, rowki, promień płytki, podcięcia – zrobione (wytaczanie, gwint zewnętrzny i rowki
       z etapu 17; 23.12 etap 23: promień naroża płytki – przejście wykańczające liczone dla umownego wierzchołka, fazka
