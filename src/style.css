@@ -14302,5 +14302,5 @@ body.d2-on #toast {
 .addons-buttons { flex-wrap: wrap; }
 .addons-catalog:not(:empty) { margin: 0 0 8px; padding: 6px; border: 1px solid var(--line, #333); border-radius: 8px; }
 .addons-catalog-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.result-card { max-width: 340px; }
+.result-card { max-width: min(340px, calc(100vw - 24px)); pointer-events: auto; }
 .result-line { font-size: 12px; line-height: 1.45; padding: 2px 0; white-space: pre-wrap; }

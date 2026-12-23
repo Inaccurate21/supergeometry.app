@@ -3,7 +3,9 @@
  * 1. A box, picked; the body's Więcej › Przepływ powietrza; Dmuchnij (coarse grid): the drag coefficient said, the box
  *    coloured by pressure (red on the face the air meets), lines the air follows drawn round it;
  * 2. the air from above (Wzdłuż −Z) and again: a result again; Esc: the colours and lines gone;
- * 3. Stress Analysis: its numbers in a window on the screen (they were only in the hint line, which now shows warnings only).
+ * 3. Stress Analysis: its numbers in a window on the screen (they were only in the hint line, which now shows warnings only);
+ * 4. Print Orientation and Compare: what they found in a small window at the side (the bottom line drops a tool's
+ *    notes; the same goes for every tool's notes - Laser, Milling, Mould check…).
  * The app is read from the page (read only); taps are real.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/airflow23.real.mjs
@@ -136,6 +138,43 @@ await t.step(3, "Stress Analysis's numbers on the screen too (the hint line show
   const gone = await P.evaluate(() => !document.querySelector(".fea-card"));
   check(/Naprężenie zredukowane/.test(text) && gone, `on the screen: ${text}; gone after Esc: ${gone}`);
   return text.slice(0, 200);
+});
+
+await t.step(4, "Print Orientation and Compare say what they found on the screen (a small window at the side), not only in the hidden hint line", async () => {
+  const c = await P.locator("canvas#view").boundingBox();
+  const menu = async (re) => {
+    if (!(await P.locator("button:visible", { hasText: re }).count())) {
+      if (!(await P.evaluate(() => (window.sg.state().selection ?? []).length))) {
+        await clickAt(P, c.x + c.width / 2, c.y + c.height / 2);
+        await sleep(300);
+        await click(P, P.locator("button:visible", { hasText: /Cała bryła/ }).first());
+        await sleep(400);
+      }
+      await click(P, P.locator("button:visible", { hasText: /^\s*Więcej\s*$/ }).last());
+      await sleep(500);
+    }
+    await click(P, P.locator("button:visible", { hasText: re }).first());
+    await sleep(1500);
+  };
+  // (The bar at the bottom says a tool's settings as words; what it found stands in the small window at the side.)
+  const notes = () => P.evaluate(() => [...document.querySelectorAll(".tool-notes-card .result-line")].filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()));
+  await menu(/^\s*Orientacja\s*$/);
+  await P.waitForFunction(() => [...document.querySelectorAll(".tool-notes-card .result-line")].some((e) => /Na dół/.test(e.textContent)), null, { timeout: 30000 }).catch(() => {});
+  const orient = await notes();
+  const tool = await P.evaluate(() => window.sg.state().tool);
+  await P.screenshot({ path: join(SHOTS, "airflow23-orient.png") });
+  await P.keyboard.press("Escape");
+  await sleep(600);
+  await menu(/^\s*Porównaj\s*$/);
+  await P.waitForFunction(() => [...document.querySelectorAll(".tool-notes-card .result-line")].some((e) => /porówna|Tylko w|objęto|mm³/i.test(e.textContent)), null, { timeout: 30000 }).catch(() => {});
+  const compare = await notes();
+  await P.keyboard.press("Escape");
+  await sleep(600);
+  const left = await P.evaluate(() => !!document.querySelector(".tool-notes-card"));
+  check(orient.some((n) => /^Na dół/.test(n)) && orient.some((n) => /Podpory pod/.test(n)), `Orientation notes (${tool}): ${JSON.stringify(orient)}`);
+  check(!left, "the small window stays after the tool is closed");
+  check(compare.length > 0 && !compare.some((n) => /[A-Z][a-z]+ [a-z]+ [a-z]+ [a-z]+/.test(n) && !/[ąćęłńóśźż]/.test(n)), `Compare notes: ${JSON.stringify(compare)}`);
+  return `orientation: ${orient.slice(0, 2).join(" | ")}; compare: ${compare.join(" | ")}`;
 });
 
 const failed = t.finish([]);

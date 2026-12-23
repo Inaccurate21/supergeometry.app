@@ -89,7 +89,11 @@ export class CompareTool implements Tool {
     this.app.ui.setHint(lines || null);
     this.app.ui.showPanel({
       title: "Compare",
-      items: options.length ? [{ type: "choice", label: "Compare with", list: true, options, value: this.with, onChange: (id) => ((this.with = id), void this.run()) }] : [],
+      // (What it found, a line a note, kept in sight: the hint line shows only warnings now.)
+      items: [
+        ...(options.length ? [{ type: "choice" as const, label: "Compare with", list: true, options, value: this.with, onChange: (id: string) => ((this.with = id), void this.run()) }] : []),
+        ...(lines ? lines.split("\n").map((text) => ({ type: "note" as const, text })) : []),
+      ],
       onDone: () => this.app.setTool(null),
     });
   }

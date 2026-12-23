@@ -7,6 +7,7 @@ import { saveFile } from "../io/save";
 import { cutDXF, cutSVG, gcode, layout, pathLength, type CutPart, type V2 } from "../production/cutting";
 import { millGcode, millMoves, millTime, type MillMove, type MillPart } from "../production/milling";
 import { bestLays, fitsBed, rotate, type Lay } from "../production/orient";
+import { tr } from "../i18n";
 import { settings } from "../settings";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp } from "./featureOp";
@@ -381,14 +382,14 @@ export class PrintOrientTool implements Tool {
       const k = [0, 1, 2].find((i) => Math.abs(Math.abs(d[i]) - 1) < 1e-6);
       return k === undefined ? "a flat face" : `${d[k] > 0 ? "+" : "−"}${"XYZ"[k]}`;
     };
-    this.app.ui.setHint(
-      [
-        `Down: ${way(l.down)}${this.pick === 0 ? " (the best way)" : ""}`,
+    const said = [
+        // (Said in two parts: "Down: {0}{1}" with nothing between the two could not be matched to its Polish.)
+        `${tr("Down:")} ${tr(way(l.down))}${this.pick === 0 ? ` ${tr(" (the best way)").trim()}` : ""}`,
         `Needs support under ${f1(l.overhang / 100)} cm² · on the bed ${f1(l.contact / 100)} cm²`,
         `${f1(l.size[0])} × ${f1(l.size[1])} mm, ${f1(l.size[2])} mm tall`,
         fit.fits ? `Fits the bed (${bed.join(" × ")} mm)${fit.turned ? ", turned a quarter" : ""}` : `Too big for the bed (${bed.join(" × ")} mm): split it (Split for Printing)`,
-      ].join("\n"),
-    );
+      ];
+    this.app.ui.setHint(said.join("\n"));
     const setBed = (i: number, v: number) => {
       const next = [...settings.value.printBed] as [number, number, number];
       next[i] = v;
@@ -399,6 +400,8 @@ export class PrintOrientTool implements Tool {
       title: "Print Orientation",
       beta: true,
       items: [
+        // (What it comes to, a line a note, kept in sight: the hint line shows only warnings now.)
+        ...said.map((text): PanelItem => ({ type: "note", text })),
         { type: "choice", label: "Lie it", list: true, options: this.lays.map((x, i) => ({ id: String(i), label: `${i + 1}. ${way(x.down)} down · support ${f1(x.overhang / 100)} cm² · ${f1(x.size[2])} mm tall` })), value: String(this.pick), onChange: (v) => ((this.pick = Number(v)), this.show()) },
         { type: "number", label: "Bed X", value: bed[0], kind: "length", min: 1, onInput: (v) => setBed(0, v) },
         { type: "number", label: "Bed Y", value: bed[1], kind: "length", min: 1, onInput: (v) => setBed(1, v) },

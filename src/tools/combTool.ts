@@ -86,7 +86,8 @@ export class CombTool implements Tool {
     this.app.ui.setHint(combNote(max));
     this.app.ui.showPanel({
       title: "Curvature Comb",
-      items: [{ type: "slider", label: "Tooth length", value: this.size, min: 0.1, max: 4, step: 0.1, show: (v) => `×${v.toFixed(1)}`, onInput: (v) => ((this.size = v), this.app.view.setCombs(combsOf(this.curves, v).segs)) }],
+      // (What it found, kept in sight: the hint line shows only warnings now.)
+      items: [{ type: "note", text: combNote(max) }, { type: "slider", label: "Tooth length", value: this.size, min: 0.1, max: 4, step: 0.1, show: (v) => `×${v.toFixed(1)}`, onInput: (v) => ((this.size = v), this.app.view.setCombs(combsOf(this.curves, v).segs)) }],
       onDone: () => this.app.setTool(null),
     });
   }

@@ -547,7 +547,9 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   prędkość w m/s, siatka zgrubna/średnia/dokładna. Wynik: współczynnik oporu Cd i siła oporu w N, siły w poprzek (nośna),
   pole czołowe, liczba Reynoldsa; ciśnienie na bryłach kolorami (czerwony naciska, niebieski ssie) i linie prądu powietrza.
   Wyniki w małym oknie z boku (pasek podpowiedzi pokazuje dziś tylko ostrzeżenia – przy okazji to samo okno dostała
-  analiza naprężeń, której liczby wcześniej nie były widoczne). Testy: `tests/airflow.test.ts` (sześcian Cd ≈ 1,85,
+  analiza naprężeń, której liczby wcześniej nie były widoczne). Poprawione też ogólnie: dolny pasek-zdanie gubił
+  linie-notatki narzędzi (Orientacja druku, Porównaj, Laser, Frezowanie, Kontrola formy, Grzebień krzywizny…) –
+  teraz stoją w tym samym małym oknie z boku i znikają z narzędziem (krok 4 testu `airflow23`). Testy: `tests/airflow.test.ts` (sześcian Cd ≈ 1,85,
   płyta w poprzek vs wzdłuż, płyta pod kątem dociskana w dół, linie prądu), `tests/browser/airflow23.real.mjs` 3/3.
   - Świadome uproszczenia: to przybliżenie – zgrubna siatka (do 104×52×52), mała liczba Reynoldsa (setki, a nie
     dziesiątki tysięcy jak w realnym wietrze), boki tunelu okresowe, bryła jako sześcianiki siatki (schodki). Dobre do

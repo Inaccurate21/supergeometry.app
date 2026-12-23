@@ -27,6 +27,7 @@ import { showShortcuts } from "./commands";
 import { AI_BUTTON_ROOM } from "./assistant";
 import { settings } from "../settings";
 import { tr } from "../i18n";
+import { resultCard } from "./resultCard";
 import type { Vec3 } from "../doc/types";
 import type { Sel } from "../tools/tool";
 import { fmtDeg, evaluate, RESERVED, toDisplay, UNIT_LABEL, units } from "../units";
@@ -413,6 +414,7 @@ export class Sentence {
     if (this.root.hidden === !on) return void (on && this.changed());
     this.root.hidden = !on;
     if (!on) {
+      resultCard("tool-notes", "", null);
       this.typing?.end(false);
       this.open = null;
       this.sheet.hidden = true;
@@ -494,6 +496,11 @@ export class Sentence {
     const mode = this.host.mode();
     const { column, bar } = ui.shown();
     const panel = ui.panelContent();
+    // A tool's lines that only say something (what it found: parts on a sheet, support needed, the volumes that
+    // differ) are not words on this line: they stand in a small window at the side, else nowhere was showing them
+    // (the hint line shows only warnings now).
+    const notes = (panel?.items ?? []).flatMap((it) => (it.type === "note" && it.text ? it.text.split("\n").filter(Boolean) : []));
+    resultCard("tool-notes", panel?.title ?? "", notes.length ? notes.map((t) => tr(t)) : null);
     if (mode === "sketch") return this.sketch(column, bar, panel);
     if (mode === "model" && !panel) return this.model(column, bar);
     return this.tool(column, panel, mode);

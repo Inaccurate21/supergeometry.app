@@ -10376,5 +10376,7 @@
  "Could not work out the flow": "Nie udało się policzyć przepływu",
  "the bodies are too thin for this grid: no cube is inside them": "bryły są za cienkie dla tej siatki: żaden sześcian nie jest w ich środku",
  "The airflow stopped (too fine a grid?)": "Liczenie przepływu przerwane (za dokładna siatka?)",
- "at a speed of": "przy"
+ "at a speed of": "przy",
+ "Down:": "Na dół:",
+ "a flat face": "płaska ściana"
 }
