@@ -6,7 +6,8 @@
  * 2. A component edited in place: the rest of the model drawn faint round it (seen, not picked); finished: shown
  *    as before.
  * 3. Assemblies lists the components: a tap makes one rigid, another flexible again.
- * 4. Bend only a stretch: a bar 80 long bent 90° from 40 mm on - its first half stays flat, the rest goes round.
+ * 4. Bend only a stretch: a bar 80 long bent 90° from 40 mm on - its first half stays flat, the rest goes round; the
+ *    result an exact solid (flat faces, true cylinders), not a mesh.
  * 5. A component saved as a linked project: its box here replaced by the project's (same place and size), in a folder
  *    linked to it; ⟳ (update from its project) keeps it so.
  * 6. Bend at a picked edge: the bar's long top edge tapped, Along: At the picked edge - it curls across its width,
@@ -287,8 +288,14 @@ await item(4, "Bend from 40 mm: the bar's first half flat, the rest round 90°",
   const len = bb.hi[0] - bb.lo[0];
   const h = bb.hi[2] - bb.lo[2];
   check(Math.abs(bb.lo[0] - b0.lo[0]) < 0.05 && len > 60 && len < 72 && h > 22 && h < 32, `bent ${bstr(bb)} (was ${bstr(b0)})`);
+  // (Etap 23: Result "Exact solid" as it comes - a solid of true faces, not a mesh: the step is a "brep" import,
+  // the body has round faces.)
+  const last = (await doc()).features.filter((f) => f.type === "import").pop();
+  const round = await P().evaluate((id) => window.sg.app.view.body(id)?.faces.filter((f) => f.surface === "cylinder" || f.type === "CYLINDER" || f.kind === "cylinder").length ?? -1, bent);
+  const said = (await toast()).trim();
+  check(last?.format === "brep" && /bryłę dokładną \(.*walce: 2/.test(said), `step ${last?.format}; round faces ${round}; „${said}”`);
   check(!en, `English: ${en}`);
-  return `${bstr(b0)} bent from 40 mm: ${bstr(bb)}; „${(await toast()).trim()}”`;
+  return `${bstr(b0)} bent from 40 mm: ${bstr(bb)}, a ${last?.format} step; „${said}”`;
 });
 
 await item(5, "Component › Save as a linked project: the box replaced by the linked project's, same size; ⟳ updates", async () => {

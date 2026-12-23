@@ -10199,5 +10199,18 @@
  "The board's body is not built: the layers could not be laid on it": "Bryła płytki nie jest zbudowana: nie można nałożyć warstw",
  "Gerber layers laid on the board: {0}": "Warstwy Gerber nałożone na płytkę: {0}",
  "left out (not copper or silkscreen, or not a Gerber file): {0}": "pominięte (nie miedź ani opis albo nie plik Gerber): {0}",
- "The board's top or underside could not be found to lay the layers on": "Nie znaleziono górnej ani dolnej strony płytki do nałożenia warstw"
+ "The board's top or underside could not be found to lay the layers on": "Nie znaleziono górnej ani dolnej strony płytki do nałożenia warstw",
+ "Result": "Wynik",
+ "Exact solid (flat faces, true rounds)": "Bryła dokładna (płaskie ściany, prawdziwe łuki)",
+ "bent": "wygięta",
+ "put in as a mesh": "wstawiona jako siatka",
+ "The bent body did not come out as a closed solid of true faces: put in as a mesh": "Wygięta bryła nie wyszła jako zamknięta bryła z prawdziwych ścian: wstawiona jako siatka",
+ "Bent {0}° as an exact solid ({1}); the original is deleted - Undo brings it back": "Wygięto o {0}° jako bryłę dokładną ({1}); oryginał usunięty – Cofnij go przywraca",
+ "flat faces": "płaskie ściany",
+ "cylinders": "walce",
+ "cones": "stożki",
+ "spheres": "kule",
+ "tori": "torusy",
+ "smooth faces": "gładkie ściany",
+ "other faces": "inne ściany"
 }

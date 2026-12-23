@@ -145,6 +145,46 @@ export function meshAsBody(app: AppContext, body: string, mesh: PlainMesh, what:
   });
 }
 
+/**
+ * The bent mesh made a solid of true faces (as Mesh to Solid does) and put in the original's place. Whether it was:
+ * if no closed solid came of it, the mesh is put in instead (said why).
+ */
+async function bentAsSolid(app: AppContext, body: string, bent: PlainMesh, angle: number): Promise<boolean> {
+  const { convertMesh } = await import("../mesh2cad/client");
+  const tris = new Float64Array(bent.indices.length * 3);
+  for (let i = 0; i < bent.indices.length; i++) {
+    const v = bent.indices[i];
+    tris[i * 3] = bent.positions[v * 3];
+    tris[i * 3 + 1] = bent.positions[v * 3 + 1];
+    tris[i * 3 + 2] = bent.positions[v * 3 + 2];
+  }
+  try {
+    const job = convertMesh(tris, undefined, (_s, message, done) => app.ui.setStatus(`${tr("Bend")}: ${tr(message)} ${Math.round(done * 100)}%`));
+    const { brep, report } = await job.result;
+    if (!report.closed || report.facetRegions) {
+      app.ui.toast(tr("The bent body did not come out as a closed solid of true faces: put in as a mesh"), "error");
+      return false;
+    }
+    const name = app.store.doc.names?.[body] ?? app.result?.bodies.find((x) => x.id === body)?.name ?? "Body";
+    const imp = app.store.newIdentity("import");
+    const del = app.store.newIdentity("delete");
+    app.store.commit((d) => {
+      d.features.push(
+        { ...imp, type: "import", format: "brep", fileName: `${name} (${tr("bent")})`, data: toBase64(new TextEncoder().encode(brep)), apart: true } as unknown as Feature,
+        { ...del, type: "delete", bodies: [body] } as unknown as Feature,
+      );
+    });
+    const kinds = Object.entries(report.faces).filter(([, n]) => n > 0).map(([k, n]) => `${tr(({ plane: "flat faces", cylinder: "cylinders", cone: "cones", sphere: "spheres", torus: "tori", freeform: "smooth faces" } as Record<string, string>)[k] ?? "other faces")}: ${n}`).join(", ");
+    app.ui.toast(tr("Bent {0}° as an exact solid ({1}); the original is deleted - Undo brings it back").replace("{0}", String(angle)).replace("{1}", kinds));
+    return true;
+  } catch (err) {
+    app.ui.toast(`${tr("Could not make a solid of the mesh")}: ${(err as Error).message}; ${tr("put in as a mesh")}`, "error");
+    return false;
+  } finally {
+    app.ui.setStatus(null);
+  }
+}
+
 /** Bend: the body picked, an angle and two directions asked; the bent body put in (a mesh) in the original's place. */
 export async function bendBody(app: AppContext, body: string): Promise<void> {
   const b = app.view.body(body);
@@ -165,6 +205,8 @@ export async function bendBody(app: AppContext, body: string): Promise<void> {
     // Only a stretch of it bent (mm from its start along the axis); empty: its whole length.
     { key: "from", label: "Bent from (mm from its start; empty: start)", value: "" },
     { key: "to", label: "Bent to (mm from its start; empty: end)", value: "" },
+    // The bent mesh made a solid of true faces (flat faces flat, the bend a true cylinder), or left a mesh.
+    { key: "result", label: "Result", value: "exact", options: [{ id: "exact", label: "Exact solid (flat faces, true rounds)" }, { id: "mesh", label: "Mesh" }] },
   ]);
   if (!v) return;
   const angle = Number(String(v.angle).replace(",", "."));
@@ -215,6 +257,7 @@ export async function bendBody(app: AppContext, body: string): Promise<void> {
   const stretch = (to ?? len) - (from ?? 0);
   const fine = subdivide(welded, Math.max(0.3, Math.min(len, stretch) / 48), 150_000);
   const bent = bendMesh(fine, { along, toward, angle, from, to });
+  if (v.result !== "mesh" && (await bentAsSolid(app, body, bent, angle))) return;
   meshAsBody(app, body, bent, "bent");
   app.ui.toast(`Bent ${angle}° round a radius of ${Math.round(Math.abs(bent.radius) * 100) / 100} mm (as a mesh of ${bent.indices.length / 3} triangles; the original is deleted - Undo brings it back)`);
 }

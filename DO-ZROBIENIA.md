@@ -30,7 +30,9 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - [x] Wygięcie: gięcie tylko odcinka bryły – zrobione 23.12 (etap 23: „Gięte od / do” w oknie, mm od początku bryły).
 - [x] Wygięcie przy wybranej krawędzi – zrobione 23.12 (etap 23: dotknięta prosta krawędź bryły → „Wzdłuż: Przy zaznaczonej
       krawędzi”; linia gięcia wzdłuż niej, gięta strona ta, po której jest większość bryły; „Gięte od/do” liczone od krawędzi).
-- [ ] Wygięcie: wynik jako bryła dokładna (dziś siatka; da się ją potem zamienić „Siatka na bryłę”).
+- [x] Wygięcie: wynik jako bryła dokładna – zrobione 23.12 (etap 23: „Wynik: Bryła dokładna” w oknie, domyślnie – wygięta
+      siatka od razu zamieniana na bryłę z prawdziwych ścian: płaskie zostają płaskie, gięcie to prawdziwe walce; „Siatka” jak dawniej;
+      gdy bryła się nie zamknie – wstawiona siatka z komunikatem).
 - [x] Klon: przesunięcie klonu wpisywane w oknie – zrobione 23.12 (etap 23: okno Klon z X, Y, Z; klon przesuwa się przy wpisywaniu).
 - [x] Symulacja: obroty i przewracanie się części, zderzenia części spadających jednocześnie – zrobione 23.12 (etap 22:
       „Niech spadną” liczy części jako bryły sztywne – obracają się, przewracają, odbijają, ślizgają, spadają na siebie;
