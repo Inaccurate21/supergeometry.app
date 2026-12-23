@@ -26,6 +26,15 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
   - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
+## Z etapu 16 – większe (przeniesione 23.12)
+- [ ] Wygięcie: wynik jako bryła dokładna (dziś siatka), gięcie tylko odcinka bryły i wokół wybranej krawędzi/osi
+      (dziś cała długość wzdłuż X/Y/Z; funkcja liczy już odcinek – brak okna do wskazania).
+- [ ] Klon: przesunięcie klonu wpisywane w oknie (dziś szerokość bryły + 10 mm wzdłuż X; potem Przesuń).
+- [ ] Symulacja: obroty i przewracanie się części, zderzenia części spadających jednocześnie (dziś pionowo, po kolei
+      od najniższej), siły i sprężyny.
+- [ ] Komponent sztywny: blokada złączy w pozie złożenia, wybór na liście komponentów w Złożeniach.
+- [ ] Edycja w miejscu: pozostałe bryły przygaszone zamiast ukrytych; zapisany projekt połączony z komponentem.
+
 ## Z etapu 15 – większe (przeniesione 23.12)
 - [ ] Splajn: węzły ustawiane ręcznie (dziś stopień 5 z równymi węzłami) i uchwyty kierunku jako wiązania (dziś
       kropki przeciągane; wymiar kąta/długości uchwytu – nie).

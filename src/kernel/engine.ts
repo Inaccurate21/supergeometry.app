@@ -1913,6 +1913,30 @@ export const debugVolumeFits = (op: "fuse" | "cut" | "common", a: Shape3D, b: Sh
 /** The steps being built (what a step's message may look back on). */
 let runFeatures: Feature[] = [];
 
+/**
+ * The steps with each clone moved on: past every later step, up to the first one that is built on the clone's own
+ * body (its id named in that step), so a clone is a copy of its original as it ends up.
+ */
+export function placeClones(features: Feature[]): Feature[] {
+  if (!features.some((f) => f.type === "transform" && f.clone && f.copy)) return features;
+  const out = [...features];
+  for (const f of features) {
+    if (f.type !== "transform" || !f.clone || !f.copy) continue;
+    const from = out.indexOf(f);
+    let to = out.length;
+    for (let j = from + 1; j < out.length; j++) {
+      const t = JSON.stringify(out[j]);
+      if (t.includes(`"${f.id}"`) || t.includes(`"${f.id}:`)) {
+        to = j;
+        break;
+      }
+    }
+    out.splice(from, 1);
+    out.splice(to - 1, 0, f);
+  }
+  return out;
+}
+
 async function run(features: Feature[], saved = false) {
   runFeatures = features;
   insertedSteps = new Map();
@@ -1933,6 +1957,8 @@ async function run(features: Feature[], saved = false) {
   if (features.some((f) => f.rolledBack)) features = features.map((f) => (f.rolledBack && !f.suppressed ? { ...f, suppressed: true } : f));
   // Edit Freeform steps: put into the freeforms they edit (those build with the new cage).
   features = applyFreeformEdits(features);
+  // Clones: built after what is done to their originals later on (see TransformFeature.clone).
+  features = placeClones(features);
   editable = new Set(features.filter((f) => (f.type === "freeform" || f.type === "faceFreeform") && !f.suppressed).map((f) => f.id));
   const errors: FeatureError[] = [];
   const notes: FeatureError[] = [];

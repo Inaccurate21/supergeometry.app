@@ -5,6 +5,7 @@ import { INFILL_DEFAULT, cutAbove, infilled, type InfillSpec } from "../io/infil
 import { tr } from "../i18n";
 import type { AppContext } from "../tools/tool";
 import { el } from "./ui";
+import { meshAsBody } from "../tools/bodies16";
 
 let win: HTMLElement | null = null;
 let shown: AppContext | null = null;
@@ -41,6 +42,9 @@ export function showInfill(app: AppContext, body: string): void {
     ["gyroid", "Gyroid"],
     ["honeycomb", "Honeycomb"],
     ["grid", "Grid"],
+    // Cell grids of rods: along a cube's edges, and with its diagonals too.
+    ["cubic", "Cubic rods"],
+    ["bcc", "Rods with diagonals"],
   ];
   for (const [k, name] of kinds) {
     const btn = el("button", `seg-btn${s.kind === k ? " on" : ""}`, tr(name));
@@ -130,7 +134,15 @@ export function showInfill(app: AppContext, body: string): void {
     });
     close();
   });
-  acts.append(off, ok);
+  // The lattice made the body itself (a mesh in its place): a cell grid as part of the model, not only of the print file.
+  const asBody = el("button", "text-btn", tr("Make it a body"));
+  asBody.addEventListener("click", () => {
+    if (!made) return;
+    meshAsBody(app, body, made, "lattice");
+    app.ui.toast("The body is the lattice now (a mesh; the solid is deleted - Undo brings it back)");
+    close();
+  });
+  acts.append(off, asBody, ok);
   w.append(acts);
   document.body.append(w);
   preview();

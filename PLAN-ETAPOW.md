@@ -128,7 +128,7 @@ Zgoda właściciela 22.12: „rozpisz etapy i rób po kolei, nie przestawaj, nie
 - L36 bloki w szkicu (wstawienie wiele razy, edycja raz), L34 rzut na powierzchnię zakrzywioną,
   L23/L24 splajn stopnia 5 i uchwyty styczności, L28 profil obrotowy.
 
-## Etap 16 – bryły i złożenia 2
+## Etap 16 – bryły i złożenia 2 – ZROBIONY 23.12
 - L51 gięcie bryły (jeśli jądro pozwoli: przez siatkę i odbudowę), L56 klon bryły, L57 wyrównaj bryłę do bryły,
   L54 siatka komórek jako cecha.
 - L84 wykres ruchu, L86 symulacja fizyczna (ciała sztywne), L87 elastyczne podzespoły, L88 edycja w miejscu.

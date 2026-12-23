@@ -9,7 +9,8 @@
 import { weld, type PlainMesh } from "./decimate";
 
 export interface InfillSpec {
-  kind: "gyroid" | "honeycomb" | "grid";
+  /** "cubic": struts along a cubic cell's edges; "bcc": its edges and the diagonals through its middle (a cell grid of rods). */
+  kind: "gyroid" | "honeycomb" | "grid" | "cubic" | "bcc";
   /** The lattice's cell (mm): a gyroid's period, a honeycomb's width across flats, a grid's spacing. */
   cell: number;
   /** The lattice's wall thickness (mm). */
@@ -19,6 +20,30 @@ export interface InfillSpec {
 }
 
 export const INFILL_DEFAULT: InfillSpec = { kind: "gyroid", cell: 10, wall: 1, shell: 2 };
+
+/**
+ * How far a point is from the nearest rod of a cell grid: rods along every edge of cubes `h` across (each edge shared
+ * by four cells); with "bcc" also the four diagonals of each cube through its middle.
+ */
+export function strutDistance(kind: "cubic" | "bcc", h: number, x: number, y: number, z: number): number {
+  // Into the cell (0..h each way).
+  const u = x - Math.floor(x / h) * h;
+  const v = y - Math.floor(y / h) * h;
+  const w = z - Math.floor(z / h) * h;
+  // An edge along X sits at y, z each 0 or h: the nearest of the four is min over the corners in that square.
+  const near = (a: number) => Math.min(a, h - a);
+  const [nu, nv, nw] = [near(u), near(v), near(w)];
+  let d = Math.min(Math.hypot(nv, nw), Math.hypot(nu, nw), Math.hypot(nu, nv));
+  if (kind === "bcc") {
+    // The diagonals from each corner through the middle: lines through (h/2, h/2, h/2) along (±1, ±1, 1)/√3.
+    const p = [u - h / 2, v - h / 2, w - h / 2];
+    for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const t = (p[0] * a + p[1] * b + p[2]) / 3;
+      d = Math.min(d, Math.hypot(p[0] - t * a, p[1] - t * b, p[2] - t));
+    }
+  }
+  return d;
+}
 
 /** Most grid points a body is worked on (the grid grows coarser on big bodies). */
 const MOST_POINTS = 3_000_000;
@@ -32,6 +57,7 @@ export function latticeDistance(s: InfillSpec, x: number, y: number, z: number):
     // (Its slope across the wall averages about 1.2 k.)
     return Math.abs(g) / (1.2 * k);
   }
+  if (s.kind === "cubic" || s.kind === "bcc") return strutDistance(s.kind, s.cell, x, y, z);
   if (s.kind === "grid") {
     const h = s.cell;
     const fx = Math.abs(x / h - Math.round(x / h)) * h;

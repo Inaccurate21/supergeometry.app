@@ -583,6 +583,12 @@ export interface TransformFeature extends FeatureBase {
    */
   link?: boolean;
   /**
+   * A clone (with `copy`): built after the steps that come after it too, so the copy is of the body as it ends up -
+   * a change made to the original later in History reaches the clone as well. (Before the first later step that is
+   * built on the clone itself, if one is.)
+   */
+  clone?: boolean;
+  /**
    * A pattern of a hole (its round wall picked): the hole is cut again at each place of the pattern, in the body it
    * is in - the body itself is not copied. `bodies` is that one body.
    */
@@ -2530,6 +2536,10 @@ export interface ItemFolder {
   fresh?: string[];
   /** A component: its bodies and sketches belong together - copied, pasted (into any tab) and kept as one. */
   component?: boolean;
+  /** A rigid component: in Assemblies it moves as one piece, its own joints held where they are (missing: flexible). */
+  rigid?: boolean;
+  /** A rigid component's joints, where they were held when it was made rigid (by joint id; missing: as modelled, 0). */
+  held?: Record<string, number>;
   /**
    * A linked component: what another project of the list made, inserted - and brought up to date when that project
    * is changed (linkedComponent.ts). `project`: its id in the list; `modified`: when it was saved as inserted; `ids`:

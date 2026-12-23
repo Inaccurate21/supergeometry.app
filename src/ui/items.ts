@@ -53,6 +53,8 @@ export interface ItemsHandlers {
   linkStale?(id: string): boolean;
   /** The ticked items made a component. */
   makeComponent?(ids: string[]): void;
+  /** A component's own menu (edit in place, rigid or flexible, save as a project of its own). */
+  componentMenu?(id: string, x: number, y: number): void;
 }
 
 interface Row {
@@ -700,6 +702,17 @@ export class ItemsPanel {
         more.addEventListener("click", (e) => this.h.linkMenu!(f.id, e.clientX, e.clientY));
         li.append(more);
       }
+    }
+    // A component's own menu: edit it in place, rigid or flexible in Assemblies, a project of its own.
+    if (f.component && !f.link && this.h.componentMenu) {
+      const more = el("button", "icon-btn component-more", "⋯");
+      more.title = "Component: edit in place, rigid or flexible, save as a project";
+      more.addEventListener("click", (e) => this.h.componentMenu!(f.id, e.clientX, e.clientY));
+      li.append(more);
+      label.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        this.h.componentMenu!(f.id, e.clientX, e.clientY);
+      });
     }
     li.append(ren, del);
     this.list.append(li);

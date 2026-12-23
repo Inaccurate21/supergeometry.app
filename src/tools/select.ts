@@ -1,4 +1,5 @@
 import type { PickOptions } from "../view/viewport";
+import { bendBody, cloneBody } from "./bodies16";
 import { filterHit, filterOptions, wholeBodyFor } from "./selFilter";
 import { modelSnapAt } from "./modelSnap";
 import { tr } from "../i18n";
@@ -1442,6 +1443,8 @@ export class SelectTool implements Tool {
       { id: "drawing", label: "Create Drawing", icon: "drawing", run: () => void openDrawing(app) },
       // Copied for another tab (or this one), and made a component of.
       ...(app.copyPicked ? [{ id: "copyBody", label: "Copy", icon: "copy" as const, sub: "to paste in any tab (Ctrl+V)", run: () => void app.copyPicked!() }] : []),
+      // A copy that follows its original (Etap 16), and the body bent round an axis.
+      ...(bodies.length === 1 ? [{ id: "cloneB", label: "Clone", icon: "copy" as const, sub: "a copy that gets what is done to its original later on", run: () => cloneBody(app, bodies[0]) }, { id: "bendB", label: "Bend", icon: "rotateAxis" as const, sub: "a body bent round an axis (as a mesh)", run: () => void bendBody(app, bodies[0]) }] : []),
       ...(app.makeComponent ? [{ id: "component", label: "Create Component", icon: "component" as const, run: () => void app.makeComponent!() }] : []),
       {
         id: "color",

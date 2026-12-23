@@ -165,13 +165,13 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L48 | Czop i gniazdo (mortise & tenon) | MC | **✓** | zrobione 22.12 (Złącze › Czop i gniazdo: na wylot lub nie, z ramionami, zaokrąglone końce, luz) |
 | L49 | Cięcia nacinane do gięcia sklejki (kerf) | MC | **✓** | zrobione 22.12 (Zawias giętki › Nacięcia do gięcia: liczba i rozstaw z promienia i kąta) |
 | L50 | Frez krawędzi (ogee, wklęsły – profil routera) | MC | **✓** | zrobione 22.12: zaokrąglający, wklęsły, fazka, ogee, wręg; krawędzie proste i okrągłe |
-| L51 | Gięcie bryły wzdłuż osi (flex) | MC | ✗ | |
+| L51 | Gięcie bryły wzdłuż osi (flex) | MC | **✓** | zrobione 23.12: Wygięcie – bryła wygięta o kąt wokół osi (cała długość), przez gęstą siatkę; wynik jest siatką w miejscu bryły (Cofnij przywraca oryginał) |
 | L52 | Panelizacja (podział na płyty) | MC | **✓** | zrobione 22.12 (Panele: na arkusze, równe części, potem rozkrój) |
 | L53 | Kieszeń na wkładkę (np. magnes, nakrętka) | MC | **✓** | zrobione 22.12: magnesy, nakrętki 6-kątne i kwadratowe, wsuw z boku |
-| L54 | Siatka komórek (cell grid) jako cecha | SC, MC | ~ | mamy wypełnienie (gyroid, plaster) |
+| L54 | Siatka komórek (cell grid) jako cecha | SC, MC | **✓** | zrobione 23.12: w Wypełnieniu pręty sześcienne i pręty z przekątnymi (obok gyroidu, plastra, kratki); „Zrób z tego bryłę” – krata jako bryła modelu (siatka) |
 | L55 | Wypełnij wnękę | MC | **✓** | zrobione 22.12 |
-| L56 | Klon bryły (powiązana kopia) | MC | ~ | mamy komponent połączony |
-| L57 | Wyrównaj (Align) bryłę do bryły | SC, MC | ~ | w szkicu jest; dla brył do sprawdzenia |
+| L56 | Klon bryły (powiązana kopia) | MC | **✓** | zrobione 23.12: Klon – kopia budowana po tym, co później zrobisz z oryginałem (otwór wycięty później jest i w klonie); też w menu bryły |
+| L57 | Wyrównaj (Align) bryłę do bryły | SC, MC | **✓** | zrobione 23.12: Wyrównaj do bryły – ściana jednej bryły przyłożona do ściany drugiej (do siebie albo w tę samą stronę), krok Przesuń |
 | L58 | Przekształć ścianę (przesuń/obróć/skaluj samą ścianę) | SC | ✓ | Przesuń/obróć ścianę, Skaluj ścianę |
 
 ### D. Powierzchnie
@@ -214,11 +214,11 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L81 | Przegub „jak zbudowane” (bez przesuwania części) | SC | **✓** | u nas każde złącze takie jest: części zostają tam, gdzie je zamodelowano |
 | L82 | Zębatka–zębnik, krzywka jako przeguby z przełożeniem | SC | **✓** | zrobione 22.12: zębatka–zębnik ze średnicy podziałowej; krzywka i przełożenie były |
 | L83 | Znajdź granice przegubu (do kolizji) | SC | **✓** | zrobione 22.12: jedno złącze albo wszystkie naraz |
-| L84 | Wykres ruchu (położenie/prędkość w czasie) i ślad punktu | SC | ~ | 22.12: ślad punktu na modelu, długość i prędkość, CSV; bez wykresu na ekranie |
+| L84 | Wykres ruchu (położenie/prędkość w czasie) i ślad punktu | SC | **✓** | 22.12 ślad punktu i CSV; 23.12 Wykres ruchu na ekranie: szybkość albo X, Y, Z w czasie |
 | L85 | Zestawy kontaktów (które części mogą się stykać) | SC, MC | **✓** | zrobione 22.12 |
-| L86 | Symulacja fizyczna | KE, SC | ~ | 22.12: „Upuść luźne części” – grawitacja na próbę (spadają, aż się oprą); bez sił i odbić |
-| L87 | Elastyczne podzespoły, pozy złożenia | MC | ~ | 22.12: pozy z nazwą; elastycznych podzespołów brak |
-| L88 | Edycja komponentu w miejscu, wyodrębnij do pliku | SC | ~ | |
+| L86 | Symulacja fizyczna | KE, SC | **✓** | 22.12 Upuść luźne części; 23.12 „Niech spadną (odbicia)” – grawitacja z odbiciami pokazana w ruchu, suwak odbicia, części spoczywają (pionowo, bez obrotów) |
+| L87 | Elastyczne podzespoły, pozy złożenia | MC | **✓** | 22.12 pozy z nazwą; 23.12 komponent sztywny (rusza się w całości, jego złącza trzymane) albo elastyczny – z menu komponentu |
+| L88 | Edycja komponentu w miejscu, wyodrębnij do pliku | SC | **✓** | zrobione 23.12: menu komponentu (⋯) – Edytuj w miejscu (tylko on widoczny, nowe rzeczy trafiają do niego), Zapisz jako osobny projekt |
 | L89 | Znajdź identyczne kopie | SC | **✓** | zrobione 22.12 |
 | L90 | Nadpisanie masy komponentu | SC | **✓** | zrobione 22.12 (Właściwości fizyczne › Podaj masę) |
 | L91 | Zapamiętaj / przywróć położenie | SC, MC | **✓** | zrobione 22.12: pozy z nazwą (Zapisz pozę, Przejdź do tej pozy) |
@@ -309,23 +309,24 @@ Etap 11 planu (pliki): L14, L101; częściowo L9 (bez .e57), L10 (URDF), L11 (VR
 Etap 14 planu (pliki 2): L6 (~), L8, L9, L10, L11, L15.
 Etap 13 planu (widok, druk, udostępnianie): L123, L108, L32, L17.
 Etap 15 planu (szkic 2): L23, L24, L28, L34, L36, L37.
+Etap 16 planu (bryły i złożenia 2): L51, L54, L56, L57, L84, L86, L87, L88.
 Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i części (L119) – Więcej › Dodatki; P10, P13, P4 w DO-ZROBIENIA.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
 | A. Otwieranie i zapis plików | 11 | 2 | 5 |
 | B. Szkic | 21 | 0 | 0 |
-| C. Bryły | 15 | 3 | 1 |
+| C. Bryły | 19 | 0 | 0 |
 | D. Powierzchnie | 8 | 0 | 0 |
 | E. Geometria konstrukcyjna | 4 | 0 | 0 |
 | F. Blacha i tworzywa | 8 | 1 | 0 |
-| G. Złożenia i ruch | 8 | 4 | 0 |
+| G. Złożenia i ruch | 12 | 0 | 0 |
 | H. Analiza | 10 | 0 | 0 |
 | I. Druk 3D i produkcja | 7 | 3 | 0 |
 | J. Elementy gotowe i generatory | 4 | 4 | 0 |
 | K. Wygląd, widok, render | 5 | 0 | 1 |
 | L. Praca, historia, ustawienia | 2 | 2 | 0 |
-| **Razem** | **103** | **19** | **7** |
+| **Razem** | **111** | **12** | **6** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.

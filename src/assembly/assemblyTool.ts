@@ -19,6 +19,7 @@ import { duration, firstContact, motionCsv, nextAt, playTime, sorted, valuesAt, 
 import { saveFile } from "../io/save";
 import { across, apply, camTable, driverOf, effective, EXTRA, faceOfRef, turnsFirst, JOINT_NAMES, mirroredSince, mirrorsOf, newJointName, poseWithout, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 import { tr } from "../i18n";
+import { fall, traceChart, rigidComponents, type ChartOf } from "./assembly16";
 import { dropDistance, findLimits, momentsOf, rackRatio, rigidJoints, traceCsv, tracePath, type Trace } from "./assembly9";
 
 interface Pick {
@@ -193,7 +194,11 @@ export class AssemblyTool implements Tool {
    * follows it: a part dragged, or its value typed, is set the way the parts shown are moved.
    */
   private liveJoints(): Joint[] {
-    return [...present(this.joints, this.bodies).map((j) => this.live(j)), ...rigidJoints(this.app.store.doc.rigidGroups, this.bodies)];
+    const live = present(this.joints, this.bodies).map((j) => this.live(j));
+    // Rigid components: their own joints held where they are, their bodies one piece (Etap 16).
+    const rc = rigidComponents(this.app.store.doc.folders, live, this.bodies);
+    const held = rc.locked.size ? live.map((j) => (rc.locked.has(j.id) ? { ...j, min: rc.locked.get(j.id)!, max: rc.locked.get(j.id)! } : j)) : live;
+    return [...held, ...rc.extra, ...rigidJoints(this.app.store.doc.rigidGroups, this.bodies)];
   }
 
   private measure(body: string): { center: Vec3; size: number } | null {
@@ -915,7 +920,43 @@ export class AssemblyTool implements Tool {
    * Gravity, to try: each part no joint holds and that does not stand still falls straight down until it rests on
    * what is under it, or on the floor (the lowest of the other parts' bottoms; none: 0). Kept as a Move step each.
    */
-  private dropFree(): void {
+  /** The trace's speed or X, Y, Z over time, drawn in a small window over the model (Etap 16). */
+  private showChart(t: Trace, of: ChartOf = "speed"): void {
+    document.querySelector(".motion-chart-win")?.remove();
+    const w = document.createElement("div");
+    w.className = "sel-filter inspect-win motion-chart-win";
+    w.style.cssText = "position:fixed;right:12px;bottom:80px;z-index:40;padding:8px";
+    const head = document.createElement("div");
+    head.className = "sel-filter-head";
+    const title = document.createElement("span");
+    title.textContent = tr("Motion chart");
+    const x = document.createElement("button");
+    x.className = "icon-btn";
+    x.textContent = "×";
+    x.title = tr("Close");
+    x.addEventListener("click", () => w.remove());
+    head.append(title, x);
+    const seg = document.createElement("div");
+    seg.className = "seg";
+    for (const [k, name] of [["speed", "Speed"], ["x", "X"], ["y", "Y"], ["z", "Z"]] as [ChartOf, string][]) {
+      const b = document.createElement("button");
+      b.className = `seg-btn${k === of ? " on" : ""}`;
+      b.textContent = tr(name);
+      b.dataset.chart = k;
+      b.addEventListener("click", () => this.showChart(t, k));
+      seg.append(b);
+    }
+    const c = traceChart(t, of, 320, 180, { time: tr("time (s)"), value: of === "speed" ? "mm/s" : "mm" });
+    const box = document.createElement("div");
+    box.innerHTML = c.svg;
+    w.append(head, seg, box);
+    document.body.append(w);
+  }
+
+  /** Bounce: how much of its speed a part keeps when it lands (0: it stops dead). */
+  private bounce = 0.4;
+
+  private dropFree(bouncing = false): void {
     const held = new Set(this.liveJoints().flatMap((j) => [j.a, j.b]));
     const shown = this.bodies.filter((b) => !this.app.view.isHidden(b));
     const loose = shown.filter((b) => !held.has(b) && b !== this.app.store.doc.ground);
@@ -925,6 +966,7 @@ export class AssemblyTool implements Tool {
     // Lowest first: what rests at the bottom is under what falls onto it.
     const order = [...loose].sort((a, b) => (lows.get(a) ?? 0) - (lows.get(b) ?? 0));
     const placed = new Map<string, number>();
+    const falls = new Map<string, number[]>();
     for (const body of order) {
       const me = this.solid(body);
       if (!me) continue;
@@ -940,13 +982,45 @@ export class AssemblyTool implements Tool {
           return penetrates(me, so, m, CONTACT_TOL);
         });
       const lowest = Math.min(floor, me.lo[2]);
-      let d = dropDistance(hits, me.lo[2], lowest, Math.max(0.5, size / 20), 0.01);
+      let d: number;
+      if (bouncing) {
+        const f = fall(hits, me.lo[2] - lowest, { bounce: this.bounce });
+        falls.set(body, f.frames);
+        d = f.rest;
+      } else d = dropDistance(hits, me.lo[2], lowest, Math.max(0.5, size / 20), 0.01);
       // (Stopped by a part: it counts as in it only past the contact tolerance - taken back, it sits on it.)
       if (d < me.lo[2] - lowest - 1e-6) d = Math.max(0, d - CONTACT_TOL);
       placed.set(body, d);
       if (d > 1e-6) moved.push({ body, d });
     }
     if (!moved.length) return this.app.ui.toast("The parts rest already");
+    if (bouncing && falls.size) return void this.playFalls(falls, () => this.keepDrops(moved));
+    this.keepDrops(moved);
+  }
+
+  /** The falls shown as they happen (120 steps a second, played at that speed), then `done`. */
+  private playFalls(falls: Map<string, number[]>, done: () => void): void {
+    const base = this.poses();
+    const longest = Math.max(...[...falls.values()].map((f) => f.length));
+    const t0 = performance.now();
+    const step = () => {
+      const i = Math.min(longest - 1, Math.floor(((performance.now() - t0) / 1000) * 120));
+      const poses = new Map(base);
+      for (const [b, f] of falls) {
+        const d = f[Math.min(i, f.length - 1)];
+        const m = (base.get(b) ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]).slice();
+        m[14] -= d;
+        poses.set(b, m);
+      }
+      this.app.view.setPoses(poses);
+      this.app.view.requestRender?.();
+      if (i < longest - 1) requestAnimationFrame(step);
+      else done();
+    };
+    requestAnimationFrame(step);
+  }
+
+  private keepDrops(moved: { body: string; d: number }[]): void {
     // (One step to undo for all of them.)
     const steps = moved.map((m) => ({ ...this.app.store.newIdentity("transform", "Dropped"), type: "transform", bodies: [m.body], copy: false, op: { kind: "move", translate: [0, 0, -Math.round(m.d * 1000) / 1000] } }) as TransformFeature);
     steps.forEach((f, i) => (f.name = `${f.name.replace(/\d+$/, "")}${String(Number(f.name.match(/\d+$/)?.[0] ?? 1) + i).padStart(2, "0")}`));
@@ -1148,6 +1222,9 @@ export class AssemblyTool implements Tool {
         })),
       });
     items.push({ type: "button", label: "Drop loose parts", icon: "move", onClick: () => this.dropFree() });
+    // Gravity played out: they fall, bounce and come to rest (Etap 16).
+    items.push({ type: "button", label: "Let them fall (bounce)", icon: "play", onClick: () => this.dropFree(true) });
+    items.push({ type: "slider", label: "Bounce", value: Math.round(this.bounce * 100), min: 0, max: 90, step: 5, show: (v) => `${v}%`, onInput: (v) => (this.bounce = v / 100) });
     if (joints.length) {
       items.push({ type: "slider", label: "Explode", value: Math.round(this.exploded * 100), min: 0, max: 100, step: 1, show: (v) => `${v}%`, onInput: (v) => ((this.exploded = v / 100), this.show()) });
       if (held.length > 1) items.push({ type: "choice", label: "Stands still", list: true, options: held.map((b) => ({ id: b, label: this.nameOf(b) })), value: ground, onChange: (id) => (this.app.store.commit((d) => void (d.ground = id)), this.show(), this.render()) });
@@ -1201,6 +1278,7 @@ export class AssemblyTool implements Tool {
           if (this.trace) {
             const tr0 = this.trace;
             items.push({ type: "button", label: "Point path (CSV)", icon: "sheet", onClick: () => saveFile(new Blob([traceCsv(tr0)], { type: "text/csv" }), `${this.app.store.doc.name} path.csv`) });
+            items.push({ type: "button", label: "Motion chart", icon: "sheet", onClick: () => this.showChart(tr0) });
             items.push({ type: "button", label: "Clear path", onClick: () => ((this.trace = null), this.dropTrace(), this.render()) });
           }
           items.push({

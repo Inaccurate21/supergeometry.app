@@ -63,6 +63,8 @@ import { cutListOf, flatPatternOf, FlangeOp, FrameOp, MoldOp, recognizeSheet } f
 import { CutLayoutTool, MillTool, PrintOrientTool, PrintSplitOp } from "./tools/production";
 import { PrintBedsTool } from "./tools/printBeds";
 import { faceToBed, SupportMarksTool } from "./tools/printFaces";
+import { AlignBodyTool, bendBody, cloneBody } from "./tools/bodies16";
+import { componentItems } from "./assembly/assembly16";
 import { BoundaryFillOp, BoundBodyOp, CornerOp, RibGridOp } from "./tools/cornerOps";
 import { NO_COLOUR, placeMesh, slotsFor } from "./production/printBeds";
 import { installOwnBars, setBarSource } from "./ui/ownBars";
@@ -470,6 +472,7 @@ export class App implements AppContext {
       saveSelectionSet: () => void this.saveSelectionSet(),
       rowMenu: (row, x, y) => this.browserRowMenu(row, x, y),
       copyComponent: (id) => void this.copyComponent(id),
+      componentMenu: (id, x, y) => this.componentMenu(id, x, y),
       updateLink: (id) => void this.updateLinkedComponent(id),
       linkMenu: (id) => void this.linkedComponentMenu(id),
       applySection: (id) => {
@@ -1337,6 +1340,7 @@ export class App implements AppContext {
 
   isolate(bodies: string[] | null): void {
     this.isolated = bodies?.length ? [...bodies] : null;
+    if (!this.isolated) this.editingComponent = null;
     // What exists now; anything made from here on joins the isolated set.
     this.known = new Set([...(this.result?.bodies ?? []).map((b) => b.id), ...this.store.doc.features.map((f) => f.id)]);
     this.applyVisibility();
@@ -1857,11 +1861,17 @@ export class App implements AppContext {
     if (this.isolated) {
       // Made while isolating (a copy, a new sketch or plane): it belongs with what's shown.
       if (this.known) for (const id of now) if (!this.known.has(id)) this.isolated.push(id);
+      // (Editing a component in place: what was made goes into it too.)
+      if (this.editingComponent && this.known && features === this.store.doc.features) {
+        const fresh = [...now].filter((id) => !this.known!.has(id) && !id.includes(":"));
+        const fid = this.editingComponent;
+        if (fresh.length) this.store.adopt((d) => void (d.folders = (d.folders ?? []).map((q) => (q.id === fid ? { ...q, items: [...new Set([...q.items, ...fresh])] } : q))));
+      }
       // (A body gone for a while stays on the list, so a step undone and done again brings it back as it was. A body
       // left out of isolating, its step undone and done again, came back shown with the isolated ones. And a preview
       // in which the isolated body failed for a moment - a size typed as 0 - ended isolating for good: only the
       // project as it is ends it.)
-      if (features === this.store.doc.features && !this.isolated.some((id) => r.bodies.some((b) => b.id === id))) this.isolated = null;
+      if (features === this.store.doc.features && !this.isolated.some((id) => r.bodies.some((b) => b.id === id))) ((this.isolated = null), (this.editingComponent = null));
     }
     // (Everything there has been since isolating: one undone and done again is not new.)
     if (this.known && this.isolated) for (const id of now) this.known.add(id);
@@ -2686,6 +2696,10 @@ export class App implements AppContext {
           { id: "infill", label: "Infill (gyroid, honeycomb)", icon: "grid", row: "Production", sub: "a hollow inside a shell, crossed by a lattice, in the print file", run: wait("Infill (tap the part)", ["face", "body"], () => showInfill(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "printOrient", label: "Print Orientation", icon: "rotateAxis", row: "Production", sub: "least support, fits the bed", run: wait("Print Orientation (tap the part)", ["face", "body"], () => this.setTool(new PrintOrientTool(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "faceToBed", label: "Face to Bed", icon: "rotateAxis", row: "Production", sub: "the body turned so the face tapped lies on the bed", run: wait("Face to Bed (tap the flat face)", ["face"], () => faceToBed(this, this.selection.find((x) => x.kind === "face"))) },
+          // Etap 16: a body bent along an axis (as a mesh), put face to face with another, or cloned so that it follows its original.
+          { id: "bendBody", label: "Bend", icon: "rotateAxis", row: "Mechanical", sub: "a body bent round an axis (as a mesh)", run: wait("Bend (tap the body)", ["face", "body"], () => void bendBody(this, bodiesOf(this.selection)[0] ?? "")) },
+          { id: "alignBody", label: "Align to a Body", icon: "move", row: "Mechanical", sub: "a face of one body put flat against a face of another", run: () => this.setTool(new AlignBodyTool(this)) },
+          { id: "cloneBody", label: "Clone", icon: "copy", row: "Mechanical", sub: "a copy that gets what is done to its original later on", run: wait("Clone (tap the body)", ["face", "body"], () => cloneBody(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "supportMarks", label: "Support Marks", icon: "pipe", row: "Production", sub: "faces with supports for sure, or none, for the slicer", run: () => this.setTool(new SupportMarksTool(this)) },
           { id: "printBeds", label: "Print Beds", icon: "grid", row: "Production", sub: "bodies laid out on one or more beds, each colour its filament slot", run: () => this.setTool(new PrintBedsTool(this)) },
         ],
@@ -4361,6 +4375,71 @@ export class App implements AppContext {
   }
 
   /** A component copied whole (its bodies and sketches as one). */
+  /** The component being edited in place: what is made meanwhile goes into it (Etap 16). */
+  editingComponent: string | null = null;
+
+  /** A component's own menu in the Browser: edit in place, rigid or flexible in Assemblies, a project of its own. */
+  private componentMenu(folderId: string, x: number, y: number): void {
+    const f = (this.store.doc.folders ?? []).find((q) => q.id === folderId);
+    if (!f) return;
+    this.ui.menu(x, y, [
+      this.editingComponent === folderId ? { label: "Finish editing in place", run: () => this.editInPlace(null) } : { label: "Edit in place", run: () => this.editInPlace(folderId) },
+      { label: f.rigid ? "Make flexible (its joints move)" : "Make rigid (moves as one piece)", run: () =>
+          // (Made rigid: its joints held where the project's pose has them now.)
+          this.store.commit((d) => (d.folders = (d.folders ?? []).map((q) => (q.id === folderId ? { ...q, rigid: q.rigid ? undefined : true, held: q.rigid ? undefined : { ...(d.pose?.values ?? {}) } } : q)))) },
+      { label: "Save as a project of its own", run: () => void this.componentToProject(folderId) },
+    ]);
+  }
+
+  /**
+   * Editing a component in place: only it shown (the rest as it is, out of the way), and what is made meanwhile - a
+   * sketch, a step's new body - put into it. Null: done, everything shown again.
+   */
+  editInPlace(folderId: string | null): void {
+    if (!folderId) {
+      const was = this.editingComponent;
+      this.editingComponent = null;
+      this.isolate(null);
+      this.ui.setHint(null);
+      if (was) this.ui.toast("Finished editing the component");
+      return;
+    }
+    const f = (this.store.doc.folders ?? []).find((q) => q.id === folderId);
+    if (!f) return;
+    const items = componentItems(this.store.doc.folders ?? [], folderId);
+    const bodies = (this.result?.bodies ?? []).map((b) => b.id).filter((b) => items.includes(b) || items.includes(b.split(":")[0]));
+    if (!bodies.length) return this.ui.toast(`${f.name} has no bodies to edit`, "error");
+    this.editingComponent = folderId;
+    this.isolate(bodies);
+    this.ui.toast(`Editing ${f.name} in place: what you make now goes into it. Its menu (⋯) finishes.`);
+  }
+
+  /** A component saved as a project of its own in the list (its bodies as they are, as STEP; its sketches with them). */
+  private async componentToProject(folderId: string): Promise<void> {
+    const f = (this.store.doc.folders ?? []).find((q) => q.id === folderId);
+    if (!f) return;
+    const items = componentItems(this.store.doc.folders ?? [], folderId);
+    try {
+      const doc = emptyDoc();
+      doc.name = f.name;
+      let n = 0;
+      for (const id of items.filter((x) => this.view.body(x))) {
+        const c = await this.clipBody(id);
+        doc.features.push({ id: newId("import"), name: c.name, type: "import", format: "step", fileName: c.name, data: c.step } as Feature);
+        n++;
+      }
+      for (const id of items) {
+        const sk = this.store.doc.features.find((q) => q.id === id && q.type === "sketch");
+        if (sk) doc.features.push(structuredClone(sk));
+      }
+      if (!doc.features.length) return this.ui.toast(`${f.name} has no bodies or sketches`, "error");
+      await keepProject(newProjectId(), doc.name, JSON.stringify(doc));
+      this.ui.toast(`“${f.name}” is a project of its own now (bodies: ${n}); it stays here too`);
+    } catch (err) {
+      this.ui.toast(`Could not save it: ${(err as Error).message}`, "error");
+    }
+  }
+
   private async copyComponent(folderId: string): Promise<void> {
     const f = (this.store.doc.folders ?? []).find((x) => x.id === folderId);
     if (!f) return;
