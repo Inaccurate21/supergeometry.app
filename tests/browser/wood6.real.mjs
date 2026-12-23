@@ -90,9 +90,11 @@ const enter = async (n0) => {
 };
 const panelText = () => page.evaluate(() => document.querySelector("#panel")?.innerText ?? "");
 const steps0 = async () => (await st(page)).steps;
-/** A step that leaves the project as it found it (its own bodies undone), whether it passed or not. */
+/** A step that leaves the project as it found it (its own bodies undone), whether it passed or not. (SG_ONLY=n,m:
+ *  only those.) */
+const ONLY = (process.env.SG_ONLY ?? "").split(",").filter(Boolean).map(Number);
 const step = (n, title, fn) =>
-  t.step(n, title, async () => {
+  ONLY.length && !ONLY.includes(n) ? Promise.resolve() : t.step(n, title, async () => {
     const n0 = (await features()).length;
     try {
       return await fn();
@@ -382,6 +384,67 @@ await step(11, "Cabinet straight to the cut layout: the button tapped - its 18 m
   await page.keyboard.press("Escape");
   await sleep(500);
   return `${m1?.[0]}; then ${m2?.[0]}`;
+});
+
+await step(12, "Laser on a Round Face with a sketch wrapped round: a line drawn on XZ, the cylinder's side tapped, the sketch picked - its line goes to the laser too", async () => {
+  await primitive("Walec", [["Środek: w poprzek", 0], ["Środek: wzdłuż", 0], ["Odsunięcie od płaszczyzny", 0], ["Średnica", 30], ["Wysokość", 40]]);
+  await fit();
+  // A sketch on XZ (along the cylinder's axis): one line.
+  await click(page, page.locator("button.sn-verb", { hasText: /^\s*Szkic/ }).first());
+  await sleep(500);
+  await click(page, page.locator("button.sn-verb", { hasText: /^XZ$/ }).first());
+  await sleep(1500);
+  const r = await page.evaluate(() => window.sg.app.view.canvas.getBoundingClientRect());
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  await page.mouse.click(cx - 60, cy - 30);
+  await sleep(300);
+  await page.mouse.click(cx + 60, cy - 30);
+  await sleep(300);
+  await page.keyboard.press("Escape");
+  await sleep(400);
+  // Wyjdź on the bottom line - the copy on the screen (another may sit off it, in a sheet that is shut). With the line
+  // tool still on the line has only its ✓ in Wyjdź's place: that first.
+  for (let k = 0; k < 3 && (await tool()) === "sketch"; k++) {
+    const all = page.locator("button.sn-exit:visible");
+    let exit = null;
+    for (let i = 0; i < (await all.count()) && !exit; i++) {
+      const b = await all.nth(i).boundingBox();
+      if (b && b.x >= 0 && b.y >= 0 && b.x + b.width <= 1600 && b.y + b.height <= 900) exit = all.nth(i);
+    }
+    await click(page, exit ?? page.locator("button.sn-done:visible").first());
+    await sleep(1200);
+  }
+  check((await tool()) !== "sketch", `out of the sketch: ${await tool()}`);
+  await settle();
+  const sk = (await features()).filter((f) => f.type === "sketch").at(-1);
+  check(sk && sk.entities.length >= 1 && Math.abs(sk.plane.normal[2]) < 1e-9, `the sketch: ${JSON.stringify(sk?.plane)} ${sk?.entities.length}`);
+  await fit();
+  await menu(page, "Utwórz", "Laser na okrągłej ścianie");
+  await sleep(600);
+  const way = await page.evaluate(() => {
+    const cam = window.sg.app.view.cam.camera;
+    const d = cam.getWorldDirection(cam.position.clone());
+    const l = Math.hypot(d.x, d.y);
+    return [d.x / l, d.y / l];
+  });
+  await tap([-way[0] * 15, -way[1] * 15, 10], "the side");
+  await sleep(1500);
+  check((await tool()) === "rotaryLaser", `the tool open: ${await tool()}`);
+  const segs = () => page.evaluate(() => (document.querySelector(".cut-preview svg path")?.getAttribute("d") ?? "").split("M").length - 1);
+  const before = await segs();
+  const row = page.locator("button.sn-word:visible, button.sn-choice:visible, #panel label:visible", { hasText: /Również narysowane dookoła/ }).first();
+  check((await row.count()) === 1, "the sketch's choice");
+  await click(page, row);
+  await sleep(400);
+  const opt = page.locator(".sn-sheet button:visible, .menu button:visible, .sn-choice-list button:visible, .sg-select-list button:visible, .sg-select-list .sg-select-row:visible", { hasText: /Szkic/ }).first();
+  check((await opt.count()) === 1, "the sketch listed");
+  await click(page, opt);
+  await sleep(1000);
+  const after = await segs();
+  await shot(page, "wood6-12");
+  check(after > before, `the drawn line in the preview too: ${before} → ${after} runs`);
+  return `${before} → ${after} runs to the laser`;
 });
 
 const failed = t.finish(errors);

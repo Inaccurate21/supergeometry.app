@@ -182,8 +182,11 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       45° o 0,586 R dalej w osi Z, naroże wewnętrzne dokładnie, zewnętrzne po łuku; gwint w otworze z głębokością ISO
       0,5413 × skok i dojazdem wewnątrz otworu; testy tests/turning23.test.ts 15/15, production17.real nr 12). Podcięcie
       to rowek przy odsadzeniu (Rowek z tego samego panelu).
-- Laser obrotowy: zapis z tym, co narysowano na ścianie (tekst owinięty) – teraz zapis krawędzi ściany i tego,
-  co na niej leży jako krawędzie bryły.
+- [x] Laser obrotowy: zapis z tym, co narysowano na ścianie (tekst owinięty) – zrobione 23.12: w panelu wybór
+      „Również narysowane dookoła (szkic, owinięty)” – szkic na płaszczyźnie wzdłuż osi walca (np. tekst) trafia do
+      podglądu i do SVG/DXF tam, gdzie położyłoby go Owinięcie (długość łuku = szerokość szkicu, ta sama strona i
+      zwrot), bez wycinania go w bryle. Testy: tests/rotarywrap23.test.ts 6/6 (zgodność z rowkiem z Owinięcia),
+      wood6.real krok 12. Na stożku jeszcze nie (Owinięcie też tylko na walcu).
 
 ## Z etapu 5 – większe (przeniesione 22.12, do zrobienia w osobnych krokach)
 

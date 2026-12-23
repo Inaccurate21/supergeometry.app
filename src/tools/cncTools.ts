@@ -4,6 +4,8 @@
 // laser runs along it. Our own.
 import type { FaceRef, Vec2 } from "../doc/types";
 import type { RotaryFace } from "../kernel/unroll";
+import { wrappedRuns } from "../production/rotaryWrap";
+import { entityPolylines } from "../sketch/curves";
 import { sketchToDXF } from "../io/dxf";
 import { sketchToSVG } from "../io/svg";
 import { saveFile } from "../io/save";
@@ -56,8 +58,32 @@ export class RotaryLaserTool implements Tool {
     this.show();
   }
 
+  /** A sketch drawn to be wrapped round the face (not cut into it), whose curves go to the laser too. */
+  private sketch = "";
+
+  /** Sketches that can be wrapped round this face: on a plane along its axis. */
+  private sketches(): { id: string; name: string }[] {
+    const f = this.face;
+    if (!f?.axis) return [];
+    return this.app.store.doc.features.flatMap((x) => (x.type === "sketch" && !x.suppressed && wrappedRuns(f, x.plane, [[[0, 0]]]) ? [{ id: x.id, name: x.name ?? "Sketch" }] : []));
+  }
+
+  /** The face's edges and the wrapped sketch's curves, [x, y] mm as the laser runs. */
+  private runs(): Vec2[][] {
+    const f = this.face;
+    if (!f) return [];
+    const out = rotaryRuns(f, this.diameter);
+    const sk = this.sketch ? this.app.store.doc.features.find((x) => x.id === this.sketch) : undefined;
+    if (sk?.type === "sketch") {
+      const lines = sk.entities.filter((e) => !(e as { construction?: boolean }).construction).flatMap((e) => entityPolylines(e));
+      const w = wrappedRuns(f, sk.plane, lines);
+      if (w) out.push(...rotaryRuns({ ...f, edges: w }, this.diameter));
+    }
+    return out;
+  }
+
   private entities() {
-    return this.face ? flatCurves(rotaryRuns(this.face, this.diameter), () => uid()) : [];
+    return this.face ? flatCurves(this.runs(), () => uid()) : [];
   }
 
   private show(): void {
@@ -79,6 +105,16 @@ export class RotaryLaserTool implements Tool {
       ...lines.map((text): PanelItem => ({ type: "note", text })),
       { type: "number", label: "Rotary's diameter", value: this.diameter, kind: "length", min: 0.1, onInput: (v: number) => v > 0 && ((this.diameter = v), this.show()) },
     ];
+    const sks = this.sketches();
+    if (sks.length)
+      items.push({
+        type: "choice",
+        label: "Also drawn round it (a sketch, wrapped)",
+        list: true,
+        value: this.sketch || "none",
+        options: [{ id: "none", label: "Nothing" }, ...sks.map((x) => ({ id: x.id, label: x.name }))],
+        onChange: (v) => ((this.sketch = v === "none" ? "" : v), this.show()),
+      });
     if (f) {
       const name = "rotary";
       items.push({ type: "button", label: "Save SVG", icon: "sheet", primary: true, onClick: () => saveFile(new Blob([sketchToSVG(this.entities(), "Rotary")], { type: "image/svg+xml" }), `${name}.svg`) });
@@ -88,7 +124,7 @@ export class RotaryLaserTool implements Tool {
   }
 
   private svgPreview(): string {
-    const runs = rotaryRuns(this.face!, this.diameter);
+    const runs = this.runs();
     const all = runs.flat();
     const xs = all.map((p) => p[0]);
     const ys = all.map((p) => p[1]);

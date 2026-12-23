@@ -151,6 +151,9 @@ export interface RotaryFace {
   r1: number;
   side: number;
   half: number;
+  /** A cylinder's axis as its face's U and V count (for sketches wrapped round it): the axis's point, its X (U = 0)
+   *  and Z (V up it), the radius, U where the face starts, and the least V on it (x = 0). */
+  axis?: { loc: Vec3; x: Vec3; y: Vec3; z: Vec3; r: number; u0: number; lo: number };
 }
 
 export function rotaryFace(face: Face, perEdge = 96): RotaryFace | null {
@@ -212,7 +215,16 @@ export function rotaryFace(face: Face, perEdge = 96): RotaryFace | null {
       r0 = lo * k;
       r1 = hi * k;
     }
-    return { kind: type === T.GeomAbs_Cylinder ? "cylinder" : "cone", edges: raw.map((l) => l.map(([x, y]) => [x - lo, y] as Vec2)), r0, r1, side: hi - lo, half };
+    let axis: RotaryFace["axis"];
+    if (type === T.GeomAbs_Cylinder) {
+      const cyl = ad.Cylinder();
+      const pos = cyl.Position();
+      const v3 = (d: { X(): number; Y(): number; Z(): number }): Vec3 => [d.X(), d.Y(), d.Z()];
+      // (Y as the surface has it: a left-handed one's U goes round the other way.)
+      axis = { loc: v3(pos.Location()), x: v3(pos.XDirection()), y: v3(pos.YDirection()), z: v3(pos.Direction()), r: cyl.Radius(), u0, lo };
+      cyl.delete();
+    }
+    return { kind: type === T.GeomAbs_Cylinder ? "cylinder" : "cone", edges: raw.map((l) => l.map(([x, y]) => [x - lo, y] as Vec2)), r0, r1, side: hi - lo, half, ...(axis ? { axis } : {}) };
   } finally {
     for (const x of gc) x.delete();
     ad.delete();
