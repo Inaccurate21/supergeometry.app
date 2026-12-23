@@ -10,6 +10,7 @@ import { projectOnto, type Tris } from "../src/sketch/projectOnto";
 import type { PlaneDef } from "../src/doc/types";
 import { fbx, readFbx, cornerNormals, type FbxNode } from "../src/io/fbx";
 import { readE57, readE57Images, writeE57 } from "../src/io/e57";
+import { deBoor, entityPolylines, validKnots } from "../src/sketch/curves";
 import { check, done } from "./kit";
 
 /** A check written condition first (as the checks below are). */
@@ -153,6 +154,25 @@ type Line = Extract<SketchEntity, { kind: "line" }>;
   ok(ims[1].data.length === 3000 && ims[1].data.every((v, i) => v === big[i]), "the big picture's bytes, across pages");
   ok(readE57(file)[0].points.length === 9, "the points still read beside them");
   ok(readE57Images(writeE57([[0, 0, 0]])).length === 0, "a scan with no pictures: none");
+}
+
+// Splines: a degree-5 curve's inner knots set by hand. 8 control points (2 inner knots): its ends stay on the first and
+// last points; knots crowded at the start (0.1, 0.15) pull the curve's early run closer to its control points there
+// than even ones (1/3, 2/3); knots that will not do (wrong count, falling, out of 0..1) are left aside.
+{
+  const P: Vec2[] = [[0, 0], [10, 20], [20, 0], [30, 20], [40, 0], [50, 20], [60, 0], [70, 20]];
+  const even = (t: number) => deBoor(P, false, 5, t);
+  const set = (t: number) => deBoor(P, false, 5, t, [0.1, 0.15]);
+  ok(d2(set(0), P[0]) < 1e-9 && d2(set(1), P[7]) < 1e-9, `ends: ${set(0)} ${set(1)}`);
+  // How near the curve comes to control point 2 (20, 0): closer with the knots crowded there.
+  const nearest = (f: (t: number) => Vec2) => Math.min(...Array.from({ length: 401 }, (_, i) => d2(f(i / 400), P[2])));
+  ok(nearest(set) < nearest(even) - 1, `nearest to (20, 0): set ${nearest(set).toFixed(2)} vs even ${nearest(even).toFixed(2)}`);
+  ok(validKnots([0.2], 2) === null && validKnots([0.5, 0.4], 2) === null && validKnots([0, 0.4], 2) === null && validKnots([0.4, 0.4], 2) !== null, "knots checked: count, rising, inside 0..1");
+  ok(d2(deBoor(P, false, 5, 0.3, [0.7, 0.2]), even(0.3)) < 1e-12, "falling knots: even ones instead");
+  const sp: SketchEntity = { id: "s", kind: "spline", mode: "control", closed: false, degree: 5, points: P, knots: [0.1, 0.15] };
+  const plain: SketchEntity = { ...sp, knots: undefined } as SketchEntity;
+  const a = entityPolylines(sp)[0], b = entityPolylines(plain)[0];
+  ok(a.length === b.length && a.some((q, i) => d2(q, b[i]) > 0.5), "the sketch's drawn curve follows its knots");
 }
 
 done();

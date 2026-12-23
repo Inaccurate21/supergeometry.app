@@ -25,7 +25,7 @@ import { buildConstraints, CONSTRAINT_BUTTONS, constraintGlyph, ConstraintGlyphs
 import { OSNAP_LIST, settings, type Osnap } from "../settings";
 import type { AutoTag } from "../ui/autoSizes";
 import { isCoarse, screenClass } from "../device";
-import { arcFrom3, closestOnPrim, entityCorners, entityPolylines, entityPrims, evalPrim, splineHeights, boundsOf, distanceTo, ownHandle } from "../sketch/curves";
+import { arcFrom3, closestOnPrim, entityCorners, entityPolylines, entityPrims, evalPrim, splineHeights, boundsOf, distanceTo, ownHandle, validKnots } from "../sketch/curves";
 import { conicSpline, equationSpline } from "../sketch/equation";
 import { outlineCurves, silhouetteCurves } from "../sketch/silhouette";
 import { closeSketchCheck, showSketchCheck } from "../ui/sketchCheckWindow";
@@ -1398,6 +1398,18 @@ export class SketchTool implements Tool {
     this.selectionChanged();
   }
 
+  /** A spline point's direction handle given its angle (degrees, from the sketch's x) and/or its length (mm). */
+  private setHandle(id: string, i: number, angle: number | null, length: number | null): void {
+    const e = this.entities.find((x) => x.id === id);
+    const h = e?.kind === "spline" ? e.handles?.[i] : null;
+    if (e?.kind !== "spline" || !h) return;
+    const a = angle !== null ? (angle * Math.PI) / 180 : Math.atan2(h[1], h[0]);
+    const l = length !== null ? Math.max(0.001, length) : Math.hypot(h[0], h[1]);
+    const handles = e.handles!.map((q, k): Vec2 | null => (k === i ? [l * Math.cos(a), l * Math.sin(a)] : q));
+    this.commit(this.entities.map((x) => (x.id === id ? { ...e, handles } : x)));
+    this.refreshPreview();
+  }
+
   /** A control-point spline made of degree 5 (smoother: curvature changes smoothly too) or back to 3. */
   private toggleDegree(id: string): void {
     const e = this.entities.find((x) => x.id === id);
@@ -1407,6 +1419,36 @@ export class SketchTool implements Tool {
     const next = (e.degree === 5 ? cubic : { ...e, degree: 5 }) as SketchEntity;
     this.commit(this.entities.map((x) => (x.id === id ? next : x)));
     this.app.ui.toast(e.degree === 5 ? "Degree 3 (cubic)" : "Degree 5: smoother, its curvature changes smoothly too");
+    this.selectionChanged();
+  }
+
+  /**
+   * A degree-5 open spline's inner knots typed, one field each (0 to 1, rising); all left as they come: evenly spaced.
+   * Knots nearer together pull the curve closer to its control points there.
+   */
+  private async editKnots(id: string): Promise<void> {
+    const e = this.entities.find((x) => x.id === id);
+    if (e?.kind !== "spline" || e.mode !== "control" || e.degree !== 5 || e.closed) return;
+    const count = e.points.length - 6;
+    if (count <= 0) return;
+    const even = Array.from({ length: count }, (_, i) => (i + 1) / (count + 1));
+    const now = validKnots(e.knots, count) ?? even;
+    const r = (x: number) => String(Math.round(x * 10000) / 10000);
+    const v = await this.app.ui.dialog(
+      "Knots",
+      now.map((k, i) => ({ key: `k${i}`, label: `${tr("Knot")} ${i + 1}`, value: r(k) })),
+      tr("Inner knots of the curve, from 0 to 1, each not less than the one before. Evenly spaced: {0}").replace("{0}", even.map(r).join(", ")),
+    );
+    if (!v) return;
+    const typed = now.map((_, i) => Number(String(v[`k${i}`]).replace(",", ".")));
+    const ok = validKnots(typed, count);
+    if (!ok) return void this.app.ui.toast("Knots have to lie between 0 and 1, each not less than the one before", "error");
+    const isEven = ok.every((k, i) => Math.abs(k - even[i]) < 1e-9);
+    const { knots: _k, ...rest } = e;
+    void _k;
+    const next = (isEven ? rest : { ...e, knots: ok }) as SketchEntity;
+    this.commit(this.entities.map((x) => (x.id === id ? next : x)));
+    this.app.ui.toast(isEven ? "Knots evenly spaced" : "Knots set by hand");
     this.selectionChanged();
   }
 
@@ -3436,9 +3478,19 @@ export class SketchTool implements Tool {
               : lift
                 ? [{ type: "button", label: "Flat on the plane", icon: "plane", onClick: () => (this.liftPoints(lift.map((q) => ({ ...q, z0: 0 })), 0, true), this.refreshGimbal(), this.updatePanel()) }]
                 : [];
+          // A spline's point with a direction handle: the handle's angle and length typed (it keeps them as the point
+          // moves - the handle is held from its point).
+          const hi = this.selPts.length === 1 && owner?.kind === "spline" && owner.mode === "fit" && /^k\d+$/.test(pr.p) ? Number(pr.p.slice(1)) : -1;
+          const hv = hi >= 0 && owner?.kind === "spline" ? owner.handles?.[hi] : null;
+          const handle: PanelItem[] = hv
+            ? [
+                { type: "number", label: "Handle angle", value: Math.round(((Math.atan2(hv[1], hv[0]) * 180) / Math.PI) * 100) / 100 + 0, kind: "angle", onInput: (v: number) => this.setHandle(owner!.id, hi, v, null) },
+                { type: "number", label: "Handle length", value: Math.round(Math.hypot(hv[0], hv[1]) * 1e4) / 1e4, kind: "length", min: 0.001, onInput: (v: number) => this.setHandle(owner!.id, hi, null, v) },
+              ]
+            : [];
           return ui.showPanel({
             title: this.selPts.length === 1 ? (lift ? "Spline point" : "Point") : `${this.selPts.length} points`,
-            items: [...xy, ...height, ...this.constraintChips()],
+            items: [...xy, ...height, ...handle, ...this.constraintChips()],
             onDone: () => this.clearSelection(),
           });
         }
@@ -10749,6 +10801,7 @@ export class SketchTool implements Tool {
             { type: "button", label: "Reverse direction", icon: "mirror", onClick: () => this.reverseSpline(id) } as PanelItem,
             ...(e.mode === "fit" ? [{ type: "toggle", label: "Direction handles", icon: "spline", value: !!e.handles?.some((h) => h), onChange: () => this.toggleHandles(id) } as PanelItem] : []),
             ...(e.mode === "control" ? [{ type: "toggle", label: "Degree 5 (smoother)", icon: "spline", value: e.degree === 5, onChange: () => this.toggleDegree(id) } as PanelItem] : []),
+            ...(e.mode === "control" && e.degree === 5 && !e.closed && e.points.length > 6 ? [{ type: "button", label: e.knots ? "Knots (set by hand)…" : "Knots…", icon: "spline", onClick: () => void this.editKnots(id) } as PanelItem] : []),
             ...(e.mode === "fit" && e.points.length > 3
               ? [
                   { type: "number", label: "Tolerance", value: memory.fitTol, kind: "length", min: 0.001, onInput: (v: number) => void (memory.fitTol = Math.max(0.001, v)) } as PanelItem,

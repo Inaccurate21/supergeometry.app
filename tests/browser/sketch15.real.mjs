@@ -348,6 +348,36 @@ await item(1, "Szkic › Splajn (punkty kontrolne) › Stopień 5", async () => 
   // Built (the sketch closed, nothing wrong).
   return `a control-point spline of 5 points made degree 5; "${t.trim()}"`;
 });
+// Etap 23: a degree-5 spline's knots typed ----------------------------------------------------------------------
+await item(11, "Szkic › Splajn (punkty kontrolne, 8) › Stopień 5 › Węzły… 0.1 i 0.15", async () => {
+  await splineKind("Punkty kontrolne");
+  const pts = [[0, 0], [10, 20], [20, 0], [30, 20], [40, 0], [50, 20], [60, 0], [70, 20]];
+  const m = await draw([], pts, { enter: true });
+  await noTool();
+  const s0 = m.find((e) => e.kind === "spline");
+  check(s0 && s0.mode === "control" && s0.points.length === 8, `spline ${JSON.stringify(s0)}`);
+  // On the cubic curve where it passes by its fourth point: (P2 + 4 P3 + P4) / 6.
+  await at(30, 80 / 6, 600);
+  await clickText("Stopień 5");
+  await sleep(500);
+  await clickText("Węzły");
+  await sleep(500);
+  const fields = P().locator(".dialog:visible .dialog-field .text-field");
+  check((await fields.count()) === 2, `knot fields: ${await fields.count()}`);
+  for (const [i, v] of [[0, "0.1"], [1, "0.15"]]) {
+    await click(P(), fields.nth(i));
+    await P().keyboard.press("Control+A");
+    await P().keyboard.type(v);
+  }
+  const en = await english();
+  await P().keyboard.press("Enter");
+  await sleep(600);
+  const s1 = (await ents()).find((e) => e.id === s0.id);
+  const t = await toastText();
+  check(s1.degree === 5 && JSON.stringify(s1.knots) === "[0.1,0.15]", `knots ${JSON.stringify(s1.knots)}; "${t}"`);
+  check(!en, `English: ${en}`);
+  return `8 control points, degree 5, knots ${JSON.stringify(s1.knots)}; "${t.trim()}"`;
+});
 async function splineKind(kind) {
   await menu(P(), "Rysuj", "Splajn");
   await sleep(300);
@@ -391,6 +421,30 @@ await item(2, "Szkic › Splajn (punkty przejścia) › Uchwyty kierunku, kropka
   const en = await english();
   check(!en, `English: ${en}`);
   return `handles on (4); point 1's dot dragged straight up: handle (${r2(h[0])}, ${r2(h[1])}), the points stay`;
+});
+
+// Etap 23: a handle's angle and length typed --------------------------------------------------------------------
+await item(12, "Szkic › Splajn (punkty przejścia) › Uchwyty kierunku › punkt › Kąt uchwytu 90, Długość 5", async () => {
+  await splineKind("Punkty przejścia");
+  const pts = [[0, 0], [20, 10], [40, 0], [60, 10]];
+  const m = await draw([], pts, { enter: true });
+  await noTool();
+  const s0 = m.find((e) => e.kind === "spline");
+  await at(40, -0.1, 600);
+  await clickText("Uchwyty kierunku");
+  await sleep(500);
+  // Point 1 tapped (the spline picked, its points shown): its window has the handle's angle and length.
+  await at(20, 10, 600);
+  await val("Kąt uchwytu", 90);
+  await val("Długość uchwytu", 5);
+  await sleep(400);
+  const s1 = (await ents()).find((e) => e.id === s0.id);
+  const h = s1.handles?.[1];
+  check(h && Math.abs(h[0]) < 1e-6 && Math.abs(h[1] - 5) < 1e-6, `handle ${JSON.stringify(h)}`);
+  check(s1.points.every((p, i) => dist(p, pts[i]) < 1e-6), "the points moved");
+  const en = await english();
+  check(!en, `English: ${en}`);
+  return `point 1's handle typed: (${r2(h[0])}, ${r2(h[1])})`;
 });
 
 // L36: blocks -----------------------------------------------------------------------------------------------------

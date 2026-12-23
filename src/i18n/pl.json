@@ -10145,5 +10145,15 @@
  "Save the image": "Zapisz obraz",
  "Bent from (mm from its start; empty: start)": "Gięte od (mm od początku; puste: początek)",
  "Bent to (mm from its start; empty: end)": "Gięte do (mm od początku; puste: koniec)",
- "The stretch has to lie within the body's length (0 to {0} mm), its end past its start": "Odcinek musi leżeć w długości bryły (0 do {0} mm), a jego koniec za początkiem"
+ "The stretch has to lie within the body's length (0 to {0} mm), its end past its start": "Odcinek musi leżeć w długości bryły (0 do {0} mm), a jego koniec za początkiem",
+ "Knots…": "Węzły…",
+ "Knots (set by hand)…": "Węzły (ustawione ręcznie)…",
+ "Knots": "Węzły",
+ "Knot": "Węzeł",
+ "Inner knots of the curve, from 0 to 1, each not less than the one before. Evenly spaced: {0}": "Wewnętrzne węzły krzywej, od 0 do 1, każdy nie mniejszy od poprzedniego. Równo rozłożone: {0}",
+ "Knots have to lie between 0 and 1, each not less than the one before": "Węzły muszą leżeć między 0 a 1, każdy nie mniejszy od poprzedniego",
+ "Knots evenly spaced": "Węzły równo rozłożone",
+ "Knots set by hand": "Węzły ustawione ręcznie",
+ "Handle angle": "Kąt uchwytu",
+ "Handle length": "Długość uchwytu"
 }

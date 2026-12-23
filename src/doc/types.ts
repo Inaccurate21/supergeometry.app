@@ -55,6 +55,11 @@ export type SketchEntity = EntityBase &
         /** A curve by its control points: 5 for a smoother (quintic) one; missing, 3 (cubic). */
         degree?: 5;
         /**
+         * Degree 5, open: its inner knots set by hand (rising, each between 0 and 1, as many as its points less 6);
+         * missing (or the wrong count): evenly spaced. Nearer knots pull the curve closer to the points there.
+         */
+        knots?: number[];
+        /**
          * A curve through its points: at each point either a direction handle - the way from the point to the handle's
          * tip (so it moves with the point): where the curve heads from it, and how firmly, as a Bézier handle; the
          * piece before the point leaves it the same way - or null/missing: the curve's own way there.

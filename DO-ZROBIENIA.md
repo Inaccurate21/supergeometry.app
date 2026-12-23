@@ -43,8 +43,9 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - [ ] Edycja w miejscu: zapisany projekt połączony z komponentem (zmiana w projekcie wraca do komponentu).
 
 ## Z etapu 15 – większe (przeniesione 23.12)
-- [ ] Splajn: węzły ustawiane ręcznie (dziś stopień 5 z równymi węzłami) i uchwyty kierunku jako wiązania (dziś
-      kropki przeciągane; wymiar kąta/długości uchwytu – nie).
+- [x] Splajn: węzły ustawiane ręcznie i wymiar kąta/długości uchwytu – zrobione 23.12 (etap 23: „Węzły…” dla splajnu
+      stopnia 5 z co najmniej 7 punktami; „Kąt uchwytu” i „Długość uchwytu” w oknie punktu z uchwytem – uchwyt trzyma je,
+      gdy punkt się przesuwa).
 - [x] Bloki: skala kopii i odbicie lustrzane – zrobione 23.12 (etap 23: „Skala kopii” i „Kopia odbita” przy wstawianiu;
       kopia dalej idzie za blokiem, w swojej skali i odbiciu).
 - [x] Bloki: lista bloków szkicu – zrobione 23.12 (etap 23: „Bloki w tym szkicu” w oknie zaznaczonej krzywej/bloku: nazwa i liczba kopii, dotknięcie wybiera blok). Nie w osobnym oknie, tylko w oknie zaznaczenia.
