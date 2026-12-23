@@ -65,7 +65,8 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 ## Z etapu 11 – większe (przeniesione 22.12)
 - L2–L4 Parasolid XT (.x_t/.x_b) i pliki, które go zawierają (.sldprt, .prt, .par, JT, .shapr): brak otwartego
   czytnika Parasolid w przeglądarce – trzeba by napisać własny parser formatu tekstowego XT (duża praca).
-- L5 .ipt/.iam, L7 .rvt: formaty zamknięte, bez otwartych bibliotek o zgodnej licencji.
+- L5 .ipt/.iam: format zamknięty, bez otwartej biblioteki o zgodnej licencji – zostawione (decyzja właściciela 23.12).
+- L7 .rvt: POPRAWKA 23.12 – MitCad ma własny czytnik na licencji MIT (core/rvt + core/import-rvt, Rust, bez zależności od zamkniętych bibliotek); do przeniesienia jak czytnik .f3d (WASM).
 - L6 .3dm: biblioteka rhino3dm (MIT, WASM ~10 MB) – do dodania jako czytnik ładowany na żądanie.
 - L8 płytki .kicad_pcb / Gerber jako bryła 3D.
 - L9 chmury .e57 (format binarny z XML; potrzebny własny czytnik), duże chmury powyżej 200 tys. punktów (teraz
@@ -479,7 +480,7 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   zera według opublikowanego opisu formatu (repozytorium 41Opty41/xtopen, Python) – przeniesienie go jest możliwe
   licencyjnie, ale dołączenie tego repozytorium do sesji zostało odmówione, a bez opisu formatu i plików próbnych własny
   czytnik byłby zgadywaniem. Do zrobienia po zgodzie na dołączenie repozytorium.
-- L5 .ipt/.iam, L7 .rvt: formaty zamknięte, nie znalazłem otwartej biblioteki o zgodnej licencji – bez zmian.
+- L5 .ipt/.iam: format zamknięty – zostawione. L7 .rvt: wbrew wcześniejszemu wpisowi jest czytnik MIT w MitCad (core/rvt) – do przeniesienia.
 - P10 obliczenia na komputerze w LAN, P13 serwer MCP w odbiorniku: wymagają nowej wersji odbiornika (wydanie do
   zatwierdzenia) i łącza odbiornik ↔ otwarta aplikacja – bez zmian, opis w „Z etapu 12”.
 - Śledzenie promieni (L124): materiały uproszczone (bez tekstur i naklejek, bez rozmycia głębi ostrości); styl
