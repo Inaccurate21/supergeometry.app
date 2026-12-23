@@ -46,7 +46,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       kropki przeciągane; wymiar kąta/długości uchwytu – nie).
 - [x] Bloki: skala kopii i odbicie lustrzane – zrobione 23.12 (etap 23: „Skala kopii” i „Kopia odbita” przy wstawianiu;
       kopia dalej idzie za blokiem, w swojej skali i odbiciu).
-- [ ] Bloki: lista bloków szkicu w osobnym oknie.
+- [x] Bloki: lista bloków szkicu – zrobione 23.12 (etap 23: „Bloki w tym szkicu” w oknie zaznaczonej krzywej/bloku: nazwa i liczba kopii, dotknięcie wybiera blok). Nie w osobnym oknie, tylko w oknie zaznaczenia.
 - [ ] Rzut na bryłę: wzdłuż wybranego kierunku i na najbliższy punkt (dziś wzdłuż normalnej szkicu, strona bliższa
       lub dalsza); krzywa idąca za bryłą przy jej zmianie (dziś liczona raz).
 - [x] Komponenty z jednego szkicu: osobna grubość dla każdego kształtu w oknie – zrobione 23.12 (etap 23: „Grubość, kształt N (pole)”, puste = wspólna).

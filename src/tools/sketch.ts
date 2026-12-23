@@ -1197,6 +1197,27 @@ export class SketchTool implements Tool {
     return this.sketch?.repeats?.find((r) => r.kind === "place" && (r.src.includes(id) || id.startsWith(`${REPEAT_PREFIX}${r.id}-`)));
   }
 
+  /** The sketch's blocks, each by its name and how many copies it has: a tap picks that block (its own curves). */
+  private blockList(current?: string): PanelItem[] {
+    const blocks = (this.sketch?.repeats ?? []).filter((r) => r.kind === "place");
+    if (!blocks.length) return [];
+    return [
+      {
+        type: "chips",
+        label: "Blocks in this sketch",
+        chips: blocks.map((r) => ({
+          label: `${tr(r.name ?? "Block")} · ${r.places?.length ?? 0}`,
+          title: tr("copies: {0}").replace("{0}", String(r.places?.length ?? 0)),
+          active: r.id === current,
+          onClick: () => {
+            this.selected = new Set(r.src.filter((id) => this.entities.some((e) => e.id === id)));
+            this.selectionChanged();
+          },
+        })),
+      } as PanelItem,
+    ];
+  }
+
   /** Select's panel: make the curves picked a block, or place / take apart the block they are of. */
   private blockItems(): PanelItem[] {
     const ids = [...this.selected];
@@ -1205,6 +1226,7 @@ export class SketchTool implements Tool {
     if (b && ids.every((id) => this.blockOf(id)?.id === b.id)) {
       const waiting = this.blockPlace === b.id;
       return [
+        ...this.blockList(b.id),
         { type: "button", label: waiting ? "Place a copy: tap where it goes" : "Place a copy", icon: "copy", onClick: () => this.startBlockPlace(b.id) } as PanelItem,
         { type: "number", label: "Copy turned by", value: this.blockRot, kind: "angle", onInput: (v: number) => void (this.blockRot = v) } as PanelItem,
         { type: "number", label: "Copy scale", value: this.blockScale, kind: "number", min: 0.001, onInput: (v: number) => void (v > 0 && (this.blockScale = v)) } as PanelItem,
@@ -1213,7 +1235,7 @@ export class SketchTool implements Tool {
       ];
     }
     if (ids.some((id) => id.startsWith(REPEAT_PREFIX) || this.sketch?.repeats?.some((r) => r.src.includes(id)))) return [];
-    return [{ type: "button", label: "Make a block", icon: "copy", onClick: () => this.makeBlockOfPicked() } as PanelItem];
+    return [{ type: "button", label: "Make a block", icon: "copy", onClick: () => this.makeBlockOfPicked() } as PanelItem, ...this.blockList()];
   }
 
   /** The curves picked as a block: placed by the middle of their box; Place a copy then puts copies that follow them. */

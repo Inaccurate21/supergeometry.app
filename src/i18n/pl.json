@@ -10131,5 +10131,7 @@
  "Thickness, shape": "Grubość, kształt",
  "Components (tap: rigid or flexible)": "Komponenty (dotknij: sztywny lub elastyczny)",
  "rigid": "sztywny",
- "flexible": "elastyczny"
+ "flexible": "elastyczny",
+ "Blocks in this sketch": "Bloki w tym szkicu",
+ "copies: {0}": "kopii: {0}"
 }

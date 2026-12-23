@@ -456,6 +456,43 @@ await item(7, "Szkic › Utwórz blok › Skala kopii 2, Kopia odbita › kopia 
   return `copy Ø ${r2(2 * copy.radius)} at ${copy.center.map(r2)}; the original Ø 8 → the copy Ø ${r2(2 * c2.radius)}`;
 });
 
+// Etap 23: the sketch's blocks listed - a tap on one picks it ---------------------------------------------------------
+await item(9, "Szkic › dwa bloki › lista „Bloki w tym szkicu” – dotknięcie wybiera drugi blok", async () => {
+  const m1 = await draw(["Rysuj", "Okrąg"], [[30, 30], [35, 30]]);
+  await noTool();
+  const c1 = m1.find((e) => e.kind === "circle");
+  await at(35, 30, 600);
+  await clickText("Utwórz blok");
+  await sleep(400);
+  await P().keyboard.press("Escape");
+  await sleep(400);
+  await noTool();
+  const m2 = await draw(["Rysuj", "Okrąg"], [[-10, 30], [-6, 30]]);
+  await noTool();
+  const c2 = m2.find((e) => e.kind === "circle");
+  // (The first block's circle let go: a tap adds to what is picked.)
+  await P().keyboard.press("Escape");
+  await sleep(400);
+  await at(-6, 30, 600);
+  await clickText("Utwórz blok");
+  await sleep(400);
+  await P().keyboard.press("Escape");
+  await sleep(400);
+  await noTool();
+  // The first block's circle picked: its panel lists both blocks.
+  await at(35, 30, 600);
+  const chips = P().locator("button:visible", { hasText: /^\s*Blok \d+ · \d+/ });
+  const names = await chips.allInnerTexts();
+  check(names.length === 2, `blocks listed: ${JSON.stringify(names)} (${await cardText()})`);
+  await click(P(), chips.filter({ hasText: /Blok 2/ }).first());
+  await sleep(500);
+  const picked = await P().evaluate(() => [...(window.sg.app.tool?.selected ?? [])]);
+  check(picked.length === 1 && picked[0] === c2.id, `picked ${JSON.stringify(picked)}, the second circle is ${c2.id} (first ${c1.id})`);
+  const en = await english();
+  check(!en, `English: ${en}`);
+  return `listed ${names.map((n) => n.trim()).join(", ")}; a tap on Blok 2 picked its circle`;
+});
+
 // L34: projected onto a cylinder ------------------------------------------------------------------------------------
 await item(4, "Szkic na XZ › linia › Rzuć na bryłę (bok walca)", async () => {
   await cylinder();
