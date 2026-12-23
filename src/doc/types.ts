@@ -1452,6 +1452,10 @@ export interface BodyCutFeature extends FeatureBase {
   sheetW?: number;
   sheetH?: number;
   equal?: boolean;
+  /** Panels: how the pieces join across each cut - a plain cut (missing), dovetail tabs (a puzzle joint, the first
+   *  piece's tabs into the next) or holes for dowels into both; `jointSize` the tab's neck / the dowel's diameter. */
+  joint?: "cut" | "dovetail" | "dowels";
+  jointSize?: number;
   plane?: PlaneDef;
   thick?: number;
   flat?: boolean;

@@ -10290,5 +10290,14 @@
  "Number each layer (engraved on top)": "Numer na każdej warstwie (grawerowany na wierzchu)",
  "No room for dowels where all the layers are (smaller dowels, or fewer layers?)": "Brak miejsca na kołki tam, gdzie są wszystkie warstwy (mniejsze kołki albo mniej warstw?)",
  "Room for {0} dowel(s) only where all the layers are": "Tam, gdzie są wszystkie warstwy, mieści się tylko {0} {#0:kołek|kołki|kołków}",
- "No room for the number on {0} layer(s)": "Brak miejsca na numer na {0} {#0:warstwie|warstwach|warstwach}"
+ "No room for the number on {0} layer(s)": "Brak miejsca na numer na {0} {#0:warstwie|warstwach|warstwach}",
+ "Joints across the cuts": "Złącza na cięciach",
+ "Plain cut": "Samo cięcie",
+ "Dovetail tabs (puzzle)": "Jaskółcze ogony (puzzle)",
+ "Dowel holes": "Otwory na kołki",
+ "Tab neck width": "Szerokość szyjki ogona",
+ "{0} dowel(s) Ø{1} across the cuts, {2} mm into each panel": "{0} {#0:kołek|kołki|kołków} Ø{1} na cięciach, {2} mm w każdy panel",
+ "{0} dovetail tab(s) across the cuts, {1} mm at the neck": "{0} {#0:jaskółczy ogon|jaskółcze ogony|jaskółczych ogonów} na cięciach, szyjka {1} mm",
+ "{0} cut(s) too short for a joint": "{0} {#0:cięcie za krótkie|cięcia za krótkie|cięć za krótkich} na złącze",
+ "{0}; {1}": "{0}; {1}"
 }

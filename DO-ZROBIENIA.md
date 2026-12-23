@@ -148,7 +148,11 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       tylko po grubości – ścianka cieńsza od nominalnej też jest zaznaczana na żółto.
 
 ## Z etapu 6 – większe (przeniesione 22.12, do zrobienia w osobnych krokach)
-- Panele: złącza między panelami (puzzle / jaskółczy ogon / łączniki) zamiast samego cięcia.
+- [x] Panele: złącza między panelami – zrobione 23.12 (etap 23: „Złącza na cięciach”: Samo cięcie / Jaskółcze ogony
+      (puzzle) – ogony pierwszego panelu wchodzą w następny, materiał przeniesiony, nic nie ginie / Otwory na kołki
+      w obu panelach; co ok. 300 mm wzdłuż cięcia, z dala od jego końców; szyjka ogona / średnica kołka do wpisania;
+      uwagi kroku łączone „; ” i tłumaczone po kawałku; testy tests/paneljoints23.test.ts 10/10, production17.real
+      nr 15). Łączniki metalowe (np. mimośrodowe) – jako otwory na kołki tej samej osi.
 - [x] Warstwy: otwory pozycjonujące i numery – zrobione 23.12 (etap 23: „Otwory na kołki przez wszystkie warstwy”
       i „Średnica kołka” – otwory w tych samych miejscach w każdej warstwie, tylko tam, gdzie są wszystkie warstwy,
       z dala od krawędzi; „Numer na każdej warstwie” – numer grawerowany na wierzchu cyframi siedmiosegmentowymi

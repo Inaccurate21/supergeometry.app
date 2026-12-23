@@ -540,6 +540,34 @@ await item(14, "Layers: dowel holes 1 × Ø4 typed and numbers turned on, Enter 
   return `${ids.length} layers; hole points ${holes.join("/")}`;
 });
 
+await item(15, "Panels: a 3000 × 1000 × 18 board, Dovetail tabs picked, Enter - two pieces joined by three tabs, the first reaching past the cut", async () => {
+  await P().keyboard.press("Control+z");
+  await sleep(800);
+  await P().keyboard.press("Control+z");
+  await sleep(800);
+  await box({ "Szerokość (X)": 3000, "Głębokość (Y)": 1000, Wysokość: 18 });
+  await create("Panele");
+  const ids0 = await bodyIds();
+  const b0 = await boundsOf(ids0[ids0.length - 1]);
+  await tap3((b0.lo[0] + b0.hi[0]) / 2, (b0.lo[1] + b0.hi[1]) / 2, b0.hi[2]);
+  await sleep(1200);
+  await choose(/Złącza na cięciach/, "Jaskółcze ogony \\(puzzle\\)");
+  const text = await panel();
+  check(/Szerokość szyjki ogona/.test(text + (await words())), `the neck's field: ${(await words()).slice(0, 300)}`);
+  const en = await english();
+  await enter();
+  await sleep(1500);
+  const f = (await doc()).features.find((x) => x.type === "bodyCut" && x.mode === "panels");
+  check(f && f.joint === "dovetail" && f.jointSize === 40, `the step: ${JSON.stringify(f)}`);
+  const ids = await bodyIds();
+  const bs = await Promise.all(ids.map(boundsOf));
+  // (The board from x lo: the first piece 1500 long and the tabs 32 more.)
+  const xs = bs.map((b) => r2(size(b)[0])).sort((a, b) => a - b);
+  check(ids.length === 2 && Math.abs(xs[0] - 1500) < 0.1 && Math.abs(xs[1] - 1532) < 0.1, `pieces: ${xs.join(", ")}`);
+  check(!en, `English: ${en}`);
+  return `${ids.length} pieces, ${xs.join(" and ")} long`;
+});
+
 const failed = t.finish([]);
 if (D) await D.browser.close();
 process.exit(failed ? 1 : 0);

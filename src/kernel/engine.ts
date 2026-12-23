@@ -6736,6 +6736,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const body = need(bodies, f.body);
       const [lo, hi] = body.boundingBox.bounds as [Vec3, Vec3];
       const pieces: Shape3D[] = [];
+      // (Its notes as one, the count first: "2 panels, …; 3 dovetail tabs …" - each piece translated on its own.)
+      const said: string[] = [];
       if (f.mode === "panels") {
         const size = [0, 1, 2].map((k) => hi[k] - lo[k]);
         const order = [0, 1, 2].sort((x, y) => size[y] - size[x]);
@@ -6744,7 +6746,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const eq = f.equal !== false;
         const ca = [lo[ka] - 1, ...cutsAlong(size[ka], way.alongA, eq).map((x) => lo[ka] + x), hi[ka] + 1];
         const cb = [lo[kb] - 1, ...cutsAlong(size[kb], way.alongB, eq).map((x) => lo[kb] + x), hi[kb] + 1];
-        for (let i = 0; i + 1 < ca.length; i++)
+        const grid: (Shape3D | null)[][] = [];
+        for (let i = 0; i + 1 < ca.length; i++) {
+          grid.push([]);
           for (let j = 0; j + 1 < cb.length; j++) {
             const a: Vec3 = [lo[0] - 1, lo[1] - 1, lo[2] - 1];
             const b: Vec3 = [hi[0] + 1, hi[1] + 1, hi[2] + 1];
@@ -6753,9 +6757,67 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             a[kb] = cb[j];
             b[kb] = cb[j + 1];
             const piece = fuzzyBoolean("common", body, makeBox(a, b) as Shape3D);
-            if (!isEmpty(piece) && Math.abs(volumeOf(piece)) > 1e-6) pieces.push(piece);
+            grid[i].push(!isEmpty(piece) && Math.abs(volumeOf(piece)) > 1e-6 ? piece : null);
           }
-        editNotes.push(`${pieces.length} panels, each at most ${+way.alongA.toFixed(1)} × ${+way.alongB.toFixed(1)} mm`);
+        }
+        const kind = f.joint ?? "cut";
+        if (kind !== "cut") {
+          // Joints across each cut, between the two pieces on either side of it: dovetail tabs of the first piece
+          // into the second, or dowel holes into both. Spaced along the cut (one per ~300 mm), clear of its ends.
+          const kc = order[2];
+          const w = Math.max(1, Number(f.jointSize ?? (kind === "dowels" ? 8 : 40)));
+          const pt = (u: number, v: number, wc: number, axU: number, axV: number): Vec3 => {
+            const p: Vec3 = [0, 0, 0];
+            p[axU] = u;
+            p[axV] = v;
+            p[kc] = wc;
+            return p;
+          };
+          const cMid = (lo[kc] + hi[kc]) / 2;
+          const reach = kind === "dowels" ? Math.max(3 * w, 20) : 0.8 * w;
+          let made = 0;
+          let skipped = 0;
+          const across = (first: Shape3D, second: Shape3D, at: number, s0: number, s1: number, axU: number, axV: number): [Shape3D, Shape3D] => {
+            const span = Math.min(s1, hi[axV]) - Math.max(s0, lo[axV]);
+            const from = Math.max(s0, lo[axV]);
+            const room = kind === "dowels" ? 3 * w : 2 * 1.5 * w;
+            if (!(span > room)) return (skipped++, [first, second]);
+            const n = Math.max(1, Math.round(span / 300));
+            for (let k = 0; k < n; k++) {
+              const v = from + ((k + 0.5) * span) / n;
+              if (kind === "dowels") {
+                const hole = makeCylinder(w / 2, 2 * reach, pt(at - reach, v, cMid, axU, axV), (() => { const d: Vec3 = [0, 0, 0]; d[axU] = 1; return d; })()) as Shape3D;
+                if (isEmpty(fuzzyBoolean("common", first, hole)) || isEmpty(fuzzyBoolean("common", second, hole))) continue;
+                first = fuzzyBoolean("cut", first, hole);
+                second = fuzzyBoolean("cut", second, hole);
+              } else {
+                // A dovetail: its neck w at the cut, its head 1.5 w at 0.8 w into the second piece, through the panel.
+                const e = 0.01;
+                const ring = [pt(at - e, v - w / 2, lo[kc] - 1, axU, axV), pt(at + reach, v - 0.75 * w, lo[kc] - 1, axU, axV), pt(at + reach, v + 0.75 * w, lo[kc] - 1, axU, axV), pt(at - e, v + w / 2, lo[kc] - 1, axU, axV)];
+                const dir: Vec3 = [0, 0, 0];
+                dir[kc] = hi[kc] - lo[kc] + 2;
+                const tab = basicFaceExtrusion(makePolygon(ring), new Vector(dir)) as Shape3D;
+                const moved = fuzzyBoolean("common", second, tab);
+                if (isEmpty(moved) || Math.abs(volumeOf(moved)) < 1e-6) continue;
+                first = fuzzyBoolean("fuse", first, moved);
+                second = fuzzyBoolean("cut", second, tab);
+              }
+              made++;
+            }
+            return [first, second];
+          };
+          for (let i = 0; i < grid.length; i++)
+            for (let j = 0; j < grid[i].length; j++) {
+              const p = grid[i][j];
+              if (!p) continue;
+              if (i + 1 < grid.length && grid[i + 1][j]) [grid[i][j], grid[i + 1][j]] = across(grid[i][j]!, grid[i + 1][j]!, ca[i + 1], cb[j], cb[j + 1], ka, kb);
+              if (j + 1 < grid[i].length && grid[i][j + 1]) [grid[i][j], grid[i][j + 1]] = across(grid[i][j]!, grid[i][j + 1]!, cb[j + 1], ca[i], ca[i + 1], kb, ka);
+            }
+          if (made) said.push(kind === "dowels" ? `${made} dowel(s) Ø${+w.toFixed(1)} across the cuts, ${+reach.toFixed(1)} mm into each panel` : `${made} dovetail tab(s) across the cuts, ${+w.toFixed(1)} mm at the neck`);
+          if (skipped) said.push(`${skipped} cut(s) too short for a joint`);
+        }
+        for (const row of grid) for (const p of row) if (p) pieces.push(p);
+        said.unshift(`${pieces.length} panels, each at most ${+way.alongA.toFixed(1)} × ${+way.alongB.toFixed(1)} mm`);
       } else {
         const pl = f.plane ?? { origin: lo, xDir: [1, 0, 0], normal: [0, 0, 1] };
         const n = norm(pl.normal);
@@ -6824,9 +6886,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         if ((f.dowels ?? 0) > 0 && pieces.length) {
           // Through every layer at the same spots: where all of them are, clear of all their edges.
           spots = commonPinSpots(outlines, Math.round(f.dowels!), dowelR + Math.max(1.5, dowelR));
-          if (!spots.length) editNotes.push("No room for dowels where all the layers are (smaller dowels, or fewer layers?)");
+          if (!spots.length) said.push("No room for dowels where all the layers are (smaller dowels, or fewer layers?)");
           else {
-            if (spots.length < Math.round(f.dowels!)) editNotes.push(`Room for ${spots.length} dowel(s) only where all the layers are`);
+            if (spots.length < Math.round(f.dowels!)) said.push(`Room for ${spots.length} dowel(s) only where all the layers are`);
             pieces.forEach((p, i) => {
               const holes = makeCompound(spots.map((q) => makeCylinder(dowelR, t + 0.2, at3(q, layerAt[i] - 0.1), n) as Shape3D)) as unknown as Shape3D;
               pieces[i] = fuzzyBoolean("cut", p, holes);
@@ -6851,11 +6913,12 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             const marks = segmentDigits(label, spot, h).map((r) => basicFaceExtrusion(makePolygon(r.map((q) => at3(q, top + 0.05))), new Vector(scale(n, -(depth + 0.05)))) as Shape3D);
             pieces[i] = fuzzyBoolean("cut", pieces[i], marks.reduce((a, b) => fuzzyBoolean("fuse", a, b)));
           });
-          if (missed) editNotes.push(`No room for the number on ${missed} layer(s)`);
+          if (missed) said.push(`No room for the number on ${missed} layer(s)`);
         }
-        editNotes.push(`${pieces.length} layers ${+t.toFixed(2)} mm thick`);
+        said.unshift(`${pieces.length} layers ${+t.toFixed(2)} mm thick`);
       }
       if (!pieces.length) throw new Error("Nothing of the body was left to cut");
+      editNotes.push(said.join("; "));
       pieces.forEach((p, i) => bodies.set(i ? `${f.id}:${i + 1}` : f.body, p));
       return;
     }

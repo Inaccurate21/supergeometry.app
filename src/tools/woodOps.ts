@@ -58,6 +58,23 @@ export class BodyCutOp extends FeatureOp<BodyCutFeature> {
         this.num("Sheet length", "sheetW", "length", { min: 1 }),
         this.num("Sheet width", "sheetH", "length", { min: 1 }),
         { type: "toggle", label: "All pieces alike (else full sheets, and the rest)", value: f.equal !== false, onChange: (v) => ((f.equal = v), this.render(), this.update()) },
+        {
+          type: "choice",
+          label: "Joints across the cuts",
+          value: f.joint ?? "cut",
+          options: [
+            { id: "cut", label: "Plain cut" },
+            { id: "dovetail", label: "Dovetail tabs (puzzle)" },
+            { id: "dowels", label: "Dowel holes" },
+          ],
+          onChange: (id) => {
+            f.joint = id === "cut" ? undefined : (id as BodyCutFeature["joint"]);
+            f.jointSize = id === "dowels" ? 8 : id === "dovetail" ? 40 : undefined;
+            this.render();
+            this.update();
+          },
+        },
+        ...(f.joint ? [this.num(f.joint === "dowels" ? "Dowel diameter" : "Tab neck width", "jointSize", "length", { min: 1 })] : []),
         layout,
       ];
     return [
