@@ -283,6 +283,38 @@ await step(8, "Turning (Lathe): the cylinder tapped: round about Z, 40 long, Ø3
   return text.split("\n").slice(0, 2).join(" / ");
 });
 
+await step(9, "Router Edge round the whole outline: the block's top front edge tapped, the toggle turned on, Enter: all four top edges rounded", async () => {
+  const n0 = (await features()).length;
+  await box(0, 0, 0, 40, 40, 20);
+  await fit();
+  const v0 = (await made(n0))[0].volume;
+  await menu(page, "Utwórz", "Frez krawędzi");
+  await sleep(600);
+  const way = await page.evaluate(() => {
+    const cam = window.sg.app.view.cam.camera;
+    const d = cam.getWorldDirection(cam.position.clone());
+    return [d.x, d.y];
+  });
+  const edge = Math.abs(way[0]) > Math.abs(way[1]) ? [way[0] > 0 ? -20 : 20, 4, 20] : [4, way[1] > 0 ? -20 : 20, 20];
+  await tap(edge, "the top front edge");
+  check((await tool()) === "routerEdge", `the tool open: ${await tool()}`);
+  const tg = page.locator("button.sn-word:visible, #panel label:visible", { hasText: /Dookoła całego obrysu/ }).first();
+  check((await tg.count()) === 1, "the toggle shown");
+  await click(page, tg);
+  await sleep(1500);
+  await enter((await features()).length);
+  await toSelect();
+  const f = (await features()).at(-1);
+  const h = (await made(n0))[0];
+  await shot(page, "wood6-9");
+  // Four edges of 40, less where two meet at a corner (both take the same bit of it): 0.0959 r³ a corner.
+  const r = f.size;
+  const want = 4 * (1 - Math.PI / 4) * r * r * 40 - 4 * (2 - Math.PI / 2 - 1 / 3) * r ** 3;
+  check(f.type === "routerEdge" && f.around === true && f.edges.length === 1, `step ${JSON.stringify(f).slice(0, 200)}`);
+  check(h.healthy && Math.abs(v0 - h.volume - want) < want * 1e-3, `${(v0 - h.volume).toFixed(3)} gone, want ${want.toFixed(3)}`);
+  return `round the outline, r ${r}: ${(v0 - h.volume).toFixed(2)} mm³`;
+});
+
 const failed = t.finish(errors);
 await browser.close();
 process.exit(failed ? 1 : 0);

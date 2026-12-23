@@ -1436,6 +1436,9 @@ export interface RouterEdgeFeature extends FeatureBase {
   size: number;
   size2?: number;
   flip?: boolean;
+  /** The bit taken round the whole outline (the loop of the face it rides on) the first edge is on - outside
+   *  corners turned round, inside ones mitred. */
+  around?: boolean;
 }
 
 /**

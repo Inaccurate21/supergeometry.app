@@ -163,6 +163,7 @@ export class RouterEdgeOp extends FeatureOp<RouterEdgeFeature> {
       this.num(f.kind === "rabbet" ? "Width" : f.kind === "chamfer" ? "Size" : "Radius", "size", "length", { min: 0.1 }),
       ...(f.kind === "rabbet" ? [this.num("Depth", "size2", "length", { min: 0.1 })] : []),
       { type: "toggle", label: "Flip (ride on the other face)", value: !!f.flip, onChange: (v) => ((f.flip = v || undefined), this.render(), this.update()) },
+      { type: "toggle", label: "Round the whole outline (from the first edge)", value: !!f.around, onChange: (v) => ((f.around = v || undefined), this.render(), this.update()) },
     ];
   }
 }

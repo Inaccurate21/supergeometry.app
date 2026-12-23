@@ -6680,55 +6680,138 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (f.edges.some((e) => e.body !== id)) throw new Error("Pick edges of one body");
       const prof = routerProfile(f.kind, f.size, f.size2);
       const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
-      const cutters: Shape3D[] = [];
-      for (const ref of f.edges) {
-        const e = resolveEdge(body, ref);
+      const inBody = (p: Vec3) => {
+        const v = makeVertex(p);
+        const d = distanceBetween(body, v);
+        v.delete();
+        return d < 1e-7;
+      };
+      // Each edge with the face the bit rides on (the reference face, the top).
+      type Run = { e: Edge; top: Face; side: Face };
+      const topOf = (e: Edge, forced?: Face): Run => {
         const two = facesBeside(body, e);
-        if (two.length !== 2 || !two.every((fc) => fc.geomType === "PLANE" || fc.geomType === "CYLINDRE")) throw new Error("A router bit runs along an edge between two flat faces, or a flat face and a round one");
+        if (two.length !== 2) throw new Error("A router bit runs along an edge between two faces");
         const at = P(e.pointAt(0));
         const [n1, n2] = two.map((fc) => norm(P(fc.normalAt(at))));
         if (Math.abs(dot(n1, n2)) > 0.02) throw new Error("A router bit runs along an edge where the faces meet at right angles");
-        // The reference face: the bigger (the top), unless flipped.
-        const big = measureArea(two[0]) >= measureArea(two[1]) ? 0 : 1;
-        const top = (f.flip ? 1 - big : big) === 0 ? 0 : 1;
-        const nTop = top === 0 ? n1 : n2;
-        const nSide = top === 0 ? n2 : n1;
+        let top: number;
+        if (forced) top = two[0].isSame(forced) ? 0 : two[1].isSame(forced) ? 1 : -1;
+        else {
+          const big = measureArea(two[0]) >= measureArea(two[1]) ? 0 : 1;
+          top = (f.flip ? 1 - big : big) === 0 ? 0 : 1;
+        }
+        if (top < 0) throw new Error("A router bit runs along an edge between two faces");
+        if (two[top].geomType !== "PLANE") throw new Error("A router bit rides on a flat face");
+        return { e, top: two[top], side: two[1 - top] };
+      };
+      let runs: Run[] = f.edges.map((ref) => topOf(resolveEdge(body, ref)));
+      if (f.around) {
+        // The whole outline the first edge is on: every edge of that loop of the face it rides on.
+        const first = runs[0];
+        const loops = [first.top.clone().outerWire(), ...first.top.clone().innerWires()];
+        const loop = loops.find((w) => w.edges.some((x) => x.isSame(first.e)));
+        if (!loop) throw new Error("A router bit runs along an edge between two faces");
+        runs = loop.edges.map((x) => topOf(body.edges.find((y) => y.isSame(x)) ?? x, first.top));
+      }
+      const cut = (e: Edge) => runs.some((r) => r.e.isSame(e));
+      const cutters: Shape3D[] = [];
+      let mitres = 0;
+      for (const { e, top, side } of runs) {
+        const at = P(e.pointAt(0));
+        const nTop = norm(P(top.normalAt(at)));
+        const nSide = norm(P(side.normalAt(at)));
         // An outside edge only: just inside the corner is the body's.
         const probe = add(at, scale(add(nTop, nSide), -Math.min(0.05, f.size / 20)));
         const v = makeVertex(probe);
-        const inside = distanceBetween(body, v) < 1e-7 && !(distanceBetween(two[0], v) < 1e-7);
+        const inside = distanceBetween(body, v) < 1e-7 && !(distanceBetween(top, v) < 1e-7);
         v.delete();
         if (!inside) throw new Error("A router bit runs along an outside edge");
         const X = scale(nSide, -1);
         const Y = scale(nTop, -1);
         const e0 = -Math.max(0.5, f.size / 5);
-        const Q = (o: Vec3, [x, y]: [number, number]): Vec3 => add(o, add(scale(X, x), scale(Y, y)));
-        const face = (o: Vec3) => {
+        const Q = (o: Vec3, [x, y]: [number, number], XX = X): Vec3 => add(o, add(scale(XX, x), scale(Y, y)));
+        const face = (o: Vec3, XX = X) => {
           const pieces: Edge[] = [];
           let cur = prof.start;
           for (const st of prof.steps) {
-            pieces.push(st.mid ? makeThreePointArc(Q(o, cur), Q(o, st.mid), Q(o, st.to)) : makeLine(Q(o, cur), Q(o, st.to)));
+            pieces.push(st.mid ? makeThreePointArc(Q(o, cur, XX), Q(o, st.mid, XX), Q(o, st.to, XX)) : makeLine(Q(o, cur, XX), Q(o, st.to, XX)));
             cur = st.to;
           }
           // (Closed round the corner a little outside the body: no face of the cut lies on one of the body's.)
           const ring: [number, number][] = [cur, [e0, cur[1]], [e0, e0], [prof.start[0], e0], prof.start];
-          for (let i = 0; i + 1 < ring.length; i++) pieces.push(makeLine(Q(o, ring[i]), Q(o, ring[i + 1])));
+          for (let i = 0; i + 1 < ring.length; i++) pieces.push(makeLine(Q(o, ring[i], XX), Q(o, ring[i + 1], XX)));
           return makeFace(assembleWire(pieces));
         };
-        if (e.geomType === "LINE") {
-          const a = P(e.startPoint);
-          const b = P(e.endPoint);
-          const d = norm(sub(b, a));
-          const ext = prof.across + prof.down + 1;
-          cutters.push(basicFaceExtrusion(face(sub(a, scale(d, ext))), new Vector(scale(d, len(sub(b, a)) + 2 * ext))) as Shape3D);
-        } else if (e.geomType === "CIRCLE" && e.isClosed) {
+        if (e.geomType === "CIRCLE" && e.isClosed) {
           // Round the circle's axis: the reference face's normal through its middle.
           const c = P(e.pointAt(0.5));
           const centre = scale(add(at, c), 0.5);
           cutters.push(revolution(face(at), centre, nTop, 360) as Shape3D);
-        } else throw new Error("A router bit runs along straight edges and whole round ones");
+          continue;
+        }
+        // Its two ends: at an outside corner the bit runs on past it (the cut carried beyond the end, into the air);
+        // at an inside corner - where running on would cut the body - it stops there, and when the edge round the
+        // corner is cut too the two meet on the corner's bisector (a mitre).
+        const ends = [0, 1].map((k) => {
+          const V = P(k ? e.endPoint : e.startPoint);
+          const tA = norm(P(e.tangentAt(k)));
+          const out = k ? tA : scale(tA, -1);
+          const d = Math.min(0.05, f.size / 20);
+          const sideHere = norm(P(side.normalAt(V)));
+          const runOn = !inBody(add(V, add(scale(out, d), scale(add(sideHere, nTop), -d))));
+          const next = top.edges.find((x) => !x.isSame(e) && [x.startPoint, x.endPoint].some((q) => dist(P(q), V) < 1e-6));
+          let bisector: PlaneDef | null = null;
+          let sharp = false;
+          if (!runOn && next && cut(next)) {
+            const atStart = dist(P(next.startPoint), V) < 1e-6;
+            const tB = norm(atStart ? P(next.tangentAt(0)) : scale(P(next.tangentAt(1)), -1));
+            const m = add(out, tB);
+            const mm = sub(m, scale(nTop, dot(m, nTop)));
+            if (len(mm) > 1e-6) bisector = { origin: V, normal: norm(mm), xDir: nTop };
+            // (Where the next edge carries straight on - a line into an arc it touches - nothing to mitre: the cut
+            // stops square there, where the next one starts.)
+            sharp = len(cross(out, tB)) > 1e-3;
+          }
+          return { V, out, runOn, bisector, sharp };
+        });
+        let piece: Shape3D;
+        if (e.geomType === "LINE") {
+          const a = P(e.startPoint);
+          const b = P(e.endPoint);
+          const dd = norm(sub(b, a));
+          const ext = prof.across + prof.down + 1;
+          const e1 = ends[0].runOn ? ext : ends[0].bisector ? ext : 0;
+          const e2 = ends[1].runOn ? ext : ends[1].bisector ? ext : 0;
+          piece = basicFaceExtrusion(face(sub(a, scale(dd, e1))), new Vector(scale(dd, len(sub(b, a)) + e1 + e2))) as Shape3D;
+        } else {
+          // Any other curve: the profile carried along it, kept upright to the face it rides on.
+          const oc = getOC();
+          const spine = assembleWire([e.clone() as Edge]);
+          const builder = new oc.BRepOffsetAPI_MakePipeShell(spine.wrapped);
+          const bi = new oc.gp_Dir(nTop[0], nTop[1], nTop[2]);
+          try {
+            builder.SetMode(bi);
+            builder.Add(face(at).outerWire().wrapped, false, false);
+            builder.Build();
+            if (!builder.IsDone()) throw new Error("The bit can't follow this edge - try a smaller bit");
+            builder.MakeSolid();
+            const got = cast(builder.Shape());
+            if (!isShape3D(got)) throw new Error("The bit can't follow this edge - try a smaller bit");
+            piece = got;
+          } finally {
+            builder.delete();
+            bi.delete();
+          }
+        }
+        for (const end of ends)
+          if (end.bisector) {
+            piece = fuzzyBoolean("cut", piece, halfSpace(end.bisector, body));
+            if (end.sharp) mitres++;
+          }
+        cutters.push(piece);
       }
       for (const c of cutters) body = fuzzyBoolean("cut", body, c);
+      if (f.around) editNotes.push(`Round the whole outline: ${runs.length} edges${mitres ? `, ${mitres / 2} inside corner(s) mitred` : ""}`);
       bodies.set(id, body);
       return;
     }

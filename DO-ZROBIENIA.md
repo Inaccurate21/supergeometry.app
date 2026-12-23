@@ -158,7 +158,13 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       z dala od krawędzi; „Numer na każdej warstwie” – numer grawerowany na wierzchu cyframi siedmiosegmentowymi
       (własne kształty, bez czcionki), tam gdzie jest miejsce, z dala od otworów; testy tests/layers23.test.ts 11/11,
       production17.real nr 14).
-- Frez krawędzi: narożniki wklęsłe i obejście naroża (frez na łożysku po całym obwodzie), krawędzie krzywe inne niż okrąg.
+- [x] Frez krawędzi: narożniki wklęsłe, obejście po całym obwodzie, krawędzie krzywe – zrobione 23.12 (etap 23:
+      „Dookoła całego obrysu (od pierwszej krawędzi)” – frez obchodzi całą pętlę ściany, po której się prowadzi;
+      w narożniku zewnętrznym cięcie biegnie dalej w powietrze (jak frez na łożysku), w wewnętrznym zatrzymuje się,
+      a gdy krawędź za narożnikiem też jest frezowana – oba cięcia spotykają się na dwusiecznej (na ukos); to samo
+      dla krawędzi wybranych pojedynczo; łuki i inne krzywe – profil prowadzony wzdłuż krzywej, pionowo do ściany;
+      testy tests/routeredge23.test.ts 11/11, routeredge 12/12, wood6.real nr 9). Promień frezu w narożniku
+      wewnętrznym (pozostały zaokrąglony materiał) – świadomie jako ukos.
 - Szafka: szuflady, przegrody pionowe, okucia (zawiasy puszkowe, prowadnice), ramy z bali (L117 w pełni).
 - Lista formatek szafki w narzędziu rozkroju (od razu jako arkusze z formatkami).
 - [x] Toczenie: wytaczanie, gwinty, rowki, promień płytki, podcięcia – zrobione (wytaczanie, gwint zewnętrzny i rowki
