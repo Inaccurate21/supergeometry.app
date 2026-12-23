@@ -10258,5 +10258,13 @@
  "Comes out of the mould along": "Wyjmowana z formy wzdłuż",
  "Least draft (degrees)": "Najmniejsze pochylenie (stopnie)",
  "Nominal wall (0: found)": "Ścianka nominalna (0: wyznaczona)",
- "Red: thicker than {0} walls · orange: thinner than {1} · yellow: a rib too thick · blue: too little draft": "Czerwone: grubsze niż {0} ścianki · pomarańczowe: cieńsze niż {1} · żółte: za grube żebro · niebieskie: za małe pochylenie"
+ "Red: thicker than {0} walls · orange: thinner than {1} · yellow: a rib too thick · blue: too little draft": "Czerwone: grubsze niż {0} ścianki · pomarańczowe: cieńsze niż {1} · żółte: za grube żebro · niebieskie: za małe pochylenie",
+ "Thread in the bore: {0} passes (G32)": "Gwint w otworze: {0} {#0:przejście|przejścia|przejść} (G32)",
+ "Finishing written for a {0} mm nose radius (its imaginary tip set on the control; no G41/G42 needed)": "Wykańczanie liczone dla promienia naroża {0} mm (na sterowaniu ustawiony umowny wierzchołek płytki; bez G41/G42)",
+ "Insert nose radius (0: sharp)": "Promień naroża płytki (0: ostra)",
+ "Thread on": "Rodzaj gwintu",
+ "The outside": "Zewnętrzny",
+ "In the bore": "W otworze",
+ "There is no bore there to cut the thread in": "W tym miejscu nie ma otworu, w którym można naciąć gwint",
+ "The thread would cut through the wall": "Gwint przeciąłby ściankę na wylot"
 }

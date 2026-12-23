@@ -179,7 +179,8 @@ export class LatheTool implements Tool {
           : [
             `Round about ${axis}: ${+this.part.length.toFixed(2)} mm long, Ø${+(2 * this.part.radius).toFixed(2)} at most; stock Ø${+(2 * plan.stockR).toFixed(2)}`,
             `${plan.moves.filter((m) => m.kind === "rough").length} roughing passes · cut ${(t.cut / 1000).toFixed(2)} m · about ${Math.max(1, Math.round(t.minutes))} min`,
-            ...(plan.moves.some((m) => m.kind === "thread") ? [`Thread: ${plan.moves.filter((m) => m.kind === "thread").length} passes (G32)`] : []),
+            ...(plan.moves.some((m) => m.kind === "thread") ? [s.thread?.inside ? `Thread in the bore: ${plan.moves.filter((m) => m.kind === "thread").length} passes (G32)` : `Thread: ${plan.moves.filter((m) => m.kind === "thread").length} passes (G32)`] : []),
+            ...(s.nose ? [`Finishing written for a ${+s.nose.toFixed(3)} mm nose radius (its imaginary tip set on the control; no G41/G42 needed)`] : []),
             ...(plan.moves.some((m) => m.kind === "groove") ? [`Groove: ${plan.moves.filter((m) => m.kind === "groove").length} plunges`] : []),
             ...(plan.moves.some((m) => m.kind === "bore") ? [`Boring: ${plan.moves.filter((m) => m.kind === "bore").length} passes`] : []),
             "X a diameter; Z 0 the part's free end (its high end along the axis), the chuck toward Z-.",
@@ -195,6 +196,7 @@ export class LatheTool implements Tool {
       num("Feed (mm/min)", "feed", 1),
       num("Spindle (rpm)", "rpm", 1),
       { type: "toggle", label: "Face the end first", value: s.face, onChange: (v) => set("face", v) },
+      { type: "number", label: "Insert nose radius (0: sharp)", value: s.nose ?? 0, kind: "length", min: 0, onInput: (v: number) => v >= 0 && (settings.set("latheSetup", { ...settings.value.latheSetup, nose: v || undefined }), this.show()) },
     ];
     // A thread, a groove, the bore (each on or off; its sizes when on).
     const len = this.part?.length ?? 20;
@@ -202,8 +204,14 @@ export class LatheTool implements Tool {
     items.push({ type: "toggle", label: "Thread", value: !!s.thread, onChange: (on) => put("thread", on ? { from: 0, length: Math.min(10, +len.toFixed(2)), pitch: 1.5, passes: 6 } : undefined) });
     if (s.thread) {
       const th = s.thread;
-      const tn = (label: string, k: keyof typeof th, min: number, kind: "length" | "number" = "length"): PanelItem => ({ type: "number", label, value: th[k], kind, min, onInput: (v: number) => v >= min && put("thread", { ...th, [k]: v }) });
-      items.push(tn("Thread from the end", "from", 0), tn("Thread length", "length", 0.1), tn("Pitch", "pitch", 0.1), tn("Passes", "passes", 1, "number"));
+      const tn = (label: string, k: "from" | "length" | "pitch" | "passes", min: number, kind: "length" | "number" = "length"): PanelItem => ({ type: "number", label, value: th[k], kind, min, onInput: (v: number) => v >= min && put("thread", { ...th, [k]: v }) });
+      items.push(
+        { type: "choice", label: "Thread on", value: th.inside ? "in" : "out", options: [{ id: "out", label: "The outside" }, { id: "in", label: "In the bore" }], onChange: (v) => put("thread", { ...th, inside: v === "in" || undefined }) },
+        tn("Thread from the end", "from", 0),
+        tn("Thread length", "length", 0.1),
+        tn("Pitch", "pitch", 0.1),
+        tn("Passes", "passes", 1, "number"),
+      );
     }
     items.push({ type: "toggle", label: "Groove", value: !!s.groove, onChange: (on) => put("groove", on ? { at: +(len / 2).toFixed(2), width: 3, depth: 1, tool: 3 } : undefined) });
     if (s.groove) {

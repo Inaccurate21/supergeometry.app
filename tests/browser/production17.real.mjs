@@ -462,6 +462,32 @@ await item(11, "Moulding Check: the box tapped - its nominal wall, its upright f
   return text.split("\n").filter((l) => /nominalna|Pochylenie|Żebra|Grubsze|Cieńsze|Nic/.test(l)).slice(0, 5).join(" / ");
 });
 
+await item(12, "Turning: a nose radius 0.8 typed - the finishing pass written for its imaginary tip; a thread in the bore of a solid part refused", async () => {
+  await P().keyboard.press("Control+z");
+  await sleep(800);
+  await box({ "Środek: w poprzek": 0, "Środek: wzdłuż płaszczyzny": 0, Średnica: 30, Wysokość: 40 }, "Walec");
+  await create("Toczenie (tokarka)");
+  await tap3(0, 0, 40);
+  await sleep(1500);
+  await typeValue(/Promień naroża płytki/, 0.8);
+  const text = await panel();
+  check(/Wykańczanie liczone dla promienia naroża 0[.,]8 mm/.test(text), `nose: ${text.slice(0, 500)}`);
+  const f = await download(() => click(P(), P().locator("button:visible", { hasText: /^\s*Zapisz G-code\s*$/ }).first()));
+  const g = new TextDecoder().decode(f.bytes);
+  // (A cylinder: its contact point R behind the imaginary tip - the pass from Z-0.8 at Ø30.)
+  const fin = g.split("(finish)\n")[1]?.split("\n").slice(0, 3) ?? [];
+  check(fin.some((l) => /^G1 X30 Z-0\.8 F/.test(l)), `finish: ${fin}`);
+  await click(P(), word(/^\s*Gwint\s*$/));
+  await sleep(800);
+  await choose(/Rodzaj gwintu/, "W otworze");
+  const t2 = await panel();
+  check(/W tym miejscu nie ma otworu, w którym można naciąć gwint/.test(t2), `inside on a solid: ${t2.slice(0, 300)}`);
+  const en = await english();
+  check(!en, `English: ${en}`);
+  await P().keyboard.press("Escape");
+  return `${fin[1] ?? fin[0]}; ${t2.split("\n")[0]}`;
+});
+
 const failed = t.finish([]);
 if (D) await D.browser.close();
 process.exit(failed ? 1 : 0);

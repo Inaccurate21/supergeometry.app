@@ -1,8 +1,8 @@
 // Turning on a lathe: a part that is round about one axis, from its profile (the radius along the axis), turned from
 // round stock - roughing passes along it, each a depth less, leaving a finishing allowance, then one pass along the
 // profile itself; facing the end first if asked. G-code for a two-axis lathe: X a diameter, Z along the axis, Z 0 the
-// part's free end and the chuck towards Z minus. Also a thread (G32 passes), a groove (plunges) and the bore turned
-// from a pilot hole. Our own.
+// part's free end and the chuck towards Z minus. Also a thread outside or in the bore (G32 passes), a groove (plunges),
+// the bore turned from a pilot hole, and the finishing passes written for an insert with a nose radius. Our own.
 
 export type P2 = [number, number];
 
@@ -19,12 +19,18 @@ export interface TurnSetup {
   face: boolean;
   /** A thread cut on the outside: from `from` mm in from the free end, `length` long, `pitch` mm a turn (its major
    *  diameter the part's there; ISO 60° depth, 0.6134 × pitch on the radius), in `passes` passes. */
-  thread?: { from: number; length: number; pitch: number; passes: number };
+  thread?: { from: number; length: number; pitch: number; passes: number; /** Cut in the bore (its minor diameter the bore's there; ISO internal depth 0.5413 × pitch). */ inside?: boolean };
   /** A groove plunged in: its middle `at` mm in from the free end, `width` wide, `depth` deep (radius), with a tool
    *  `tool` wide (several plunges side by side when the groove is wider). */
   groove?: { at: number; width: number; depth: number; tool: number };
   /** Boring the part's bore from a pilot hole of this diameter (0 or missing: bores are not turned). */
   pilot?: number;
+  /**
+   * The insert's nose radius (mm; 0 or missing: a sharp point). The finishing passes are then written for the insert's
+   * imaginary tip (where the lines along X and Z touching its round meet - what the control is set to): its round
+   * running along the profile, so tapers and rounds come out true rather than left fat by the round.
+   */
+  nose?: number;
 }
 
 export interface TurnMove {
@@ -91,6 +97,65 @@ export function insideAt(profile: P2[][], z: number): number {
 
 /** ISO metric thread depth on the radius for a pitch (a 60° thread, external). */
 export const threadDepth = (pitch: number): number => 0.6134 * pitch;
+/** ISO metric internal thread depth on the radius (the nut's: 5/8 of the sharp-V height). */
+export const threadDepthInside = (pitch: number): number => 0.5413 * pitch;
+
+/**
+ * A profile ([z, r] from the free end towards the chuck) as an external insert of nose radius `R` has to be driven
+ * along it, by its imaginary tip: the round's centre kept `R` off the profile on the outside (round each outward
+ * corner, where two stretches meet the other way their offsets crossed), then moved `R` towards the chuck and `R` in.
+ * A cylinder or a face comes out the profile itself; a taper or a round lies in from it.
+ */
+export function noseCompensated(pts: P2[], R: number): P2[] {
+  if (!(R > 0) || pts.length < 2) return pts.slice();
+  // Each stretch's outward normal ((dr, −dz) of its way along: up in r on a cylinder run towards the chuck).
+  const segs: { a: P2; b: P2; n: P2 }[] = [];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [z0, r0] = pts[i];
+    const [z1, r1] = pts[i + 1];
+    const L = Math.hypot(z1 - z0, r1 - r0);
+    if (L < 1e-9) continue;
+    const n: P2 = [(r1 - r0) / L, -(z1 - z0) / L];
+    segs.push({ a: [z0 + n[0] * R, r0 + n[1] * R], b: [z1 + n[0] * R, r1 + n[1] * R], n });
+  }
+  if (!segs.length) return pts.slice();
+  const centre: P2[] = [segs[0].a];
+  for (let i = 0; i < segs.length; i++) {
+    const s0 = segs[i];
+    const s1 = segs[i + 1];
+    if (!s1) {
+      centre.push(s0.b);
+      break;
+    }
+    const corner = pts.find((p) => Math.hypot(p[0] - (s0.b[0] - s0.n[0] * R), p[1] - (s0.b[1] - s0.n[1] * R)) < 1e-6) ?? [s0.b[0] - s0.n[0] * R, s0.b[1] - s0.n[1] * R];
+    // (The turn from one stretch to the next: + outward corner (the offsets part - an arc round it), − inward.)
+    const d0: P2 = [s0.b[0] - s0.a[0], s0.b[1] - s0.a[1]];
+    const d1: P2 = [s1.b[0] - s1.a[0], s1.b[1] - s1.a[1]];
+    const turn = d0[0] * d1[1] - d0[1] * d1[0];
+    const outward = turn * (s0.n[0] * d0[1] - s0.n[1] * d0[0]) > 0;
+    if (Math.abs(turn) < 1e-12 * Math.hypot(...d0) * Math.hypot(...d1)) {
+      centre.push(s0.b);
+      continue;
+    }
+    if (outward) {
+      const a0 = Math.atan2(s0.n[1], s0.n[0]);
+      let a1 = Math.atan2(s1.n[1], s1.n[0]);
+      while (a1 - a0 > Math.PI) a1 -= 2 * Math.PI;
+      while (a1 - a0 < -Math.PI) a1 += 2 * Math.PI;
+      const k = Math.max(2, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 18)));
+      for (let j = 0; j <= k; j++) {
+        const a = a0 + ((a1 - a0) * j) / k;
+        centre.push([corner[0] + Math.cos(a) * R, corner[1] + Math.sin(a) * R]);
+      }
+    } else {
+      // The two offset lines meet: there.
+      const den = d0[0] * d1[1] - d0[1] * d1[0];
+      const t = ((s1.a[0] - s0.a[0]) * d1[1] - (s1.a[1] - s0.a[1]) * d1[0]) / den;
+      centre.push([s0.a[0] + d0[0] * t, s0.a[1] + d0[1] * t]);
+    }
+  }
+  return centre.map(([z, r]): P2 => [z - R, Math.max(0, r - R)]);
+}
 
 /**
  * Thread passes: each a straight cut along Z at a constant radius, the passes deeper each time by the same area of
@@ -169,8 +234,9 @@ export function turnMoves(profile: P2[][], s: TurnSetup): { moves: TurnMove[]; s
     }
     return o;
   };
-  if (s.finish > 0) moves.push({ kind: "rough", pts: along(prof.map(([z, r]) => [z, r + s.finish] as P2)) });
-  fin.push(...along(prof));
+  const nose = s.nose && s.nose > 0 ? s.nose : 0;
+  if (s.finish > 0) moves.push({ kind: "rough", pts: along(noseCompensated(along(prof.map(([z, r]) => [z, r + s.finish] as P2)), nose)) });
+  fin.push(...along(noseCompensated(along(prof), nose)));
   moves.push({ kind: "finish", pts: fin });
   // (Z in the moves from here: 0 the free end, minus toward the chuck; the profile's own z is `top` at the free end.)
   const rOut = (z: number) => Math.max(0, radiusAt(profile, z + top));
@@ -184,9 +250,19 @@ export function turnMoves(profile: P2[][], s: TurnSetup): { moves: TurnMove[]; s
     if (!(t.length > 0) || !(t.from >= 0) || t.from + t.length > length + 1e-9) throw new Error("The thread is off the part");
     const za = -t.from;
     const zb = -(t.from + t.length);
-    const major = rOut((za + zb) / 2);
-    if (threadDepth(t.pitch) >= major) throw new Error("The thread is deeper than the part");
-    moves.push(...threadMoves(major, za, zb, t.pitch, t.passes));
+    if (t.inside) {
+      // In the bore: from its minor diameter (the bore's radius there) out, each pass deeper by the same chip.
+      const minor = insideAt(profile, (za + zb) / 2 + top);
+      if (!(minor > 0)) throw new Error("There is no bore there to cut the thread in");
+      if (minor + threadDepthInside(t.pitch) >= rOut((za + zb) / 2)) throw new Error("The thread would cut through the wall");
+      if (!(t.pitch > 0)) throw new Error("The thread needs a pitch");
+      const n = Math.max(1, Math.round(t.passes));
+      for (let k = 1; k <= n; k++) moves.push({ kind: "thread", pts: [[za, minor + threadDepthInside(t.pitch) * Math.sqrt(k / n)], [zb, minor + threadDepthInside(t.pitch) * Math.sqrt(k / n)]] });
+    } else {
+      const major = rOut((za + zb) / 2);
+      if (threadDepth(t.pitch) >= major) throw new Error("The thread is deeper than the part");
+      moves.push(...threadMoves(major, za, zb, t.pitch, t.passes));
+    }
   }
   if (s.pilot && s.pilot > 0) {
     // Boring: from the pilot hole out to the bore (less the allowance), a depth at a time, then along the bore itself.
@@ -226,7 +302,9 @@ export function turnGcode(moves: TurnMove[], stockR: number, s: TurnSetup, title
     if (m.kind === "thread") {
       // A thread pass: in at the start, G32 along with the pitch as the feed per turn (the spindle synced), out.
       const [z1] = m.pts[1];
-      out.push(`G0 X${n3(2 * clear)} Z${n3(z0 + 2 * s.thread!.pitch)}`, `G0 X${n3(2 * r0)}`, `G32 Z${n3(z1)} F${n3(s.thread!.pitch)}`, `G0 X${n3(2 * clear)}`, `G0 Z2`);
+      // (In a bore: in along the axis inside it, out to the pass, back in to clear it - never across the wall.)
+      const free = s.thread!.inside ? Math.max(0, m.pts[0][1] - threadDepthInside(s.thread!.pitch) - 0.5) : clear;
+      out.push(`G0 X${n3(2 * free)} Z${n3(z0 + 2 * s.thread!.pitch)}`, `G0 X${n3(2 * r0)}`, `G32 Z${n3(z1)} F${n3(s.thread!.pitch)}`, `G0 X${n3(2 * free)}`, `G0 Z2`);
       continue;
     }
     if (m.kind === "bore") {

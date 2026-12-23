@@ -144,7 +144,11 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - Frez krawędzi: narożniki wklęsłe i obejście naroża (frez na łożysku po całym obwodzie), krawędzie krzywe inne niż okrąg.
 - Szafka: szuflady, przegrody pionowe, okucia (zawiasy puszkowe, prowadnice), ramy z bali (L117 w pełni).
 - Lista formatek szafki w narzędziu rozkroju (od razu jako arkusze z formatkami).
-- Toczenie: wytaczanie (otwory w środku), toczenie gwintów, rowki, promień płytki (kompensacja), podcięcia.
+- [x] Toczenie: wytaczanie, gwinty, rowki, promień płytki, podcięcia – zrobione (wytaczanie, gwint zewnętrzny i rowki
+      z etapu 17; 23.12 etap 23: promień naroża płytki – przejście wykańczające liczone dla umownego wierzchołka, fazka
+      45° o 0,586 R dalej w osi Z, naroże wewnętrzne dokładnie, zewnętrzne po łuku; gwint w otworze z głębokością ISO
+      0,5413 × skok i dojazdem wewnątrz otworu; testy tests/turning23.test.ts 15/15, production17.real nr 12). Podcięcie
+      to rowek przy odsadzeniu (Rowek z tego samego panelu).
 - Laser obrotowy: zapis z tym, co narysowano na ścianie (tekst owinięty) – teraz zapis krawędzi ściany i tego,
   co na niej leży jako krawędzie bryły.
 
