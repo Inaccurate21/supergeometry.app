@@ -210,8 +210,8 @@ Scalać dopiero za zgodą właściciela (nasze zostaje, autora dokładamy).
   przejście z otwartymi końcami (np. przejściówka kwadrat → koło) miało ściankę za grubą przy szerokim końcu i za cienką przy
   wąskim; teraz ścianka pochyla się razem z bokiem aż do otworu. Istniejące skorupy bez zmian (nowa wersja kroku).
   Pliki: src/doc/types.ts, src/kernel/engine.ts (+142), src/ui/updates.ts, tests/ductadapter.test.ts, nowy tests/shellopenend.test.ts.
-  **Konflikt przy próbnym scaleniu (23.12): tylko src/ui/updates.ts** (wpis „Co nowego” – łatwy do połączenia). Plan: scalić
-  w całości, wpis autora pod naszym najnowszym, przetłumaczyć notatkę.
+  **SCALONE 23.12 za zgodą właściciela** (commit db049f2d): konflikt tylko w src/ui/updates.ts – nasza lista, linia autora
+  dopisana w tym samym bloku i przetłumaczona. Testy shellopenend 8/8, ductadapter 16/16, shell, shellrim, shellwalls, gridshell – przechodzą.
 
 ## Zmiany autora – SCALONE 22.12 (0.7.26, po etapie 5)
 
