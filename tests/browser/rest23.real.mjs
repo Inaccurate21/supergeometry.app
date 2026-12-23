@@ -3,6 +3,8 @@
  * solids › Box:
  * 1. Clone: the clone's distance from the original typed in its window (Y 40): it stands there, and still gets a cut
  *    made to the original.
+ * 2. A component edited in place: the rest of the model drawn faint round it (seen, not picked); finished: shown
+ *    as before.
  * The project is read from the page (read only); taps and typing are real. Nothing leaves the machine.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/rest23.real.mjs   (SG_ONLY=1)
@@ -176,6 +178,47 @@ await item(1, "Clone: its distance typed in its window (X 0, Y 40) - it stands t
   check(bc2 && Math.abs(bc2.hi[2] - 15) < 0.01 && Math.abs(bc2.lo[1] - 30) < 0.01, `the clone after the cut ${bstr(bc2)}`);
   check(!en, `English: ${en}`);
   return `clone at ${bstr(bc)}, after the cut ${bstr(bc2)}`;
+});
+
+await item(2, "Edit in place: the other box faint round the component, not picked; finished: back as it was", async () => {
+  const [a] = await bodyIds();
+  await box({ "Środek: w poprzek": 40 });
+  const other = (await bodyIds()).find((x) => x !== a);
+  const name = (await P().evaluate((id) => window.sg.app.result?.bodies.find((b) => b.id === id)?.name ?? "", a)).replace(/^Body/, "Bryła");
+  let row = P().locator(".items-name:visible", { hasText: new RegExp(`^\\s*${esc(name)}\\s*$`) }).first();
+  if (!(await row.count())) {
+    await click(P(), P().locator("button:visible", { hasText: /^\s*Przeglądarka\s*$/ }).first()).catch(() => {});
+    await sleep(600);
+    row = P().locator(".items-name:visible", { hasText: new RegExp(`^\\s*${esc(name)}\\s*$`) }).first();
+  }
+  check(await row.count(), `no Browser row for ${name}`);
+  await click(P(), row, { button: "right" });
+  await sleep(500);
+  await click(P(), P().locator("#ctx-menu button:visible, .menu-row:visible", { hasText: /Utwórz komponent/ }).first());
+  await sleep(700);
+  if (await P().locator(".dialog:visible").count()) await P().keyboard.press("Enter");
+  await sleep(700);
+  const menuOf = async () => {
+    await click(P(), P().locator("button.component-more:visible").first());
+    await sleep(500);
+  };
+  await menuOf();
+  await click(P(), P().locator("#ctx-menu button:visible, .menu-row:visible", { hasText: /Edytuj w miejscu/ }).first());
+  await sleep(800);
+  const seen = await P().evaluate(() => ({ faded: [...window.sg.app.view.fadedIds], drawn: window.sg.app.view.fadedGroup.children.length, hidden: [...window.sg.app.view.hiddenIds] }));
+  check(seen.faded.includes(other) && seen.drawn === 1 && seen.hidden.includes(other), `faded ${JSON.stringify(seen)}`);
+  // A tap on the faint box picks nothing.
+  await tap3(40, 0, 20);
+  const sel = await P().evaluate(() => window.sg.app.selection.length);
+  check(sel === 0, `the faint box was picked (${sel})`);
+  await P().keyboard.press("Escape");
+  await sleep(300);
+  await menuOf();
+  await click(P(), P().locator("#ctx-menu button:visible, .menu-row:visible", { hasText: /Zakończ edycję w miejscu/ }).first());
+  await sleep(700);
+  const after = await P().evaluate(() => ({ drawn: window.sg.app.view.fadedGroup.children.length, hidden: [...window.sg.app.view.hiddenIds] }));
+  check(after.drawn === 0 && !after.hidden.includes(other), `after: ${JSON.stringify(after)}`);
+  return `while editing: ${seen.drawn} body faint, a tap on it picks nothing; finished: shown again`;
 });
 
 const failed = t.finish([...(D?.errors ?? [])]);

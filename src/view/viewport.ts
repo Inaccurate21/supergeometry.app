@@ -231,6 +231,10 @@ export class Viewport {
   /** Called before each render, e.g. to keep handles a constant screen size. */
   readonly frameHooks = new Set<() => void>([() => this.sizeDashes()]);
   private bodiesGroup = new Group();
+  /** Bodies drawn faint, out of the way and not pickable (the rest of the model while a component is edited in place). */
+  private fadedGroup = new Group();
+  private fadedIds = new Set<string>();
+  private fadeMat = new MeshBasicMaterial({ color: 0x9aa0a8, transparent: true, opacity: 0.14, depthWrite: false });
   private sketchGroup = new Group();
   private constructionGroup = new Group();
   private imageGroup = new Group();
@@ -364,7 +368,7 @@ export class Viewport {
     this.hiddenLightMat = hiddenOf(0xf2f4f8);
 
     this.axesGroup = makeAxes();
-    this.scene.add(this.grid.mesh, this.axesGroup, this.imageGroup, this.bodiesGroup, this.capGroup, this.constructionGroup, this.sketchGroup, this.highlightGroup, this.overlay);
+    this.scene.add(this.grid.mesh, this.axesGroup, this.imageGroup, this.bodiesGroup, this.fadedGroup, this.capGroup, this.constructionGroup, this.sketchGroup, this.highlightGroup, this.overlay);
 
     settings.onChange(() => this.applySettings());
     this.applySettings();
@@ -983,7 +987,30 @@ export class Viewport {
     return this.hiddenIds.has(id);
   }
 
+  /** Bodies hidden but drawn faint (they stay out of reach: not picked, not snapped to). */
+  setFaded(ids: Iterable<string>): void {
+    this.fadedIds = new Set(ids);
+    this.applyHidden();
+  }
+
+  /** The faint copies made again from the bodies as they are now (a body rebuilt, moved or hidden since). */
+  private drawFaded(): void {
+    this.fadedGroup.clear();
+    for (const id of this.fadedIds) {
+      const b = this.bodies.get(id);
+      if (!b || !this.hiddenIds.has(id)) continue;
+      b.mesh.updateMatrixWorld();
+      const m = new Mesh(b.mesh.geometry, this.fadeMat);
+      m.matrixAutoUpdate = false;
+      m.matrix.copy(b.mesh.matrixWorld);
+      m.renderOrder = 2;
+      m.userData.faded = id;
+      this.fadedGroup.add(m);
+    }
+  }
+
   private applyHidden(): void {
+    this.drawFaded();
     for (const [id, b] of this.bodies) {
       // (A sketch open with the bodies set hidden in its View list: none drawn.)
       const vis = !this.hiddenIds.has(id) && this.sketchBodies !== "hidden";

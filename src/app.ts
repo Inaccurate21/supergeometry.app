@@ -1344,7 +1344,7 @@ export class App implements AppContext {
 
   isolate(bodies: string[] | null): void {
     this.isolated = bodies?.length ? [...bodies] : null;
-    if (!this.isolated) this.editingComponent = null;
+    if (!this.isolated) (this.editingComponent = null), this.view.setFaded([]);
     // What exists now; anything made from here on joins the isolated set.
     this.known = new Set([...(this.result?.bodies ?? []).map((b) => b.id), ...this.store.doc.features.map((f) => f.id)]);
     this.applyVisibility();
@@ -4406,13 +4406,14 @@ export class App implements AppContext {
   }
 
   /**
-   * Editing a component in place: only it shown (the rest as it is, out of the way), and what is made meanwhile - a
+   * Editing a component in place: only it at hand (the rest drawn faint round it, not picked), and what is made meanwhile - a
    * sketch, a step's new body - put into it. Null: done, everything shown again.
    */
   editInPlace(folderId: string | null): void {
     if (!folderId) {
       const was = this.editingComponent;
       this.editingComponent = null;
+      this.view.setFaded([]);
       this.isolate(null);
       this.ui.setHint(null);
       if (was) this.ui.toast("Finished editing the component");
@@ -4425,6 +4426,8 @@ export class App implements AppContext {
     if (!bodies.length) return this.ui.toast(`${f.name} has no bodies to edit`, "error");
     this.editingComponent = folderId;
     this.isolate(bodies);
+    // The rest of the model drawn faint round it - to be seen where the component sits, not picked.
+    this.view.setFaded((this.result?.bodies ?? []).map((b) => b.id).filter((b) => !bodies.includes(b)));
     this.ui.toast(`Editing ${f.name} in place: what you make now goes into it. Its menu (⋯) finishes.`);
   }
 
