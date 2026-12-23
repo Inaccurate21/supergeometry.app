@@ -10221,5 +10221,22 @@
  "still moving when the time ran out ({0} s)": "część wciąż się ruszała, gdy minął czas ({0} s)",
  "Refolded: {0} bend(s), as an exact solid ({1})": "Zagięto: {0} {#0:gięcie|gięcia|gięć}, jako bryła dokładna ({1})",
  "Refolded: {0} bend(s), as a mesh of {1} triangles ({2})": "Zagięto: {0} {#0:gięcie|gięcia|gięć}, jako siatka z {1} {#1:trójkąta|trójkątów|trójkątów} ({2})",
- "it did not come out as a closed solid of true faces": "nie wyszła zamknięta bryła z prawdziwych ścian"
+ "it did not come out as a closed solid of true faces": "nie wyszła zamknięta bryła z prawdziwych ścian",
+ "Put points (or circles) in a sketch on the sheet where the dimples go, then pick them": "Postaw punkty (albo okręgi) w szkicu na blasze tam, gdzie mają być wgłębienia, i wskaż je",
+ "Dimples go at points or circles of a sketch on the sheet": "Wgłębienia robi się w punktach lub okręgach szkicu na blasze",
+ "Tap the sheet's face, then the bead's lines (drawn in a sketch on it): the sheet is pressed up along them in a ridge with a flat top and straight walls, hollow underneath.": "Kliknij ścianę blachy, potem linie przetłoczenia (narysowane w szkicu na niej): blacha zostanie wytłoczona wzdłuż nich w garb z płaskim wierzchem i prostymi ściankami, pusty od spodu.",
+ "Tap the sheet's face, then points or circles of a sketch on it: a round dome is pressed up at each (at a circle's centre), hollow underneath.": "Kliknij ścianę blachy, potem punkty lub okręgi szkicu na niej: w każdym (w środku okręgu) zostanie wytłoczona okrągła kopułka, pusta od spodu.",
+ "Tap the sheet's face, then straight lines of a sketch on it: beside each line a strip as wide as the louver is cut along its far side and ends and lifted, hinged on the line - an opening along its far side.": "Kliknij ścianę blachy, potem proste linie szkicu na niej: obok każdej linii pasek szerokości żaluzji zostanie nacięty wzdłuż dalszego boku i końców i podniesiony, zgięty na linii – otwarty wzdłuż dalszego boku.",
+ "Trapezoid": "Trapezowe",
+ "Dimple": "Wgłębienie punktowe",
+ "Louver": "Żaluzja",
+ "Wall angle": "Kąt ścianki",
+ "Strip on the other side of the line": "Pasek po drugiej stronie linii",
+ "The wall's angle goes from above 0° to 90°": "Kąt ścianki musi być większy od 0° i nie większy niż 90°",
+ "At this angle the walls meet below that height - lower it, or make the bead wider or its walls steeper": "Przy tym kącie ścianki zejdą się poniżej tej wysokości – zmniejsz ją albo poszerz przetłoczenie, albo daj bardziej strome ścianki",
+ "A louver needs a width and a height": "Żaluzja musi mieć szerokość i wysokość",
+ "A louver has to stand higher than the sheet is thick, or nothing opens": "Żaluzja musi być wyższa niż grubość blachy, inaczej nic się nie otworzy",
+ "A louver can't stand higher than twice its width": "Żaluzja nie może być wyższa niż dwie jej szerokości",
+ "The louver's line is too short (it has to be longer than twice the sheet's thickness)": "Linia żaluzji jest za krótka (musi być dłuższa niż dwie grubości blachy)",
+ "Round ridge": "Zaokrąglone"
 }

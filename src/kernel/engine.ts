@@ -77,7 +77,7 @@ import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, nor
 import { coneApexV, rotaryFace, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern, plateAtEdge, thicknessAt } from "./sheetMetal";
-import { beadParts, flangeSection, holeOutline, perforateCentres, perforateFault, pressFault, pressParts } from "./sheetPlus";
+import { beadParts, flangeSection, holeOutline, louverParts, perforateCentres, perforateFault, pressFault, pressParts, trapezoidParts } from "./sheetPlus";
 import { blendGrid, bumpiness, chainSides, coonsGrid, fairGrid, faceGrid, flipped, gridFace, matchGrid, nearestSide, outAcross, resample, roundShared, untrimFace } from "./surfacePlus";
 import { chainLoops, pinSpots } from "../production/cutting";
 import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pulleySizes, supportSpots, twoCircleHull, type P2 } from "./generators";
@@ -6919,10 +6919,25 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         top = sub(top, scale(n, t));
         n = scale(n, -1);
       }
-      if (!f.paths.length) throw new Error("Draw the bead's line in a sketch on the sheet, then pick it");
+      const shape = f.shape ?? "round";
+      if (!f.paths.length) throw new Error(shape === "dimple" ? "Put points (or circles) in a sketch on the sheet where the dimples go, then pick them" : "Draw the bead's line in a sketch on the sheet, then pick it");
       // Each path as one line of points (a chain of a sketch's lines and arcs; lines apart: each by itself).
       const runs: Vec3[][] = [];
+      // (A dimple at each lone point or circle's centre picked.)
+      const spots: Vec3[] = [];
       for (const path of f.paths) {
+        if (shape === "dimple") {
+          const sk = path.kind === "sketch" ? ctx.sketches.get(path.sketch) : undefined;
+          if (!sk || path.kind !== "sketch") throw new Error("Dimples go at points or circles of a sketch on the sheet");
+          const X = norm(sk.plane.xDir);
+          const Y = norm(cross(sk.plane.normal, X));
+          for (const id of path.entities) {
+            const e = sk.entities.find((x) => x.id === id);
+            const q = e?.kind === "point" ? e.at : e?.kind === "circle" ? e.center : undefined;
+            if (q) spots.push(add(sk.plane.origin, add(scale(X, q[0]), scale(Y, q[1]))));
+          }
+          continue;
+        }
         let wires: Wire[];
         try {
           wires = [pathWire(path, ctx)];
@@ -6938,10 +6953,29 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         }
       }
       let out = body;
-      for (const pts of runs) {
-        const made = beadParts(pts, top, n, t, f.width, f.height, (a, b) => fuzzyBoolean("fuse", a, b), (a, b) => fuzzyBoolean("common", a, b));
-        out = fuzzyBoolean("cut", fuzzyBoolean("fuse", out, made.add), made.cut);
-      }
+      const fuse = (a: Shape3D, b: Shape3D) => fuzzyBoolean("fuse", a, b);
+      const common = (a: Shape3D, b: Shape3D) => fuzzyBoolean("common", a, b);
+      if (shape === "dimple") {
+        if (!spots.length) throw new Error("Dimples go at points or circles of a sketch on the sheet");
+        for (const p of spots) {
+          const made = beadParts([p], top, n, t, f.width, f.height, fuse, common);
+          out = fuzzyBoolean("cut", fuse(out, made.add), made.cut);
+        }
+      } else if (shape === "louver") {
+        for (const pts of runs) {
+          // (Each straight stretch a louver of its own.)
+          for (let i = 0; i + 1 < pts.length; i++) {
+            if (len(sub(pts[i + 1], pts[i])) < 1e-6) continue;
+            const made = louverParts(pts[i], pts[i + 1], top, n, t, f.width, f.height, f.otherSide ? -1 : 1);
+            out = fuzzyBoolean("cut", out, made.cut);
+            for (const x of made.add) out = fuse(out, x);
+          }
+        }
+      } else
+        for (const pts of runs) {
+          const made = shape === "trapezoid" ? trapezoidParts(pts, top, n, t, f.width, f.height, f.angle ?? 60, fuse, common) : beadParts(pts, top, n, t, f.width, f.height, fuse, common);
+          out = fuzzyBoolean("cut", fuse(out, made.add), made.cut);
+        }
       if (!shapeValid(out)) throw new Error("The bead could not be pressed into the sheet (too near its edge, or higher than the sheet allows?)");
       bodies.set(f.face.body, out);
       return;

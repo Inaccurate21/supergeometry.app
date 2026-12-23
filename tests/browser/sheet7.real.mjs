@@ -9,6 +9,9 @@
  *    kept;
  * 6. Flange (two edges at a corner) with Corners › Closed: the legs meet at the corner;
  * 7. Flange on one edge, then Recognise Sheet tapped on it: a 2 mm sheet with 1 bend said.
+ * 8. Bead shapes (etap 23): a line and a circle drawn on the plate's top; Bead › Shape › Louver on the line: a strip
+ *    lifted 5 high, each end wall adding its part; then Bead › Shape › Dimple on the circle: a round dome at its centre
+ *    there, the volume kept.
  * Faces and points are found on the screen from the view (read only); taps and typing are real.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/sheet7.real.mjs
@@ -271,6 +274,78 @@ await step(7, "Flange on one edge, then Recognise Sheet: a 2 mm sheet with 1 ben
   check(/Blacha grubości 2 mm, gięć: 1, promień wewnętrzny 1 mm/.test(said), `said: ${said.slice(0, 300)}`);
   check(await page.locator(".dialog:visible button", { hasText: /Tabela gięć \(CSV\)/ }).count(), "the bend table button");
   return said.split("\n").find((l) => /Blacha/.test(l));
+});
+
+await step(8, "Bead shapes: a louver on a line, a dimple at a circle's centre", async () => {
+  const n0 = (await features()).length;
+  await plate();
+  await fit();
+  const v0 = (await made(n0))[0].volume;
+  await menu(page, "Szkic");
+  await sleep(900);
+  const xy = page.locator("button.sn-word:visible, button.sn-verb:visible", { hasText: /^\s*XY\s*$/ }).first();
+  if (await xy.count()) await click(page, xy);
+  await sleep(1300);
+  await menu(page, "Rysuj", "Linia");
+  await sleep(400);
+  for (const p of [[-30, 0, 0], [10, 0, 0]]) {
+    const s = await screenOf(p);
+    await clickAt(page, s.x, s.y);
+    await sleep(400);
+  }
+  await page.keyboard.press("Escape");
+  await sleep(400);
+  await menu(page, "Rysuj", "Okrąg");
+  await sleep(400);
+  for (const p of [[30, 15, 0], [33, 15, 0]]) {
+    const s = await screenOf(p);
+    await clickAt(page, s.x, s.y);
+    await sleep(400);
+  }
+  await page.keyboard.press("Escape");
+  await sleep(400);
+  for (let i = 0; i < 4 && (await page.locator("button.sn-exit:visible").count()); i++) {
+    await click(page, page.locator("button.sn-exit:visible").first());
+    await sleep(800);
+  }
+  await toSelect();
+  const sk = (await features()).filter((f) => f.type === "sketch").at(-1);
+  check(sk?.entities.some((e) => e.kind === "line") && sk?.entities.some((e) => e.kind === "circle"), `drawn: ${sk?.entities.map((e) => e.kind)}`);
+  // A louver on the line.
+  await menu(page, "Utwórz", "Przetłoczenie");
+  await sleep(600);
+  await tap([-35, 20, 0], "the plate's top");
+  await choose("Zaokrąglone", "Żaluzja");
+  await tap([-10, 0, 0], "the line");
+  const n1 = (await features()).length;
+  await enter(n1);
+  await toSelect();
+  const f = (await features()).at(-1);
+  const h = (await made(n0)).find((x) => x.volume > 1000);
+  await shot(page, "sheet7-8a");
+  check(f.type === "bead" && f.shape === "louver" && f.height === 5, `step ${f.type} ${f.shape} ${f.width} × ${f.height} ${JSON.stringify(f.paths)}`);
+  // (Width 8, height 5, the sheet 2: each end wall stands 8 × 5 / 2 above the sheet, 2 thick - 40; the strip is kept.)
+  check(h.healthy && Math.abs(h.box[1][2] - 5) < 1e-3 && Math.abs(h.volume - v0 - 80) < 1e-2, `box ${JSON.stringify(h.box)} volume ${v0} → ${h.volume}`);
+  // A dimple at the circle's centre.
+  await menu(page, "Utwórz", "Przetłoczenie");
+  await sleep(600);
+  await tap([-35, 20, 0], "the plate's top");
+  await choose("Zaokrąglone", "Wgłębienie punktowe");
+  // (On its rim, as drawn: its centre and radius from the sketch.)
+  const ci = sk.entities.find((e) => e.kind === "circle");
+  await tap([ci.center[0] + ci.radius, ci.center[1], 0], "the circle");
+  const n2 = (await features()).length;
+  await enter(n2);
+  await toSelect();
+  const g = (await features()).at(-1);
+  const h2 = (await made(n0)).find((x) => x.volume > 1000);
+  await shot(page, "sheet7-8b");
+  const circleId = sk.entities.find((e) => e.kind === "circle").id;
+  check(g.type === "bead" && g.shape === "dimple" && g.paths?.[0]?.entities?.includes(circleId), `step ${g.type} ${g.shape} ${JSON.stringify(g.paths)} (the circle ${circleId})`);
+  check(h2.healthy && Math.abs(h2.volume - h.volume) < 1e-2, `volume ${h.volume} → ${h2.volume}`);
+  const err = await page.evaluate(() => window.sg.app.result?.errors?.map((e) => e.message) ?? []);
+  check(!err.length, `errors: ${err}`);
+  return `louver: top at ${h.box[1][2].toFixed(2)}, +${(h.volume - v0).toFixed(2)} mm³; dimple: volume kept`;
 });
 
 const failed = t.finish(errors);

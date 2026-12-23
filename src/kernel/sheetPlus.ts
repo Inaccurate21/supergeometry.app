@@ -1,9 +1,9 @@
 // More for sheets: beads pressed in, press-in hardware, perforation, a flange along a chain of edges (its section),
 // and reading a body as a sheet (its thickness, its bends, the bend table). Our own.
 
-import { makeBox, makeCylinder, makeSphere, type Shape3D } from "replicad";
+import { basicFaceExtrusion, makeBox, makeCylinder, makePolygon, makeSphere, revolution, Vector, type Shape3D } from "replicad";
 import type { Vec2, Vec3 } from "../doc/types";
-import { cross, dot, len, norm, scale, sub } from "../geom";
+import { add, cross, dot, len, norm, scale, sub } from "../geom";
 
 // ---------------------------------------------------------------------------------------------------------- bead
 
@@ -64,6 +64,99 @@ export function beadParts(pts: Vec3[], top: Vec3, n: Vec3, t: number, width: num
   const add_ = common(outer, slab(top, n, reach, 0, height + 1));
   const cut = common(inner, slab(top, n, reach, -t, height + 1));
   return { add: add_, cut };
+}
+
+/** A trapezoid bead's top: `width` across at the sheet, walls `angle`° up from it, `height` tall. */
+export function trapezoidTop(width: number, height: number, angle: number): number {
+  if (!(width > 0) || !(height > 0)) throw new Error("A bead needs a width and a height");
+  if (!(angle > 0 && angle <= 90)) throw new Error("The wall's angle goes from above 0° to 90°");
+  const top = width - (2 * height) / Math.tan((angle * Math.PI) / 180);
+  if (!(top > 1e-6)) throw new Error("At this angle the walls meet below that height - lower it, or make the bead wider or its walls steeper");
+  return top;
+}
+
+/** A solid with the cross-section `sec` ((across, up) pairs, `up` along `n`) carried from `a` to `b`. */
+function prismAlong(a: Vec3, b: Vec3, n: Vec3, sec: Vec2[]): Shape3D {
+  const d = norm(sub(b, a));
+  const u = norm(cross(d, n));
+  const pts = sec.map(([x, y]): Vec3 => [a[0] + u[0] * x + n[0] * y, a[1] + u[1] * x + n[1] * y, a[2] + u[2] * x + n[2] * y]);
+  return basicFaceExtrusion(makePolygon(pts), new Vector(sub(b, a))) as Shape3D;
+}
+
+/** The half-section `half` ((out from the axis, up) pairs, from the axis out and back) turned round `n` at `p`. */
+function turned(p: Vec3, n: Vec3, half: Vec2[]): Shape3D {
+  const k = [0, 1, 2].reduce((m, i) => (Math.abs(n[i]) < Math.abs(n[m]) ? i : m), 0);
+  const e: Vec3 = [0, 0, 0];
+  e[k] = 1;
+  const u = norm(cross(n, e));
+  const pts = half.map(([x, y]): Vec3 => [p[0] + u[0] * x + n[0] * y, p[1] + u[1] * x + n[1] * y, p[2] + u[2] * x + n[2] * y]);
+  return revolution(makePolygon(pts), p, n, 360) as Shape3D;
+}
+
+/**
+ * A trapezoid bead (flat top, straight walls `angle`° up from the sheet) along `pts`: what it adds and cuts, as for
+ * the round one - each stretch a prism of the section, each point (the ends too) the section turned round (a cone cut
+ * flat), so it bends round corners and ends rounded.
+ */
+export function trapezoidParts(pts: Vec3[], top: Vec3, n: Vec3, t: number, width: number, height: number, angle: number, fuse: (a: Shape3D, b: Shape3D) => Shape3D, common: (a: Shape3D, b: Shape3D) => Shape3D): { add: Shape3D; cut: Shape3D } {
+  const topW = trapezoidTop(width, height, angle);
+  const slope = Math.tan((angle * Math.PI) / 180);
+  const on = pts.map((p) => sub(p, scale(n, dot(sub(p, top), n))));
+  // (The walls carried on below the face, by the sheet's thickness and a bit, so the ridge joins the sheet cleanly.)
+  const below = t + 1;
+  const wBelow = width / 2 + below / slope;
+  const solidAt = (lift: number) => {
+    const sec: Vec2[] = [
+      [-wBelow, -below + lift],
+      [wBelow, -below + lift],
+      [topW / 2, height + lift],
+      [-topW / 2, height + lift],
+    ];
+    const half: Vec2[] = [
+      [0, -below + lift],
+      [wBelow, -below + lift],
+      [topW / 2, height + lift],
+      [0, height + lift],
+    ];
+    let out: Shape3D | null = null;
+    const join = (x: Shape3D) => (out = out ? fuse(out, x) : x);
+    for (let i = 0; i + 1 < on.length; i++) if (len(sub(on[i + 1], on[i])) > 1e-9) join(prismAlong(on[i], on[i + 1], n, sec));
+    for (const p of on) join(turned(p, n, half));
+    if (!out) throw new Error("The bead's line has no length");
+    return out as Shape3D;
+  };
+  let reach = width * 4;
+  for (const p of on) reach = Math.max(reach, len(sub(p, top)) + width * 4);
+  const shift = (s: Shape3D, k: number) => s.translate(scale(n, k)) as Shape3D;
+  const add_ = common(shift(solidAt(0), 0) as Shape3D, slab(top, n, reach, 0, height + 1));
+  const cut = common(shift(solidAt(0), -t), slab(top, n, reach, -t, height + 1));
+  return { add: add_, cut };
+}
+
+/**
+ * A louver along the straight line `a`–`b` on the face (`n` out, the sheet `t` thick under it): a strip `width` wide
+ * beside the line lanced along its far side and both ends, then lifted at the far side to `height` - hinged on the line,
+ * an opening `height` tall along the far side, a closing wall of the sheet's thickness at each end. `side` -1 puts the
+ * strip on the other side of the line. What it adds (the lifted strip, the end walls) and cuts (the strip's place).
+ */
+export function louverParts(a: Vec3, b: Vec3, top: Vec3, n: Vec3, t: number, width: number, height: number, side: 1 | -1): { add: Shape3D[]; cut: Shape3D } {
+  if (!(width > 0) || !(height > 0)) throw new Error("A louver needs a width and a height");
+  if (!(height > t)) throw new Error("A louver has to stand higher than the sheet is thick, or nothing opens");
+  if (!(height < width * 2)) throw new Error("A louver can't stand higher than twice its width");
+  const A = sub(a, scale(n, dot(sub(a, top), n)));
+  const B = sub(b, scale(n, dot(sub(b, top), n)));
+  const L = len(sub(B, A));
+  if (!(L > 2 * t + 1e-6)) throw new Error("The louver's line is too short (it has to be longer than twice the sheet's thickness)");
+  const d = norm(sub(B, A));
+  // (Across: from the line towards the strip; the prism's own across is d × n.)
+  const sec = (pts: Vec2[]): Vec2[] => pts.map(([x, y]) => [x * side, y]);
+  const strip = prismAlong(A, B, n, sec([[0, -t], [width, -t], [width, 0], [0, 0]]));
+  // The lifted strip: hinged on the line, its far edge `height` up (its top there; the same thickness, upright).
+  const hood = prismAlong(A, B, n, sec([[0, -t], [0, 0], [width, height], [width, height - t]]));
+  // The ends: walls of the sheet's thickness closing the space under the strip.
+  const wall = (p: Vec3) => prismAlong(p, add(p, scale(d, t)), n, sec([[0, -t], [width, -t], [width, height], [0, 0]]));
+  const ends = [wall(sub(A, scale(d, t))), wall(B)];
+  return { add: [hood, ...ends], cut: strip };
 }
 
 // ------------------------------------------------------------------------------------------------- press-in hardware

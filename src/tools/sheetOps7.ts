@@ -21,26 +21,67 @@ export class BeadOp extends FeatureOp<BeadFeature> {
   constructor(app: AppContext, face: FaceRef | null, existing?: BeadFeature) {
     super(app, { ...app.store.newIdentity("bead"), type: "bead", face: face as FaceRef, paths: [], width: 8, height: 2 }, existing);
     const f = this.feature;
-    this.slots = [oneFace(app, "Sheet face", () => f.face ?? null, (x) => (f.face = x)), curvesSlot(app, "Bead lines", () => f.paths, (p) => (f.paths = p))];
+    const lines = curvesSlot(app, "Bead lines", () => f.paths, (p) => (f.paths = p));
+    // (A lone point, or a circle's centre, tapped: its curve - where a dimple goes.)
+    const accept = lines.accept.bind(lines);
+    lines.accept = (hit) => accept(hit.kind === "point" ? ({ kind: "curve", sketch: hit.sketch, entity: hit.entity, point: hit.point } as unknown as Parameters<typeof accept>[0]) : hit);
+    this.slots = [oneFace(app, "Sheet face", () => f.face ?? null, (x) => (f.face = x)), lines];
     this.active = f.face ? 1 : 0;
   }
 
   protected hint(): string {
-    return "Tap the sheet's face, then the bead's lines (drawn in a sketch on it): the sheet is pressed up along them in a rounded ridge, hollow underneath, its ends round.";
+    switch (this.feature.shape ?? "round") {
+      case "trapezoid":
+        return "Tap the sheet's face, then the bead's lines (drawn in a sketch on it): the sheet is pressed up along them in a ridge with a flat top and straight walls, hollow underneath.";
+      case "dimple":
+        return "Tap the sheet's face, then points or circles of a sketch on it: a round dome is pressed up at each (at a circle's centre), hollow underneath.";
+      case "louver":
+        return "Tap the sheet's face, then straight lines of a sketch on it: beside each line a strip as wide as the louver is cut along its far side and ends and lifted, hinged on the line - an opening along its far side.";
+      default:
+        return "Tap the sheet's face, then the bead's lines (drawn in a sketch on it): the sheet is pressed up along them in a rounded ridge, hollow underneath, its ends round.";
+    }
   }
 
   protected items(): PanelItem[] {
     const f = this.feature;
-    return [
-      this.num("Width", "width", "length", { min: 0.1 }),
+    const shape = f.shape ?? "round";
+    const items: PanelItem[] = [
+      {
+        type: "choice",
+        label: "Shape",
+        lead: true,
+        options: [
+          { id: "round", label: "Round ridge" },
+          { id: "trapezoid", label: "Trapezoid" },
+          { id: "dimple", label: "Dimple" },
+          { id: "louver", label: "Louver" },
+        ],
+        value: shape,
+        onChange: (id) => {
+          f.shape = id === "round" ? undefined : (id as BeadFeature["shape"]);
+          // (A louver stands higher than the sheet is thick: a height to start from that opens.)
+          if (id === "louver" && f.height < 4) f.height = 5;
+          if (id === "trapezoid") f.angle ??= 60;
+          this.render();
+          this.update();
+          this.setHint();
+        },
+      },
+      this.num(shape === "dimple" ? "Diameter" : "Width", "width", "length", { min: 0.1 }),
       this.num("Height", "height", "length", { min: 0.05 }),
-      { type: "toggle", label: "Pressed the other way", value: !!f.flip, onChange: (v) => ((f.flip = v || undefined), this.update()) },
     ];
+    if (shape === "trapezoid") items.push(this.num("Wall angle", "angle", "angle", { min: 1 }));
+    if (shape === "louver") items.push({ type: "toggle", label: "Strip on the other side of the line", value: !!f.otherSide, onChange: (v) => ((f.otherSide = v || undefined), this.update()) });
+    items.push({ type: "toggle", label: "Pressed the other way", value: !!f.flip, onChange: (v) => ((f.flip = v || undefined), this.update()) });
+    return items;
   }
 
   protected ready(): boolean {
     const f = this.feature;
-    return !!f.face && f.paths.length > 0 && f.width > 0 && f.height > 0 && f.height <= f.width / 2;
+    const shape = f.shape ?? "round";
+    if (!f.face || !f.paths.length || !(f.width > 0) || !(f.height > 0)) return false;
+    if (shape === "round" || shape === "dimple") return f.height <= f.width / 2;
+    return true;
   }
 }
 
@@ -115,7 +156,7 @@ export class PerforateOp extends FeatureOp<PerforateFeature> {
         type: "choice",
         label: "Holes",
         options: [
-          { id: "round", label: "Round" },
+          { id: "round", label: "Round ridge" },
           { id: "square", label: "Square" },
           { id: "hex", label: "Hexagonal" },
           { id: "slot", label: "Slots" },

@@ -1259,6 +1259,15 @@ export interface BeadFeature extends FeatureBase {
   height: number;
   /** Pressed the other way (down out of the far face). */
   flip?: boolean;
+  /**
+   * The bead's shape (missing: round): a round ridge; a trapezoid (flat top, walls `angle`° up); a dimple (a round dome
+   * at each point picked); a louver (a strip beside each straight line lanced and lifted, open along its far side).
+   */
+  shape?: "round" | "trapezoid" | "dimple" | "louver";
+  /** Trapezoid: the walls' angle up from the sheet (degrees; missing: 60). */
+  angle?: number;
+  /** Louver: the strip on the other side of the line. */
+  otherSide?: boolean;
 }
 
 /**

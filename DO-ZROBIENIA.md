@@ -126,7 +126,10 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 ## Z etapu 7 – większe (przeniesione 22.12)
 - L78 odgięcie części gięć i ponowne zagięcie (cięcia robione na rozwinięciu przenoszone na bryłę).
 - Kołnierz po krawędziach z podcięciami narożnymi zamiast ukosu (żeby dało się go rozwinąć).
-- Przetłoczenia: kształt trapezowy i „żaluzje” (louver), przetłoczenie punktowe (dimple).
+- [x] Przetłoczenia: kształt trapezowy, żaluzja i wgłębienie punktowe – zrobione 23.12 (etap 23: Przetłoczenie › Kształt:
+      Zaokrąglone / Trapezowe (płaski wierzch, kąt ścianki) / Wgłębienie punktowe (kopułka w punkcie lub w środku okręgu) /
+      Żaluzja (pasek obok prostej linii nacięty i podniesiony, otwarty wzdłuż dalszego boku, ścianki na końcach); testy
+      tests/bead23.test.ts 15/15, sheet7.real nr 8). Żaluzja ma końce jako płaskie ścianki (nie wytłoczone łukowo).
 - Elementy wciskane: tabela producenta do wyboru (długości kołków i tulei w szeregach), gwint jako gwint kosmetyczny.
 - Reguły ścianek tworzyw (grubość nominalna, żebro ≤ 60% ścianki, pochylenia) jako jedno sprawdzenie.
 
