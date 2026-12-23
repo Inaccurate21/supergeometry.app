@@ -9,9 +9,10 @@ import { bendNumbers, bendTableCSV, SHEET_RULES, type BendRow } from "../kernel/
 import type { CutRow } from "../kernel/frame";
 import { uid } from "../sketch/edit";
 import { arrangement } from "../sketch/regions";
-import { flatSlab, refineForBends, refold } from "../production/refold";
+import { flatSlab, refold, sliceForBends } from "../production/refold";
 import { copeDXF, copeTemplate } from "../kernel/frame";
-import { toBase64 } from "./bodies16";
+import { exactSolidOf, toBase64 } from "./bodies16";
+import { tr } from "../i18n";
 import { stlOf } from "../io/decimate";
 import type { Feature } from "../doc/types";
 import type { PanelItem } from "../ui/ui";
@@ -178,7 +179,7 @@ export async function flatPatternOf(app: AppContext, body: string, k?: number): 
     const dx = Math.ceil(right + 10);
     const [outer, ...holes] = [...flat.loops].sort((a, b) => Math.abs(loopArea(b)) - Math.abs(loopArea(a)));
     const shift = (l: Vec2[]) => l.map((p): Vec2 => [p[0] + dx, p[1]]);
-    refoldInto(app, shift(outer), holes.map(shift), { thickness: flat.thickness, k: flat.k, bends: flat.bends.map((b) => ({ ...b, a: [b.a[0] + dx, b.a[1]] as Vec2, b: [b.b[0] + dx, b.b[1]] as Vec2 })) }, `${name} refolded`);
+    void refoldInto(app, shift(outer), holes.map(shift), { thickness: flat.thickness, k: flat.k, bends: flat.bends.map((b) => ({ ...b, a: [b.a[0] + dx, b.a[1]] as Vec2, b: [b.b[0] + dx, b.b[1]] as Vec2 })) }, `${name} refolded`);
   } else if (choice === "k") {
     const got = await app.ui.dialog("K-factor", [{ key: "k", label: "K-factor (0 to 0.5)", value: String(flat.k) }], "Where the line through the sheet that keeps its length lies: 0.33 for soft, 0.44 most steel, 0.5 the middle.");
     const v = got ? Number(got.k.replace(",", ".")) : NaN;
@@ -434,19 +435,38 @@ export class MoldOp extends FeatureOp<MoldFeature> {
 
 const loopArea = (l: Vec2[]) => l.reduce((s, p, i) => s + p[0] * l[(i + 1) % l.length][1] - l[(i + 1) % l.length][0] * p[1], 0) / 2;
 
-/** A flat (outline, holes, bends) made a slab, bent up and put in as a new body. */
-export function refoldInto(app: AppContext, outer: Vec2[], holes: Vec2[][], f: NonNullable<SketchFeature["flatOf"]>, label: string): boolean {
+/**
+ * A flat (outline, holes, bends) made a slab, bent up and put in as a new body: an exact solid (flat parts planes, each
+ * bend true cylinders), or - when that does not come out - the bent mesh, said so.
+ */
+export async function refoldInto(app: AppContext, outer: Vec2[], holes: Vec2[][], f: NonNullable<SketchFeature["flatOf"]>, label: string): Promise<boolean> {
   if (outer.length < 3) return (app.ui.toast("No closed outline to refold", "error"), false);
   const slab = flatSlab(outer, holes, f.thickness);
   let L = 0;
   for (const b of f.bends) L = Math.max(L, b.allowance);
-  const fine = refineForBends(slab, f.bends, Math.max(0.2, L / 10));
+  // (Cut along lines parallel to each bend: every triangle wholly flat or wholly on one row of the bend.)
+  const fine = sliceForBends(slab, f.bends, Math.max(0.2, L / 16));
   const bent = refold(fine, f.bends, f.thickness, f.k);
+  let why = "";
+  try {
+    const got = await exactSolidOf(app, bent, "Refold");
+    if (got !== "open") {
+      const imp = app.store.newIdentity("import");
+      app.store.commit((d) => {
+        d.features.push({ ...imp, type: "import", format: "brep", fileName: label, data: toBase64(new TextEncoder().encode(got.brep)), apart: true } as unknown as Feature);
+      });
+      app.ui.toast(`Refolded: ${f.bends.length} bend(s), as an exact solid (${got.kinds})`);
+      return true;
+    }
+    why = tr("it did not come out as a closed solid of true faces");
+  } catch (err) {
+    why = (err as Error).message;
+  }
   const imp = app.store.newIdentity("import");
   app.store.commit((d) => {
     d.features.push({ ...imp, type: "import", format: "stl", fileName: label, data: toBase64(stlOf([bent])) } as unknown as Feature);
   });
-  app.ui.toast(`Refolded: ${f.bends.length} bend(s), as a mesh of ${bent.indices.length / 3} triangles`);
+  app.ui.toast(`Refolded: ${f.bends.length} bend(s), as a mesh of ${bent.indices.length / 3} triangles (${why})`, "error");
   return true;
 }
 
@@ -460,7 +480,7 @@ export function refoldSketch(app: AppContext, id: string): void {
   const o = sk.plane.origin;
   // (Drawn on the ground plane: the sketch's own coordinates are the world's, moved by its origin.)
   const mv = (l: Vec2[]) => l.map((p): Vec2 => [p[0] + o[0], p[1] + o[1]]);
-  refoldInto(app, mv(r.outer.poly), r.holes.map((h) => mv(h.poly)), { ...sk.flatOf, bends: sk.flatOf.bends.map((b) => ({ ...b, a: mv([b.a])[0], b: mv([b.b])[0] })) }, `${sk.name ?? "Sketch"} refolded`);
+  void refoldInto(app, mv(r.outer.poly), r.holes.map((h) => mv(h.poly)), { ...sk.flatOf, bends: sk.flatOf.bends.map((b) => ({ ...b, a: mv([b.a])[0], b: mv([b.b])[0] })) }, `${sk.name ?? "Sketch"} refolded`);
 }
 
 /** Pipe cope template: a round tube cut to sit on another - the curve to wrap round it, as a DXF (and a sketch). */

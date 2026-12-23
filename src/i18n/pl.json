@@ -10218,5 +10218,8 @@
  "Pushed apart before the fall": "Rozsunięte przed spadaniem",
  "In each other and could not be got apart: left to each other": "W sobie i nie dało się ich rozsunąć: zostawione sobie",
  "Parts in each other where they start are left to each other (the switch to push them apart moves them out first)": "Części, które na starcie są w sobie, zostawione sobie (przełącznik „Części w sobie na starcie: rozsuń” najpierw je rozsuwa)",
- "still moving when the time ran out ({0} s)": "część wciąż się ruszała, gdy minął czas ({0} s)"
+ "still moving when the time ran out ({0} s)": "część wciąż się ruszała, gdy minął czas ({0} s)",
+ "Refolded: {0} bend(s), as an exact solid ({1})": "Zagięto: {0} {#0:gięcie|gięcia|gięć}, jako bryła dokładna ({1})",
+ "Refolded: {0} bend(s), as a mesh of {1} triangles ({2})": "Zagięto: {0} {#0:gięcie|gięcia|gięć}, jako siatka z {1} {#1:trójkąta|trójkątów|trójkątów} ({2})",
+ "it did not come out as a closed solid of true faces": "nie wyszła zamknięta bryła z prawdziwych ścian"
 }

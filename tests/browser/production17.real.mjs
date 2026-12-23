@@ -255,7 +255,10 @@ await item(3, "Refold: a plate with a flange; Flat Pattern › Refold, then To S
   check(ids.length === 2 && s1 && s0.every((v, k) => Math.abs(v - s1[k]) < 1), `refolded ${bstr(b1)} (${s1?.map(r2)}) vs the sheet ${s0.map(r2)}`);
   check(b1.lo[0] > b0.hi[0], "beside the sheet");
   const said = await toast();
-  check(/Zagięto: 1 gięcie/.test(said), `„${said}”`);
+  // (Etap 23: the refolded sheet an exact solid - flat faces and the bend's two cylinders.)
+  check(/Zagięto: 1 gięcie, jako bryła dokładna \(.*walce: 2/.test(said), `„${said}”`);
+  const imp = (await doc()).features.filter((f) => f.type === "import").pop();
+  check(imp?.format === "brep", `put in as ${imp?.format}`);
   check(!en, `English: ${en}`);
   // To Sketch, then Refold the sketch (a tap on its outline).
   await create("Rozwinięcie");

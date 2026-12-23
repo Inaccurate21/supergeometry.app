@@ -118,8 +118,10 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - Wybieranie: krzywe szkicu wygrywają z krawędziami brył nawet gdy leżą za bryłą (szkic prostopadłościanu na jego
   spodzie łapał kliknięcia w górne krawędzie). Dla płaszczyzn i punktów konstrukcyjnych jest już obejście (krawędź
   pod krzywą, gdy krzywa się nie nadaje); ogólnie – brać głębokość pod uwagę.
-- Test mutacji (mutate.test.ts, „valve”): wartości null w przekształceniu i klatce swobodnej formy dają TypeError
-  zamiast komunikatu (znalezione przy pełnym przebiegu 22.12; nie z etapów 7–8).
+- Test mutacji (mutate.test.ts, „valve”): sprawdzone 23.12 – wartości null dają już komunikat (TypeError widać tylko
+  w konsoli); zostało jedno zgłoszenie „SLOW”: krok Zastąp ścianę starszej wersji z odwróconym kierunkiem ściany bierze
+  górną ścianę i przesuwa ją przez dno – jądro liczy to ~30 s i odmawia. Szybka odmowa („za daleko, przez drugą stronę”)
+  jest od wersji 3 kroku; w starszych krokach zmieniłaby wynik zapisanych projektów, więc zostawione.
 
 ## Z etapu 7 – większe (przeniesione 22.12)
 - L78 odgięcie części gięć i ponowne zagięcie (cięcia robione na rozwinięciu przenoszone na bryłę).
@@ -491,8 +493,10 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 - Na później – nie wdrażać przed małymi pozycjami z listy i plikami .f3d. Przed startem: rozpoznać otwarte solvery na licencji zgodnej z naszą (bez patentów), sprawdzić, co da się policzyć w przeglądarce i na telefonie.
 
 ## Z etapu 17 (23.12.2026) – świadome uproszczenia
-- Zagnij ponownie (L78): wynik jest siatką (zagięta płyta), nie bryłą dokładną – do eksportu STEP trzeba ją
-  zamienić na bryłę z siatki. Pełne odgięcie/zagięcie części blaszanej na drzewie cech – później.
+- [x] Zagnij ponownie (L78): wynik jako bryła dokładna – zrobione 23.12 (etap 23: płyta cięta wzdłuż linii pasa gięcia,
+  potem zamieniana na bryłę z prawdziwych ścian – płaskie części to płaszczyzny, każde gięcie dwa walce; gdy się nie
+  uda – siatka z komunikatem; testy tests/refoldexact.test.ts, production17.real nr 3). Pełne odgięcie/zagięcie części
+  blaszanej na drzewie cech – później.
 - Profile rowkowe (L116): kształt rowka uproszczony (36 punktów dla 2020), wymiary zewnętrzne i rozstaw rowków
   zgodne z serią; nie odwzorowuje konkretnego producenta. Siłowniki ISO 6432 (mini, Ø8–25) – nie dodane.
 - Toczenie (L109): bez geometrii płytki (promień naroża przyjęty 0), gwint tylko zewnętrzny.

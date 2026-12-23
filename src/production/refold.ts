@@ -204,3 +204,72 @@ export function refineForBends(m: { positions: number[]; indices: number[] }, be
   }
   return { positions: P, indices: F };
 }
+
+/**
+ * The flat's triangles cut along lines parallel to each bend: the strip's two edges and lines across it no more than
+ * `most` apart. Each edge crossing a line is split where it crosses (the triangles on it split to match: no cracks),
+ * so every triangle lies wholly before, on or past a strip and, on a strip, between two of its lines: bent, the flat
+ * parts stay flat and the strip a true row of facets round the bend (its faces then found exactly as planes and
+ * cylinders). Points within `eps` of a line are taken as on it.
+ */
+export function sliceForBends(m: { positions: number[]; indices: number[] }, bends: RefoldBend[], most: number, eps = 1e-7, cap = 400_000): { positions: number[]; indices: number[] } {
+  const P = m.positions.slice();
+  let F = m.indices.slice();
+  const lines: { n: Vec2; c: number }[] = [];
+  for (const b of bends) {
+    const dx = b.b[0] - b.a[0];
+    const dy = b.b[1] - b.a[1];
+    const L = Math.hypot(dx, dy) || 1;
+    const n: Vec2 = [-dy / L, dx / L];
+    const c0 = b.a[0] * n[0] + b.a[1] * n[1];
+    const steps = Math.max(1, Math.ceil(b.allowance / Math.max(1e-6, most)));
+    for (let i = 0; i <= steps; i++) lines.push({ n, c: c0 - b.allowance / 2 + (b.allowance * i) / steps });
+  }
+  for (const l of lines) {
+    if (F.length / 3 > cap) break;
+    const side = (v: number) => {
+      const s = P[3 * v] * l.n[0] + P[3 * v + 1] * l.n[1] - l.c;
+      return Math.abs(s) <= eps ? 0 : s;
+    };
+    const cut = new Map<string, number>();
+    const key = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+    const at = (a: number, b: number) => {
+      const k = key(a, b);
+      let v = cut.get(k);
+      if (v === undefined) {
+        const sa = side(a);
+        const sb = side(b);
+        const t = sa / (sa - sb);
+        v = P.length / 3;
+        P.push(P[3 * a] + (P[3 * b] - P[3 * a]) * t, P[3 * a + 1] + (P[3 * b + 1] - P[3 * a + 1]) * t, P[3 * a + 2] + (P[3 * b + 2] - P[3 * a + 2]) * t);
+        cut.set(k, v);
+      }
+      return v;
+    };
+    const crosses = (a: number, b: number) => side(a) * side(b) < 0;
+    const next: number[] = [];
+    for (let t = 0; t < F.length; t += 3) {
+      const v = [F[t], F[t + 1], F[t + 2]];
+      const x = [0, 1, 2].map((e) => crosses(v[e], v[(e + 1) % 3]));
+      const nx = x.filter(Boolean).length;
+      if (nx === 0) next.push(...v);
+      else if (nx === 1) {
+        // One corner on the line, the edge facing it crossing: two triangles.
+        const e = x.indexOf(true);
+        const [a, b, c] = [v[e], v[(e + 1) % 3], v[(e + 2) % 3]];
+        const mm = at(a, b);
+        next.push(a, mm, c, mm, b, c);
+      } else {
+        // Two edges crossed: the corner they share alone on its side (a triangle), the other two a quad (two).
+        const e = x.indexOf(false);
+        const [a, b, c] = [v[(e + 1) % 3], v[(e + 2) % 3], v[e]];
+        // (c-a not crossed: b alone; a-b and b-c crossed.)
+        const m1 = at(a, b);
+        const m2 = at(b, c);
+        next.push(m1, b, m2, a, m1, m2, a, m2, c);
+      }
+    }
+    F = next;
+  }
+  return { positions: P, indices: F };
+}

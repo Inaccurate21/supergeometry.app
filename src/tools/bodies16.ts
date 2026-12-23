@@ -149,19 +149,35 @@ export function meshAsBody(app: AppContext, body: string, mesh: PlainMesh, what:
  * The bent mesh made a solid of true faces (as Mesh to Solid does) and put in the original's place. Whether it was:
  * if no closed solid came of it, the mesh is put in instead (said why).
  */
-async function bentAsSolid(app: AppContext, body: string, bent: PlainMesh, angle: number): Promise<boolean> {
+/**
+ * A mesh made a solid of true faces (flat faces planes, rounds true cylinders...) by mesh2cad: its B-rep and a word
+ * on its faces (e.g. "flat faces: 8, cylinders: 2"); "open" when it does not come out closed and wholly of true faces.
+ */
+export async function exactSolidOf(app: AppContext, m: { positions: ArrayLike<number>; indices: ArrayLike<number> }, status: string): Promise<{ brep: string; kinds: string } | "open"> {
   const { convertMesh } = await import("../mesh2cad/client");
-  const tris = new Float64Array(bent.indices.length * 3);
-  for (let i = 0; i < bent.indices.length; i++) {
-    const v = bent.indices[i];
-    tris[i * 3] = bent.positions[v * 3];
-    tris[i * 3 + 1] = bent.positions[v * 3 + 1];
-    tris[i * 3 + 2] = bent.positions[v * 3 + 2];
+  const tris = new Float64Array(m.indices.length * 3);
+  for (let i = 0; i < m.indices.length; i++) {
+    const v = m.indices[i];
+    tris[i * 3] = m.positions[v * 3];
+    tris[i * 3 + 1] = m.positions[v * 3 + 1];
+    tris[i * 3 + 2] = m.positions[v * 3 + 2];
   }
   try {
-    const job = convertMesh(tris, undefined, (_s, message, done) => app.ui.setStatus(`${tr("Bend")}: ${tr(message)} ${Math.round(done * 100)}%`));
+    const job = convertMesh(tris, undefined, (_s, message, done) => app.ui.setStatus(`${tr(status)}: ${tr(message)} ${Math.round(done * 100)}%`));
     const { brep, report } = await job.result;
-    if (!report.closed || report.facetRegions) {
+    if (!report.closed || report.facetRegions) return "open";
+    const kinds = Object.entries(report.faces).filter(([, n]) => n > 0).map(([k, n]) => `${tr(({ plane: "flat faces", cylinder: "cylinders", cone: "cones", sphere: "spheres", torus: "tori", freeform: "smooth faces" } as Record<string, string>)[k] ?? "other faces")}: ${n}`).join(", ");
+    return { brep, kinds };
+  } finally {
+    app.ui.setStatus(null);
+  }
+}
+
+/** The bent mesh made a solid of true faces and put in the body's place; false (said why) when it can't be. */
+async function bentAsSolid(app: AppContext, body: string, bent: PlainMesh, angle: number): Promise<boolean> {
+  try {
+    const got = await exactSolidOf(app, bent, "Bend");
+    if (got === "open") {
       app.ui.toast(tr("The bent body did not come out as a closed solid of true faces: put in as a mesh"), "error");
       return false;
     }
@@ -170,18 +186,15 @@ async function bentAsSolid(app: AppContext, body: string, bent: PlainMesh, angle
     const del = app.store.newIdentity("delete");
     app.store.commit((d) => {
       d.features.push(
-        { ...imp, type: "import", format: "brep", fileName: `${name} (${tr("bent")})`, data: toBase64(new TextEncoder().encode(brep)), apart: true } as unknown as Feature,
+        { ...imp, type: "import", format: "brep", fileName: `${name} (${tr("bent")})`, data: toBase64(new TextEncoder().encode(got.brep)), apart: true } as unknown as Feature,
         { ...del, type: "delete", bodies: [body] } as unknown as Feature,
       );
     });
-    const kinds = Object.entries(report.faces).filter(([, n]) => n > 0).map(([k, n]) => `${tr(({ plane: "flat faces", cylinder: "cylinders", cone: "cones", sphere: "spheres", torus: "tori", freeform: "smooth faces" } as Record<string, string>)[k] ?? "other faces")}: ${n}`).join(", ");
-    app.ui.toast(tr("Bent {0}° as an exact solid ({1}); the original is deleted - Undo brings it back").replace("{0}", String(angle)).replace("{1}", kinds));
+    app.ui.toast(tr("Bent {0}° as an exact solid ({1}); the original is deleted - Undo brings it back").replace("{0}", String(angle)).replace("{1}", got.kinds));
     return true;
   } catch (err) {
     app.ui.toast(`${tr("Could not make a solid of the mesh")}: ${(err as Error).message}; ${tr("put in as a mesh")}`, "error");
     return false;
-  } finally {
-    app.ui.setStatus(null);
   }
 }
 
