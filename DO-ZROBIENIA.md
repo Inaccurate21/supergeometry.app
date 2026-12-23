@@ -457,7 +457,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
   nowe rodzaje plików). Testy: tests/work18.test.ts (44/44), tests/browser/work18.real.mjs (4/4).
 
 ## Znalezione przy testach etapu 4 (22.12) – do sprawdzenia, nie związane z analizą
-- [ ] tests/browser/tools-03.real.mjs nr 148 (Szkic › Łuk › Krzywa stożkowa): test nie znajduje sposobu „początek, koniec, potem narożnik…” na liście – sprawdzić, czy lista sposobów łuku się zmieniła (test czy aplikacja).
+- [x] tests/browser/tools-03.real.mjs nr 148 (Szkic › Łuk › Krzywa stożkowa) – sprawdzone 23.12: to test był nieaktualny (sposób łuku nazywa się teraz „Krzywa stożkowa”, zmiana z partii 6–7 testów 2); test poprawiony, przechodzi.
 - tests/browser/more-13.real.mjs nr 544 i 552: pobrania mają w teście nazwę „download” – znane zachowanie przeglądarki testowej na 127.0.0.1, nie błąd aplikacji.
 
 ## Zgłoszone 2026-12-22: wysyłka z telefonu do slicera na laptopie przez Wi-Fi – ZATWIERDZONE 22.12, zrobione (czeka na wydanie plików odbiornika)

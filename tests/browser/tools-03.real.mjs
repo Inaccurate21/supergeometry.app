@@ -582,7 +582,7 @@ await item(144, "Szkic › Zaznacz (linia klikana)", async () => {
 await item(145, "Szkic › Linia", async () => sketchTool(["Rysuj", "Linia"], [P[0], P[1]]));
 await item(146, "Szkic › Łuk › 3 punkty", async () => sketchTool(["Rysuj", "Łuk", "3 punkty"], [P[0], P[1], P[2]]));
 await item(147, "Szkic › Łuk › Środek", async () => sketchTool(["Rysuj", "Łuk", "Środek"], [[400, 520], [480, 520], [400, 440]]));
-await item(148, "Szkic › Łuk › Krzywa stożkowa", async () => sketchTool(["Rysuj", "Łuk", "początek, koniec, potem narożnik, do którego zmierzają"], [P[0], P[1], P[2]]));
+await item(148, "Szkic › Łuk › Krzywa stożkowa", async () => sketchTool(["Rysuj", "Łuk", "Krzywa stożkowa"], [P[0], P[1], P[2]]));
 await item(149, "Szkic › Splajn › Punkty przejścia", async () => sketchTool(["Rysuj", "Splajn"], [P[0], P[2], P[1], P[3]], { enter: true, kind: "Punkty przejścia" }));
 await item(150, "Szkic › Splajn › Punkty kontrolne", async () => sketchTool(["Rysuj", "Splajn"], [P[0], P[2], P[1], P[3]], { enter: true, kind: "Punkty kontrolne" }));
 
