@@ -10161,5 +10161,9 @@
  "Projected curves made again: the body under them changed ({0})": "Rzutowane krzywe utworzone ponownie: bryła pod nimi się zmieniła ({0})",
  "Project again onto the body": "Rzutuj ponownie na bryłę",
  "Projected again: it follows the body as it is now": "Rzutowano ponownie: krzywa idzie za bryłą w obecnym kształcie",
- "It is as the body is now": "Krzywa już leży na bryle w obecnym kształcie"
+ "It is as the body is now": "Krzywa już leży na bryle w obecnym kształcie",
+ "Bend (tap the body, or a straight edge of it to bend at)": "Wygięcie (dotknij bryły albo jej prostej krawędzi, przy której giąć)",
+ "At the picked edge": "Przy zaznaczonej krawędzi",
+ "Bend towards a way square to the edge": "Wybierz kierunek gięcia prostopadły do krawędzi",
+ "The edge is at the body's end: nothing past it to bend": "Krawędź jest na końcu bryły: za nią nie ma czego giąć"
 }

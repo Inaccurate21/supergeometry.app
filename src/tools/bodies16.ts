@@ -154,9 +154,13 @@ export async function bendBody(app: AppContext, body: string): Promise<void> {
     { id: "y", label: "Y" },
     { id: "z", label: "Z" },
   ];
+  // A straight edge of this body picked with it: the bend can be at that edge, round a line along it.
+  const edgeSel = app.selection.find((q) => q.kind === "edge" && q.body === body) as { kind: "edge"; body: string; edge: number } | undefined;
+  const edge = edgeSel ? b.edges[edgeSel.edge] : undefined;
+  const straight = edge && edge.type === "LINE" ? edge : undefined;
   const v = await app.ui.dialog("Bend", [
     { key: "angle", label: "Angle", value: "90" },
-    { key: "along", label: "Along", value: "x", options: axes },
+    { key: "along", label: "Along", value: straight ? "edge" : "x", options: straight ? [...axes, { id: "edge", label: "At the picked edge" }] : axes },
     { key: "toward", label: "Towards", value: "z", options: [...axes, { id: "-x", label: "−X" }, { id: "-y", label: "−Y" }, { id: "-z", label: "−Z" }] },
     // Only a stretch of it bent (mm from its start along the axis); empty: its whole length.
     { key: "from", label: "Bent from (mm from its start; empty: start)", value: "" },
@@ -165,8 +169,25 @@ export async function bendBody(app: AppContext, body: string): Promise<void> {
   if (!v) return;
   const angle = Number(String(v.angle).replace(",", "."));
   if (!Number.isFinite(angle) || Math.abs(angle) < 1e-6 || Math.abs(angle) > 360) return void app.ui.toast("The angle has to be between 0 and 360 degrees", "error");
-  const along = AXES[v.along] ?? AXES.x;
+  let along = AXES[v.along] ?? AXES.x;
   const toward = AXES[v.toward] ?? AXES.z;
+  // At the picked edge: the bend's line along it, the body bent from there on, on the side most of it is on.
+  let atEdge: number | undefined;
+  if (v.along === "edge" && straight) {
+    const e = unit(straight.dir);
+    if (Math.abs(dot(e, toward)) > 0.99) return void app.ui.toast("Bend towards a way square to the edge", "error");
+    along = unit(cross(e, toward));
+    let below = 0;
+    let above = 0;
+    const c = dot(straight.mid, along);
+    for (let i = 0; i < b.positions.length; i += 3) {
+      const t = b.positions[i] * along[0] + b.positions[i + 1] * along[1] + b.positions[i + 2] * along[2] - c;
+      below = Math.max(below, -t);
+      above = Math.max(above, t);
+    }
+    if (below > above) along = along.map((x) => -x) as Vec3;
+    atEdge = dot(straight.mid, along);
+  }
   if (Math.abs(dot(along, toward)) > 0.99) return void app.ui.toast("Bend towards a way square to the axis", "error");
   const welded = weld({ positions: b.positions, indices: b.indices });
   // Fine enough to bend smoothly: about 1/48 of its length (at least 0.3 mm), at most 150 000 triangles.
@@ -178,9 +199,16 @@ export async function bendBody(app: AppContext, body: string): Promise<void> {
     hi = Math.max(hi, t);
   }
   const mm = (x: unknown) => (String(x ?? "").trim() === "" ? undefined : Number(String(x).replace(",", ".")));
-  const from = mm(v.from);
-  const to = mm(v.to);
+  let from = mm(v.from);
+  let to = mm(v.to);
   const len = hi - lo;
+  // (At the edge: the stretch counted from the edge.)
+  if (atEdge !== undefined) {
+    const off = Math.max(0, atEdge - lo);
+    from = off + (from ?? 0);
+    if (to !== undefined) to = off + to;
+    if (from >= len) return void app.ui.toast("The edge is at the body's end: nothing past it to bend", "error");
+  }
   if ((from !== undefined && !(from >= 0 && from < len)) || (to !== undefined && !(to > (from ?? 0) && to <= len + 1e-6)))
     return void app.ui.toast(tr("The stretch has to lie within the body's length (0 to {0} mm), its end past its start").replace("{0}", String(Math.round(len * 100) / 100)), "error");
   // (A stretch: fine enough over it - the arc there takes the bending.)

@@ -9,6 +9,8 @@
  * 4. Bend only a stretch: a bar 80 long bent 90° from 40 mm on - its first half stays flat, the rest goes round.
  * 5. A component saved as a linked project: its box here replaced by the project's (same place and size), in a folder
  *    linked to it; ⟳ (update from its project) keeps it so.
+ * 6. Bend at a picked edge: the bar's long top edge tapped, Along: At the picked edge - it curls across its width,
+ *    its length kept.
  * The project is read from the page (read only); taps and typing are real. Nothing leaves the machine.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/rest23.real.mjs   (SG_ONLY=1)
@@ -328,6 +330,39 @@ await item(5, "Component › Save as a linked project: the box replaced by the l
   check(b2 && b0.hi.every((v, k) => Math.abs(v - b2.hi[k]) < 0.01), `after the update: ${ids2} ${bstr(b2)}; „${await toast()}”`);
   check(!en, `English: ${en}`);
   return `the box ${bstr(b0)} now the linked project's ${bstr(b1)}; updated: ${bstr(b2)}`;
+});
+
+await item(6, "Bend › tap a long top edge › Along: At the picked edge: the bar curls across its width", async () => {
+  const [a] = await bodyIds();
+  await box({ "Środek: wzdłuż": 40, "Szerokość": 80, "Wysokość": 4 });
+  await sleep(300);
+  const ids0 = await bodyIds();
+  const bar = ids0.find((x) => x !== a);
+  const b0 = await boundsOf(bar);
+  await create("Wygięcie");
+  // Its long top edge on the +Y side, a third of the way along.
+  await tap3(b0.lo[0] + (b0.hi[0] - b0.lo[0]) / 3, b0.hi[1], b0.hi[2]);
+  await sleep(500);
+  check(await P().locator(".dialog:visible").count(), `no Bend window; „${await toast()}”`);
+  const txt = await P().locator(".dialog:visible").first().innerText();
+  check(/Przy zaznaczonej krawędzi/.test(txt), `no "Przy zaznaczonej krawędzi" in the window: ${txt.replace(/\s+/g, " ")}`);
+  const en = await english();
+  await P().keyboard.press("Enter");
+  for (let i = 0; i < 60 && (await bodyIds()).includes(bar); i++) await sleep(1000);
+  await sleep(800);
+  const ids = await bodyIds();
+  const bent = ids.find((x) => !ids0.includes(x));
+  const bb = bent && (await boundsOf(bent));
+  check(bb, `nothing bent: ${ids}; „${await toast()}”`);
+  const w = b0.hi[1] - b0.lo[1];
+  const R = w / (Math.PI / 2);
+  // Its length along X as it was; across: a quarter round R - about R wide and R + its thickness high.
+  const lx = bb.hi[0] - bb.lo[0];
+  const ly = bb.hi[1] - bb.lo[1];
+  const lz = bb.hi[2] - bb.lo[2];
+  check(Math.abs(lx - (b0.hi[0] - b0.lo[0])) < 0.05 && Math.abs(ly - R) < R * 0.2 && lz > R * 0.8 && lz < R + 6, `bent ${bstr(bb)} (was ${bstr(b0)}, R ${R.toFixed(2)})`);
+  check(!en, `English: ${en}`);
+  return `${bstr(b0)} bent at its long edge: ${bstr(bb)} (a quarter round R ${R.toFixed(2)}); „${(await toast()).trim()}”`;
 });
 
 const failed = t.finish([...(D?.errors ?? [])]);
