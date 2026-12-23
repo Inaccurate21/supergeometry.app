@@ -10386,5 +10386,6 @@
  "Starts in mid-air: {0} places, the lowest {1} up ({2} mm²) - they need support under them": "Zaczyna się w powietrzu: {0} miejsc(a), najniższe {1} nad stołem ({2} mm²) – potrzebują podpór pod spodem",
  "Judged from {0} layers {1} apart": "Ocena z {0} warstw co {1}",
  "Layer height": "Wysokość warstwy",
- "Could not cut it into layers": "Nie udało się pociąć na warstwy"
+ "Could not cut it into layers": "Nie udało się pociąć na warstwy",
+ "Shell on a loft with open ends, such as a square to round duct: the wall is as thick as you asked right up to the opening. It was too thick at the wide end and too thin at the narrow one. Shells you already have stay as they are.": "Skorupa na przejściu z otwartymi końcami (np. przejściówka z kwadratu na koło): ścianka ma zadaną grubość aż do samego otworu. Była za gruba przy szerokim końcu i za cienka przy wąskim. Skorupy zrobione wcześniej zostają bez zmian."
 }

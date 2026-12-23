@@ -111,8 +111,11 @@ for (const h of [150, 320]) {
   check(`a fan duct ${h} tall shelled 2: built in seconds, its walls as the hand figure`, !r.errors.length && r.ms < 20000 && Math.abs(r.v / want - 1) < 0.005 && health(body("D"), "D").healthy, { ms: r.ms, v: r.v, want, errors: r.errors });
 }
 {
-  const [a, b] = [await shelled(120, 5), await shelled(120)];
-  check("... 120 tall, a step of version 5 and one of today: the same walls", !a.errors.length && !b.errors.length && Math.abs(a.v - b.v) < 1e-6 * a.v, [a.v, b.v]);
+  const [a, b] = [await shelled(120, 5), await shelled(120, 11)];
+  check("... 120 tall, steps of version 5 and 11: the same walls", !a.errors.length && !b.errors.length && Math.abs(a.v - b.v) < 1e-6 * a.v, [a.v, b.v]);
+  // (From version 12 on the walls lean right up to the openings: a hair more at one end, a hair less at the other.)
+  const t = await shelled(120);
+  check("... and one of today: all but the same", !t.errors.length && Math.abs(t.v - b.v) < 1e-4 * b.v && health(body("D"), "D").healthy, [t.v, b.v]);
   const c = await shelled(320, 5);
   check("... 320 tall, a step of version 5: refused as it was", c.errors.length === 1, c.errors);
 }

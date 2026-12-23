@@ -4439,7 +4439,21 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // (...and there, the sharp-cornered way last of all: with a side of a triangle lofted up to a circle opened,
         // only it made the hollow, and the body was refused once it was skipped.)
         () => (faces.length && fading() ? thickSolid(body, faces, t) : null),
+        // (Steps of generation 12 on: the openings made along leaning walls, and nothing sound came of it - made
+        // straight, as before, and said.)
+        () => {
+          if (!lipsLeant) return null;
+          lipsStraight = true;
+          try {
+            const made = shellByOffset(body, faces, t);
+            if (good(made)) editNotes.push("Right at the opening the walls stand straight instead of leaning, so they are a little thicker or thinner there.");
+            return made;
+          } finally {
+            lipsStraight = false;
+          }
+        },
       ];
+      lipsLeant = false;
       let out: Shape3D | null = null;
       // (Hollow, but torn or broken: put right below, if nothing better comes -
       // the first of them, found only then: its volume can be slow to measure.)
@@ -11527,7 +11541,15 @@ function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false,
         return distanceBetween(makeVertex(add(p, scale(n, t))), face) < tol * 10;
       });
       if (!floors.length) byOutline.push({ face, n });
-      for (const g of floors) hollow = hollow.fuse(basicFaceExtrusion(g.clone(), new Vector(scale(n, t * 1.5))) as Shape3D);
+      // (Steps of generation 12 on: where the walls lean, carried on the way they lean. Carried straight out, a square
+      // lofted up to a circle and opened at both ends had its walls too thick at the foot and too thin at the top, over
+      // the last wall's depth.)
+      for (const g of floors) {
+        const leaning = genNow >= 12 && !lipsStraight ? leaningLip(inner, g, n, t * 1.5) : null;
+        if (leaning) lipsLeant = true;
+        const lip = leaning ?? (basicFaceExtrusion(g.clone(), new Vector(scale(n, t * 1.5))) as Shape3D);
+        hollow = hollow.fuse(lip) as Shape3D;
+      }
     }
     let skin = body.cut(hollow);
     for (const { face, n } of byOutline) {
@@ -11542,6 +11564,124 @@ function shellByOffset(body: Shape3D, faces: Face[], t: number, cutouts = false,
     return null;
   } finally {
     off.delete();
+  }
+}
+
+/** An opening's last wall's depth made straight whatever the walls do, for where the leaning way gives nothing sound (see leaningLip); and whether one was made leaning. */
+let lipsStraight = false;
+let lipsLeant = false;
+
+/** Whether a solid stands on an outline (its points) `h` high as a leaning wall's would: not less than a quarter of straight up. */
+function holdsEnough(solid: Shape3D, outline: Vec3[], n: Vec3, h: number): boolean {
+  let a: Vec3 = [0, 0, 0];
+  for (let i = 0; i < outline.length; i++) a = add(a, cross(sub(outline[i], outline[0]), sub(outline[(i + 1) % outline.length], outline[0])));
+  return Math.abs(volumeOf(solid)) > 0.25 * h * Math.abs(dot(a, n)) * 0.5;
+}
+
+/**
+ * A hollow's flat end carried on out by `h` along `n`, its sides going on the way the hollow's walls go there. Null
+ * where the walls stand straight (the end pulled straight out is that), or where it can't be made.
+ */
+function leaningLip(inner: Shape3D, floor: Face, n: Vec3, h: number): Shape3D | null {
+  const oc = getOC();
+  /** One of its outlines as it is, and as it is `h` further on: a solid between the two (null: made of straight walls). */
+  const between = (outline: Edge[]): { solid: Shape3D; leans: boolean } => {
+    const edges = endToEnd(outline);
+    const at = (e: Edge, k: number) => e.pointAt(k).toTuple() as Vec3;
+    const near = (a: Vec3, b: Vec3) => dist(a, b) < 1e-5 * (1 + len(a));
+    const closed = edges.length === 1;
+    // Each edge the way the outline runs.
+    const runs: { e: Edge; from: number; wall: Face }[] = edges.map((e, i) => {
+      const wall = facesBeside(inner, e).find((g) => !g.isSame(floor));
+      if (!wall) throw new Error("no wall beside it");
+      const next = edges[(i + 1) % edges.length];
+      const on = closed || edges.length === 2 ? i === 0 || !near(at(e, 0), at(edges[0], 0)) : [0, 1].some((k) => near(at(e, 1), at(next, k)));
+      return { e, from: on ? 0 : 1, wall };
+    });
+    const place = (r: (typeof runs)[number], k: number) => at(r.e, r.from ? 1 - k : k);
+    const normal = (r: (typeof runs)[number], p: Vec3) => norm(r.wall.normalAt(p).toTuple() as Vec3);
+    /** Straight on along a wall, square to its edge there. */
+    const along = (r: (typeof runs)[number], k: number, p: Vec3): Vec3 => {
+      const t = norm(sub(place(r, Math.min(1, k + 1e-4)), place(r, Math.max(0, k - 1e-4))));
+      const d = norm(cross(t, normal(r, p)));
+      return dot(d, n) < 0 ? scale(d, -1) : d;
+    };
+    // Where two walls meet, along the line they meet in.
+    const corner = (a: (typeof runs)[number], b: (typeof runs)[number], p: Vec3): Vec3 => {
+      const c = cross(normal(a, p), normal(b, p));
+      const d = len(c) > 1e-3 ? norm(c) : norm(add(along(a, 1, p), along(b, 0, p)));
+      return dot(d, n) < 0 ? scale(d, -1) : d;
+    };
+    let leans = false;
+    // The corner after each edge, and where it is further on: one place for the two edges that share it (worked out by
+    // each for itself, they were a hair apart and the outline did not close).
+    const turns = runs.map((r, i) => {
+      const next = runs[(i + 1) % runs.length];
+      const p = scale(add(place(r, 1), place(next, 0)), 0.5);
+      const d = closed ? along(r, 0, p) : corner(r, next, p);
+      const up = dot(d, n);
+      if (!(up > 0.1)) throw new Error("a corner that lies nearly flat");
+      return { d, top: add(p, scale(d, h / up)) };
+    });
+    const tops = runs.map((r, i) => {
+      const [before, after] = [turns[(i + runs.length - 1) % runs.length], turns[i]];
+      const p0 = place(r, 0);
+      const [d0, d1] = closed ? [null, null] : [before.d, after.d];
+      const N = r.e.geomType === "LINE" ? 16 : 32;
+      return Array.from({ length: N + 1 }, (_, j) => {
+        const k = j / N;
+        const p = closed && j === N ? p0 : place(r, k);
+        let d: Vec3;
+        if (d0 && d1) {
+          d = add(scale(d0, 1 - k), scale(d1, k));
+          // (In the wall itself between its two corners.)
+          if (j > 0 && j < N) {
+            const w = normal(r, p);
+            d = sub(d, scale(w, dot(d, w)));
+          }
+        } else d = along(r, closed && j === N ? 0 : k, p);
+        const up = dot(d, n);
+        if (!(up > 0.1 * len(d))) throw new Error("a wall that lies nearly flat");
+        if (len(sub(scale(d, 1 / up), n)) > 1e-5) leans = true;
+        if (!closed && (j === 0 || j === N)) return (j ? after : before).top;
+        return add(p, scale(d, h / up));
+      });
+    });
+    const curve = (ps: Vec3[]): Edge => {
+      const [a, b] = [ps[0], ps[ps.length - 1]];
+      const l = dist(a, b);
+      if (l > 1e-9 && ps.every((p) => len(cross(sub(p, a), scale(sub(b, a), 1 / l))) < 1e-7 * (1 + l))) return makeLine(a, b);
+      return makeBSplineApproximation(ps, { tolerance: 1e-5, degMax: 6, degMin: 3 });
+    };
+    const mk = new oc.BRepOffsetAPI_ThruSections(true, true, 1e-6);
+    try {
+      mk.CheckCompatibility(false);
+      // (The floor's edges as they are, without the mark some have of being gone along backwards: the two outlines went
+      // opposite ways round.)
+      mk.AddWire(assembleWire(runs.map((r) => cast(r.e.wrapped.Oriented(oc.TopAbs_Orientation.TopAbs_FORWARD)) as unknown as Edge)).wrapped);
+      // (Each further on made the way the edge it came from runs: else the sides between them are twisted.)
+      mk.AddWire(assembleWire(tops.map((ps, i) => curve(runs[i].from ? [...ps].reverse() : ps))).wrapped);
+      mk.Build();
+      if (!mk.IsDone()) throw new Error("not made");
+      const solid = cast(mk.Shape()) as Shape3D;
+      if (!isShape3D(solid) || !shapeValid(solid)) throw new Error("not sound");
+      // (Twisted between the two, or folded: it holds about its end's area times its height, and no less than half.)
+      if (!holdsEnough(solid, runs.flatMap((r) => Array.from({ length: 16 }, (_, k) => place(r, k / 16))), n, h)) throw new Error("twisted");
+      return { solid, leans };
+    } finally {
+      mk.delete();
+    }
+  };
+  try {
+    const outer = between(floor.clone().outerWire().edges);
+    const holes = floor.clone().innerWires().map((w) => between(w.edges));
+    if (!outer.leans && !holes.some((x) => x.leans)) return null;
+    let lip = outer.solid;
+    for (const x of holes) lip = lip.cut(x.solid) as Shape3D;
+    return !isEmpty(lip) && shapeValid(lip) ? lip : null;
+  } catch (err) {
+    if (isFault(err)) throw err;
+    return null;
   }
 }
 
