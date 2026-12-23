@@ -4,7 +4,7 @@
 import type { SketchConstraint, SketchEntity, Vec2 } from "../src/doc/types";
 import { applyRepeats, makeBlock, placeBlock } from "../src/sketch/repeat";
 import { solve } from "../src/sketch/constraints";
-import { boardEntities, modelKey, modelMatrix, readKicad } from "../src/io/kicad";
+import { axisAngle, boardEntities, modelKey, modelMatrix, readKicad } from "../src/io/kicad";
 import { readVrml } from "../src/io/vrml";
 import { layerKind, readGerber } from "../src/io/gerber";
 import { readFileSync } from "node:fs";
@@ -220,6 +220,33 @@ type Line = Extract<SketchEntity, { kind: "line" }>;
   const inch = readGerber("%FSTAX24Y24*%%MOIN*%%ADD10C,0.01*%D10*X01Y01D02*X02Y01D01*M02*");
   ok(inch.items.length === 1 && inch.items[0].kind === "stroke" && near3(inch.items[0].pts[0], [25.4, 25.4]) && near3(inch.items[0].pts[1], [50.8, 25.4]), `inches: ${JSON.stringify(inch.items[0])}`);
   ok(JSON.stringify(layerKind("board-B_SilkS.gbr")) === '{"kind":"silk","side":"bottom"}' && JSON.stringify(layerKind("board.GTL")) === '{"kind":"copper","side":"top"}', `by name: ${JSON.stringify([layerKind("board-B_SilkS.gbr"), layerKind("board.GTL")])}`);
+}
+
+{
+  // A model's turn as a Move step takes it (axis and degrees), checked by turning points with it: on top turned with
+  // its footprint, underneath turned over (half a turn), and turned every way.
+  const rot = (axis: number[], deg: number, p: number[]) => {
+    const a = (deg * Math.PI) / 180, [x, y, z] = axis, c = Math.cos(a), s = Math.sin(a), k = 1 - c;
+    return [(x * x * k + c) * p[0] + (x * y * k - z * s) * p[1] + (x * z * k + y * s) * p[2], (y * x * k + z * s) * p[0] + (y * y * k + c) * p[1] + (y * z * k - x * s) * p[2], (z * x * k - y * s) * p[0] + (z * y * k + x * s) * p[1] + (z * z * k + c) * p[2]];
+  };
+  const base = { path: "x.step", offset: [0, 0, 0] as [number, number, number], scale: [1, 1, 1] as [number, number, number], at: [0, 0] as [number, number] };
+  let worst = 0;
+  for (const m of [
+    { ...base, rotate: [0, 0, 0] as [number, number, number], angle: 90, side: "top" as const },
+    { ...base, rotate: [0, 0, 0] as [number, number, number], angle: 0, side: "bottom" as const },
+    { ...base, rotate: [0, 0, 0] as [number, number, number], angle: 180, side: "bottom" as const },
+    { ...base, rotate: [-90, 0, 0] as [number, number, number], angle: 45, side: "bottom" as const },
+    { ...base, rotate: [30, -60, 120] as [number, number, number], angle: 17, side: "top" as const },
+  ]) {
+    const M = modelMatrix(m, 0);
+    const { axis, angle } = axisAngle(M);
+    for (const p of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.3, -0.7, 2]]) {
+      const want = [0, 1, 2].map((k) => M[k] * p[0] + M[4 + k] * p[1] + M[8 + k] * p[2]);
+      const got = rot(axis, angle, p);
+      worst = Math.max(worst, ...want.map((v, k) => Math.abs(v - got[k])));
+    }
+  }
+  ok(worst < 1e-9, `axis and angle turn points as the matrix does (worst ${worst.toExponential(2)})`);
 }
 
 done();

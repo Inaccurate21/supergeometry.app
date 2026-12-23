@@ -1158,7 +1158,7 @@ async function boardExtras(app: AppContext, k: Awaited<ReturnType<typeof kicadSt
 
 /** The models picked put on their footprints; their blocks taken away. How many were put in. */
 async function boardModels(app: AppContext, k: Awaited<ReturnType<typeof kicadSteps>>, files: File[]): Promise<number> {
-  const [{ modelKey, modelMatrix }, { readVrml }, { stlOfTriangles }, { tr }] = await Promise.all([import("./kicad"), import("./vrml"), import("./moreFormats"), import("../i18n")]);
+  const [{ modelKey, modelMatrix, axisAngle }, { readVrml }, { stlOfTriangles }, { tr }] = await Promise.all([import("./kicad"), import("./vrml"), import("./moreFormats"), import("../i18n")]);
   const byKey = new Map<string, File>();
   // (A .step beats a .wrl of the same name: it is the exact one.)
   for (const f of files) {
@@ -1196,18 +1196,8 @@ async function boardModels(app: AppContext, k: Awaited<ReturnType<typeof kicadSt
       // A STEP model: brought in as it is, then turned and moved onto its footprint (one Move step).
       const imp = app.store.newIdentity("import", bl.part.name);
       steps.push({ ...imp, type: "import", format: "step", fileName: `${bl.part.name} (${file.name})`, data: toBase64(new Uint8Array(await file.arrayBuffer())) } as Feature);
-      const R = [M[0], M[4], M[8], M[1], M[5], M[9], M[2], M[6], M[10]];
-      const tr3 = R[0] + R[4] + R[8];
-      const angle = Math.acos(Math.max(-1, Math.min(1, (tr3 - 1) / 2)));
-      let axis: [number, number, number] = [R[7] - R[5], R[2] - R[6], R[3] - R[1]];
-      const al = Math.hypot(...axis);
-      if (al > 1e-9) axis = axis.map((v) => v / al) as [number, number, number];
-      else if (angle > 1) {
-        // Half a turn: the axis from the matrix's diagonal.
-        const d = [Math.sqrt(Math.max(0, (R[0] + 1) / 2)), Math.sqrt(Math.max(0, (R[4] + 1) / 2)), Math.sqrt(Math.max(0, (R[8] + 1) / 2))];
-        axis = [d[0], R[1] >= 0 ? d[1] : -d[1], R[2] >= 0 ? d[2] : -d[2]];
-      } else axis = [0, 0, 1];
-      steps.push({ ...app.store.newIdentity("transform", bl.part.name), type: "transform", bodies: [imp.id], copy: false, op: { kind: "move", translate: [M[12], M[13], M[14]], ...(angle > 1e-9 ? { rotate: { origin: [0, 0, 0], axis, angle: (angle * 180) / Math.PI } } : {}) } } as unknown as Feature);
+      const { axis, angle } = axisAngle(M);
+      steps.push({ ...app.store.newIdentity("transform", bl.part.name), type: "transform", bodies: [imp.id], copy: false, op: { kind: "move", translate: [M[12], M[13], M[14]], ...(angle > 1e-9 ? { rotate: { origin: [0, 0, 0], axis, angle } } : {}) } } as unknown as Feature);
     }
     done.push(bl);
   }

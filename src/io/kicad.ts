@@ -91,6 +91,23 @@ export function modelMatrix(m: KicadModel, thickness: number): number[] {
   return [R[0], R[3], R[6], 0, R[1], R[4], R[7], 0, R[2], R[5], R[8], 0, t[0], t[1], t[2], 1];
 }
 
+/** The turn of a 4×4 (columns first) as an axis and an angle (degrees) - what a Move step's turn takes. */
+export function axisAngle(M: number[]): { axis: [number, number, number]; angle: number } {
+  const R = [M[0], M[4], M[8], M[1], M[5], M[9], M[2], M[6], M[10]];
+  const angle = Math.acos(Math.max(-1, Math.min(1, (R[0] + R[4] + R[8] - 1) / 2)));
+  let axis: [number, number, number] = [R[7] - R[5], R[2] - R[6], R[3] - R[1]];
+  const al = Math.hypot(...axis);
+  if (al > 1e-9) axis = axis.map((v) => v / al) as [number, number, number];
+  else if (angle > 1) {
+    // Half a turn: the axis from the matrix's diagonal, its signs from the parts off it.
+    const d = [Math.sqrt(Math.max(0, (R[0] + 1) / 2)), Math.sqrt(Math.max(0, (R[4] + 1) / 2)), Math.sqrt(Math.max(0, (R[8] + 1) / 2))];
+    const k = d.indexOf(Math.max(...d));
+    const off = [R[1] + R[3], R[2] + R[6], R[5] + R[7]];
+    axis = (k === 0 ? [d[0], Math.sign(off[0]) * d[1] || d[1], Math.sign(off[1]) * d[2] || d[2]] : k === 1 ? [Math.sign(off[0]) * d[0] || d[0], d[1], Math.sign(off[2]) * d[2] || d[2]] : [Math.sign(off[1]) * d[0] || d[0], Math.sign(off[2]) * d[1] || d[1], d[2]]) as [number, number, number];
+  } else axis = [0, 0, 1];
+  return { axis, angle: (angle * 180) / Math.PI };
+}
+
 export interface Board {
   thickness: number;
   outline: SketchEntity[];
