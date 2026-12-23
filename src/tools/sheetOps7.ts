@@ -220,12 +220,25 @@ export class PathFlangeOp extends FeatureOp<PathFlangeFeature> {
   }
 
   protected hint(): string {
-    return "Tap a sheet's edges that run on one from the next (round a face's rim): one flange all along them, its corners mitred.";
+    return this.feature.corners === "relief"
+      ? "Tap a sheet's straight edges round a face's rim: a flange on each, stopping short of the corners with a relief notched there - it lays flat."
+      : "Tap a sheet's edges that run on one from the next (round a face's rim): one flange all along them, its corners mitred.";
   }
 
   protected items(): PanelItem[] {
     const f = this.feature;
     return [
+      {
+        type: "choice",
+        label: "Corners",
+        value: f.corners ?? "mitre",
+        options: [
+          { id: "mitre", label: "Mitred" },
+          { id: "relief", label: "Corner reliefs (lays flat)" },
+        ],
+        onChange: (v) => ((f.corners = v === "relief" ? "relief" : undefined), this.render(), this.update()),
+      },
+      ...(f.corners === "relief" ? [this.num("Relief (0: the sheet's thickness)", "relief", "length", { min: 0 })] : []),
       this.num("Length (past the bend)", "length", "length", { min: 0 }),
       this.num("Angle", "angle", "angle"),
       this.num("Bend radius (inside)", "radius", "length", { min: 0.01 }),

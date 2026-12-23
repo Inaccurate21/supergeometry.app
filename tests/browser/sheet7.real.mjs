@@ -348,6 +348,35 @@ await step(8, "Bead shapes: a louver on a line, a dimple at a circle's centre", 
   return `louver: top at ${h.box[1][2].toFixed(2)}, +${(h.volume - v0).toFixed(2)} mm³; dimple: volume kept`;
 });
 
+await step(9, "Flange Along Edges, Corners › Corner reliefs: the four top edges, Enter; Recognise Sheet: 4 bends (it lays flat)", async () => {
+  const n0 = (await features()).length;
+  await plate();
+  await fit();
+  await menu(page, "Utwórz", "Kołnierz po krawędziach");
+  await sleep(600);
+  for (const p of [[0, -30, 0], [50, 0, 0], [0, 30, 0], [-50, 0, 0]]) await tap(p, `the edge at ${p}`);
+  check((await tool()) === "pathFlange", `the tool open: ${await tool()}`);
+  await click(page, page.locator("button:visible", { hasText: /NAROŻNIKI|Narożniki/ }).first());
+  await sleep(400);
+  await click(page, page.locator("button:visible", { hasText: /^\s*Podcięcia narożne \(da się rozwinąć\)\s*$/ }).first());
+  await settle();
+  const hint = await panelText();
+  check(/Podcięcie \(0: grubość blachy\)/.test(hint), `the relief's field: ${hint.slice(0, 300)}`);
+  await enter((await features()).length);
+  await toSelect();
+  const f = (await features()).at(-1);
+  const h = (await made(n0))[0];
+  check(f.type === "pathFlange" && f.corners === "relief" && h.healthy && h.box[1][2] > 10, `step ${JSON.stringify(f).slice(0, 160)} box ${JSON.stringify(h.box)}`);
+  await menu(page, "Utwórz", "Rozpoznaj blachę");
+  await sleep(600);
+  await tap([0, 0, 0], "the plate's top");
+  await sleep(2500);
+  const said = await askText();
+  await shot(page, "sheet7-9");
+  check(/Blacha grubości 2 mm, gięć: 4/.test(said), `said: ${said.slice(0, 300)}`);
+  return said.split("\n").find((l) => /Blacha/.test(l));
+});
+
 const failed = t.finish(errors);
 await browser.close();
 process.exit(failed ? 1 : 0);

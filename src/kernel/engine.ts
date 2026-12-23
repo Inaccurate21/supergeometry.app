@@ -6913,6 +6913,14 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         cuts.push(...made.cut);
       }
       for (const c of cuts) out = fuzzyBoolean("cut", out, c);
+      // Reliefs of two edges meeting at a corner cut the corner itself off the sheet: a loose piece, taken away (as a
+      // corner relief does). (The corner piece was kept as the body, and the sheet with its flanges went.)
+      const pieces = subShapes(out, "SOLID");
+      if (cuts.length && pieces.length > 1 && pieces.length === distinctCount(out.wrapped, "SOLID") && distinctCount(body.wrapped, "SOLID") === 1) {
+        const ranked = pieces.map((x) => cast(x) as Shape3D).sort((a, b) => Math.abs(measureVolume(b)) - Math.abs(measureVolume(a)));
+        out = ranked[0];
+        editNotes.push(`The reliefs cut ${ranked.length - 1} corner piece(s) off the sheet: taken away.`);
+      }
       if (!shapeValid(out)) throw new Error("The flange could not be joined to the sheet (does it run into the sheet itself?)");
       bodies.set(id, out);
       return;
@@ -7049,6 +7057,15 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (!(f.angle > 0 && f.angle <= 180)) throw new Error("The bend's angle must be more than 0° and at most 180°");
       if (!(f.radius > 0)) throw new Error("The bend's radius must be more than 0");
       const body = need(bodies, id);
+      if (f.corners === "relief") {
+        // Corner reliefs instead of mitres: a flange on each edge (all straight), each `relief` short of the corner,
+        // a notch beside each end as deep as the bend reaches - the corner left open, so the sheet lays flat.
+        if (f.edges.some((e) => resolveEdge(body, e).geomType !== "LINE")) throw new Error("Corner reliefs need straight edges (round ones go mitred)");
+        if (f.relief !== undefined && f.relief < 0) throw new Error("The relief can't be less than 0");
+        const w = f.relief && f.relief > 0 ? f.relief : plateAtEdge(body, resolveEdge(body, f.edges[0])).t;
+        await apply({ ...f, type: "flange", inset: w, relief: w, corner: "open" } as unknown as Feature, ctx);
+        return;
+      }
       const chain = endToEnd(f.edges.map((e) => resolveEdge(body, e)));
       const spine = pathOf(chain);
       const first = spine.edges[0];

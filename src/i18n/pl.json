@@ -10272,5 +10272,12 @@
  "ISO {0} (square tube)": "ISO {0} (rura kwadratowa)",
  "ISO {0} (round, mini)": "ISO {0} (okrągły, mini)",
  "a pneumatic cylinder to ISO {0} or ISO {1} (mini), its stroke and forces": "siłownik pneumatyczny wg ISO {0} lub ISO {1} (mini), jego skok i siły",
- "A pneumatic cylinder standing on the plane (its back at the plane): to ISO {0} the square tube with the tie-rod holes, to ISO {1} the round mini one with its threaded nose; the rod pushed out as far as asked. Its forces at the pressure below.": "Siłownik pneumatyczny stojący na płaszczyźnie (tyłem do niej): wg ISO {0} z rurą kwadratową i otworami na ściągi, wg ISO {1} okrągły mini z gwintowanym czopem; tłoczysko wysunięte tyle, ile podano. Jego siły przy ciśnieniu poniżej."
+ "A pneumatic cylinder standing on the plane (its back at the plane): to ISO {0} the square tube with the tie-rod holes, to ISO {1} the round mini one with its threaded nose; the rod pushed out as far as asked. Its forces at the pressure below.": "Siłownik pneumatyczny stojący na płaszczyźnie (tyłem do niej): wg ISO {0} z rurą kwadratową i otworami na ściągi, wg ISO {1} okrągły mini z gwintowanym czopem; tłoczysko wysunięte tyle, ile podano. Jego siły przy ciśnieniu poniżej.",
+ "Mitred": "Na ukos",
+ "Corner reliefs (lays flat)": "Podcięcia narożne (da się rozwinąć)",
+ "Relief (0: the sheet's thickness)": "Podcięcie (0: grubość blachy)",
+ "Tap a sheet's straight edges round a face's rim: a flange on each, stopping short of the corners with a relief notched there - it lays flat.": "Kliknij proste krawędzie blachy wokół ściany: na każdej kołnierz, kończący się przed narożnikiem, z podcięciem przy narożniku – da się go rozwinąć.",
+ "Corner reliefs need straight edges (round ones go mitred)": "Podcięcia narożne wymagają prostych krawędzi (łukowe tylko na ukos)",
+ "The relief can't be less than 0": "Podcięcie nie może być mniejsze niż 0",
+ "The reliefs cut {0} corner piece(s) off the sheet: taken away.": "Podcięcia odcięły od blachy {0} {#0:kawałek narożnika|kawałki narożników|kawałków narożników}: usunięte."
 }

@@ -125,7 +125,12 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 
 ## Z etapu 7 – większe (przeniesione 22.12)
 - L78 odgięcie części gięć i ponowne zagięcie (cięcia robione na rozwinięciu przenoszone na bryłę).
-- Kołnierz po krawędziach z podcięciami narożnymi zamiast ukosu (żeby dało się go rozwinąć).
+- [x] Kołnierz po krawędziach z podcięciami narożnymi zamiast ukosu – zrobione 23.12 (etap 23: Kołnierz po krawędziach ›
+      Narożniki: Na ukos / Podcięcia narożne; przy podcięciach każda prosta krawędź dostaje własny kołnierz, krótszy
+      o podcięcie przy każdym narożniku, z wcięciem na głębokość gięcia – blacha się rozwija (Rozpoznaj blachę: 4 gięcia,
+      rozwinięcie); przy okazji naprawione: w zwykłym Kołnierzu podcięcia dwóch krawędzi przy wspólnym narożniku odcinały
+      narożnik, a krok zostawiał ten kawałek zamiast blachy – teraz kawałek jest usuwany; testy
+      tests/flangerelief.test.ts 9/9, sheet7.real nr 9). Krawędzie łukowe tylko na ukos.
 - [x] Przetłoczenia: kształt trapezowy, żaluzja i wgłębienie punktowe – zrobione 23.12 (etap 23: Przetłoczenie › Kształt:
       Zaokrąglone / Trapezowe (płaski wierzch, kąt ścianki) / Wgłębienie punktowe (kopułka w punkcie lub w środku okręgu) /
       Żaluzja (pasek obok prostej linii nacięty i podniesiony, otwarty wzdłuż dalszego boku, ścianki na końcach); testy

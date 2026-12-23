@@ -1304,7 +1304,7 @@ export interface PerforateFeature extends FeatureBase {
 
 /**
  * A flange run along a chain of a sheet's edges (round its rim): one bend all along, the corners mitred where the
- * edges meet.
+ * edges meet - or each edge flanged by itself with corner reliefs, so the sheet unfolds.
  */
 export interface PathFlangeFeature extends FeatureBase {
   type: "pathFlange";
@@ -1313,6 +1313,11 @@ export interface PathFlangeFeature extends FeatureBase {
   length: number;
   radius: number;
   flip?: boolean;
+  /** How the corners are made: mitred (one sweep all round, the default) or with corner reliefs (a flange on each
+   *  edge stopping `relief` short of each corner, notched there - it lays flat). */
+  corners?: "mitre" | "relief";
+  /** The relief's size (mm; missing: the sheet's thickness). */
+  relief?: number;
 }
 
 /**
