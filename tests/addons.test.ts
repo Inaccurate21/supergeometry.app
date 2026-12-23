@@ -6,6 +6,9 @@ import { runScript, scriptContext } from "../src/scripting/script";
 import { emptyDoc } from "../src/doc/types";
 import { check, done } from "./kit";
 
+/** A check written condition first (as the checks here are). */
+const ok = (cond: boolean, what: string) => check(what, cond);
+
 const project = JSON.stringify({ ...emptyDoc(), name: "Pin", features: [{ id: "s1", name: "Sketch 1", type: "sketch", plane: { origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] }, entities: [] }] });
 const bracket = `const s = sketch("XY"); s.rect(0, 0, 40, 20); extrude(s, 3);`;
 const zip = (files: Record<string, string>) => zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])));
@@ -26,27 +29,27 @@ const pack = await parsePack(
     "parts/pin.super": project,
   }),
 );
-check(pack.id === "shelf-fittings" && pack.name === "Shelf fittings" && pack.version === "1.2", `pack ${JSON.stringify([pack.id, pack.name, pack.version])}`);
-check(pack.commands.length === 1 && pack.commands[0].code === bracket && pack.commands[0].sub === "an L", "the command and its script");
-check(pack.parts.length === 1 && pack.parts[0].name === "Pin Ø8" && JSON.parse(pack.parts[0].project).name === "Pin", "the part and its project");
+ok(pack.id === "shelf-fittings" && pack.name === "Shelf fittings" && pack.version === "1.2", `pack ${JSON.stringify([pack.id, pack.name, pack.version])}`);
+ok(pack.commands.length === 1 && pack.commands[0].code === bracket && pack.commands[0].sub === "an L", "the command and its script");
+ok(pack.parts.length === 1 && pack.parts[0].name === "Pin Ø8" && JSON.parse(pack.parts[0].project).name === "Pin", "the part and its project");
 
 const inFolder = await parsePack("f.zip", zip({ "fittings/pack.json": JSON.stringify({ name: "In a folder", commands: [{ name: "B", script: "./b.js" }] }), "fittings/b.js": bracket }));
-check(inFolder.commands[0].code === bracket, "pack.json in the one folder the ZIP was made of");
+ok(inFolder.commands[0].code === bracket, "pack.json in the one folder the ZIP was made of");
 
 const lone = await parsePack("Łącznik kątowy.js", strToU8(bracket));
-check(lone.id === "lacznik-katowy" && lone.commands[0].name === "Łącznik kątowy" && !lone.parts.length, `a lone script: ${lone.id}`);
+ok(lone.id === "lacznik-katowy" && lone.commands[0].name === "Łącznik kątowy" && !lone.parts.length, `a lone script: ${lone.id}`);
 const part = await parsePack("Pin.super", strToU8(project));
-check(part.parts.length === 1 && !part.commands.length, "a lone project");
+ok(part.parts.length === 1 && !part.commands.length, "a lone project");
 
-check(await fails("x.zip", zip({ "a.js": bracket }), /no pack\.json/), "no pack.json: said");
-check(await fails("x.zip", zip({ "pack.json": "{nope" }), /not valid JSON/), "bad JSON: said");
-check(await fails("x.zip", zip({ "pack.json": JSON.stringify({ commands: [] }) }), /no name/), "no name: said");
-check(await fails("x.zip", zip({ "pack.json": JSON.stringify({ name: "E" }) }), /no commands and no parts/), "empty: said");
-check(await fails("x.zip", zip({ "pack.json": JSON.stringify({ name: "M", commands: [{ name: "B", script: "missing.js" }] }) }), /B: missing\.js is not in the pack/), "a missing script: named");
-check(await fails("x.zip", zip({ "pack.json": JSON.stringify({ name: "P", parts: [{ name: "Bad", project: "p.super" }] }), "p.super": "not json" }), /^Bad:/), "a part that will not open: named");
-check(await fails("x.zip", strToU8("plain text"), /ZIP/), "not a ZIP: said");
+ok(await fails("x.zip", zip({ "a.js": bracket }), /no pack\.json/), "no pack.json: said");
+ok(await fails("x.zip", zip({ "pack.json": "{nope" }), /not valid JSON/), "bad JSON: said");
+ok(await fails("x.zip", zip({ "pack.json": JSON.stringify({ commands: [] }) }), /no name/), "no name: said");
+ok(await fails("x.zip", zip({ "pack.json": JSON.stringify({ name: "E" }) }), /no commands, parts or importers/), "empty: said");
+ok(await fails("x.zip", zip({ "pack.json": JSON.stringify({ name: "M", commands: [{ name: "B", script: "missing.js" }] }) }), /B: missing\.js is not in the pack/), "a missing script: named");
+ok(await fails("x.zip", zip({ "pack.json": JSON.stringify({ name: "P", parts: [{ name: "Bad", project: "p.super" }] }), "p.super": "not json" }), /^Bad:/), "a part that will not open: named");
+ok(await fails("x.zip", strToU8("plain text"), /ZIP/), "not a ZIP: said");
 
 const r = runScript(pack.commands[0].code, scriptContext(emptyDoc(), [], {}));
-check(r.features.filter((f) => f.type === "extrude").length === 1 && r.features.some((f) => f.type === "sketch"), `the command's steps: ${r.features.map((f) => f.type).join(", ")}`);
+ok(r.features.filter((f) => f.type === "extrude").length === 1 && r.features.some((f) => f.type === "sketch"), `the command's steps: ${r.features.map((f) => f.type).join(", ")}`);
 
 done();
