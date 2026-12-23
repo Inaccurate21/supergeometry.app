@@ -6,7 +6,8 @@
 // sewn and a closed shell becomes a solid. A face on a surface this can't make (or a procedural blend with no
 // approximation stored) is filled across its edges, so the body stays closed: told in the notes.
 
-import { getOC } from "replicad";
+import { cast, getOC, type Shape3D } from "replicad";
+import { stretchShape } from "./stretch";
 import type { FlatBody, FlatGeometry } from "../io/f3dRead";
 
 const CURVE = { line: 0, ellipse: 1, bspline: 2, interpolated: 3, onSurface: 4, unknown: 5 } as const;
@@ -447,17 +448,22 @@ export interface F3dBody {
   path?: string;
 }
 
-/** A row-major 4 x 4 (mm) applied to a shape: a moved copy (the identity: the shape itself; null: see below). */
-function placedCopy(shape: unknown, m: number[]): unknown {
+/** A row-major 4 x 4 (mm) applied to a shape: a moved copy (the identity: the shape itself; null: it would not stretch). */
+export function placedCopy(shape: unknown, m: number[]): unknown {
   if (m.every((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) < 1e-12)) return shape;
-  const oc = getOC() as any;
   // (A turn and a move, mirrored or not, at one size or scaled the same way every way: the transform, exact. One
-  // that stretches some ways more than others - a block placed so - the kernel has no exact way to make: null.)
+  // that stretches some ways more than others - a block placed so: see stretchedCopy.)
   const col = (j: number) => Math.hypot(m[j], m[4 + j], m[8 + j]);
   const dot = (a: number, b: number) => m[a] * m[b] + m[4 + a] * m[4 + b] + m[8 + a] * m[8 + b];
   const size = col(0);
   const similar = size > 1e-12 && [1, 2].every((j) => Math.abs(col(j) - size) < 1e-9 * Math.max(1, size)) && [dot(0, 1), dot(0, 2), dot(1, 2)].every((d) => Math.abs(d) < 1e-9 * size * size);
-  if (!similar) return null;
+  if (!similar) return stretchedCopy(shape, m);
+  return exactly(shape, m);
+}
+
+/** The shape moved by a turn and a move (mirrored or not, at one size): exact. */
+function exactly(shape: unknown, m: number[]): unknown {
+  const oc = getOC() as any;
   const t = new oc.gp_Trsf();
   t.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
   const mk = new oc.BRepBuilderAPI_Transform(shape, t, true);
@@ -465,6 +471,78 @@ function placedCopy(shape: unknown, m: number[]): unknown {
   mk.delete();
   t.delete();
   return out;
+}
+
+/**
+ * A 3 x 3 (row-major) as a turn, a stretch along the three axes and another turn: L = U · diag(k) · Vᵀ (V a proper
+ * turn; U mirrored where L is). From the eigenvectors of Lᵀ·L (Jacobi). null: flat (a size of nothing one way).
+ */
+export function turnsAndStretch(L: number[]): { U: number[]; k: [number, number, number]; V: number[] } | null {
+  const A = [0, 1, 2].map((i) => [0, 1, 2].map((j) => L[i] * L[j] + L[3 + i] * L[3 + j] + L[6 + i] * L[6 + j]));
+  const V = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ];
+  for (let sweep = 0; sweep < 60; sweep++) {
+    const off = Math.abs(A[0][1]) + Math.abs(A[0][2]) + Math.abs(A[1][2]);
+    if (off < 1e-15 * (Math.abs(A[0][0]) + Math.abs(A[1][1]) + Math.abs(A[2][2]))) break;
+    for (const [p, q] of [
+      [0, 1],
+      [0, 2],
+      [1, 2],
+    ]) {
+      if (Math.abs(A[p][q]) < 1e-300) continue;
+      const th = (A[q][q] - A[p][p]) / (2 * A[p][q]);
+      const t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1));
+      const c = 1 / Math.sqrt(t * t + 1), sn = t * c;
+      for (let r = 0; r < 3; r++) {
+        const arp = A[r][p], arq = A[r][q];
+        A[r][p] = c * arp - sn * arq;
+        A[r][q] = sn * arp + c * arq;
+      }
+      for (let r = 0; r < 3; r++) {
+        const apr = A[p][r], aqr = A[q][r];
+        A[p][r] = c * apr - sn * aqr;
+        A[q][r] = sn * apr + c * aqr;
+      }
+      for (let r = 0; r < 3; r++) {
+        const vrp = V[r][p], vrq = V[r][q];
+        V[r][p] = c * vrp - sn * vrq;
+        V[r][q] = sn * vrp + c * vrq;
+      }
+    }
+  }
+  const k = [0, 1, 2].map((i) => Math.sqrt(Math.max(0, A[i][i]))) as [number, number, number];
+  if (Math.min(...k) < 1e-12 * Math.max(...k, 1e-300)) return null;
+  // (V a proper turn: one of its columns turned round if not - U's then follows.)
+  const det = V[0][0] * (V[1][1] * V[2][2] - V[1][2] * V[2][1]) - V[0][1] * (V[1][0] * V[2][2] - V[1][2] * V[2][0]) + V[0][2] * (V[1][0] * V[2][1] - V[1][1] * V[2][0]);
+  if (det < 0) for (let r = 0; r < 3; r++) V[r][2] = -V[r][2];
+  // U's columns: L · v / k.
+  const U = new Array(9).fill(0);
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) U[i * 3 + j] = (L[i * 3] * V[0][j] + L[i * 3 + 1] * V[1][j] + L[i * 3 + 2] * V[2][j]) / k[j];
+  return { U, k, V: [V[0][0], V[0][1], V[0][2], V[1][0], V[1][1], V[1][2], V[2][0], V[2][1], V[2][2]] };
+}
+
+/**
+ * Placed stretched more one way than another (a block so inserted): turned so the stretch's own directions lie
+ * along X, Y and Z (exact), stretched there (rebuilt face by face, kernel/stretch.ts: curved faces fitted again),
+ * then turned and moved into place (exact). null: it would not stretch, or flat.
+ */
+function stretchedCopy(shape: unknown, m: number[]): unknown {
+  const d = turnsAndStretch([m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]]);
+  if (!d) return null;
+  const { U, k, V } = d;
+  // Vᵀ first (rows of Vᵀ = columns of V), then the stretch about the origin, then U and the move.
+  const vt = [V[0], V[3], V[6], 0, V[1], V[4], V[7], 0, V[2], V[5], V[8], 0];
+  const u = [U[0], U[1], U[2], m[3], U[3], U[4], U[5], m[7], U[6], U[7], U[8], m[11]];
+  try {
+    const turned = cast(exactly(shape, vt) as never) as unknown as Shape3D;
+    const stretched = stretchShape(turned, [0, 0, 0], k, true);
+    return exactly(stretched.wrapped, u);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -478,7 +556,7 @@ function placedCopy(shape: unknown, m: number[]): unknown {
  */
 export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ bodies: F3dBody[]; notes: string[]; hidden: number; missing: number; check: { shown: number; matched: number }; sketches: unknown[]; parameters: unknown; steps: unknown[]; atHome: boolean }> {
   const { readF3dBodies } = await import("../io/f3dRead");
-  const { cast, measureVolume } = await import("replicad");
+  const { measureVolume } = await import("replicad");
   const got = await readF3dBodies(bytes, wasm);
   if (got.notes.some((n) => n.startsWith("not an .f3d file"))) throw new F3dRefused("it isn't an .f3d file, or it is damaged");
   const notes = got.notes.filter((n) => !n.startsWith("package:"));
@@ -548,7 +626,7 @@ export interface CadBody extends F3dBody {
  */
 export async function readCad(bytes: Uint8Array, name: string, wasm?: Uint8Array): Promise<{ bodies: CadBody[]; meshes: { name: string; colour?: string; triangles: Float32Array }[]; notes: string[]; counts: Record<string, number>; unit: string | null; main: string | null }> {
   const { readCadBodies } = await import("../io/f3dRead");
-  const { cast, measureVolume } = await import("replicad");
+  const { measureVolume } = await import("replicad");
   const got = await readCadBodies(bytes, name, wasm);
   const notes = [...got.notes];
   const hex = (c: unknown) => (Array.isArray(c) && c.length === 3 ? "#" + c.map((v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("") : undefined);

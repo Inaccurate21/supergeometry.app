@@ -594,8 +594,11 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   historii, złożeń i kolorów z tych programów.
 - .ipt/.iam i .sldprt/.sldasm: bez historii (same bryły i rozmieszczenie); części złożenia trzeba dać w .zip razem
   ze złożeniem; komponenty „wirtualne” (zapisane w złożeniu) pominięte z komunikatem.
-- Bloki/komponenty wstawione z nierównym rozciągnięciem (inna skala w każdą stronę) – pominięte z komunikatem
-  (jądro w przeglądarce nie ma dokładnego przekształcenia ogólnego).
+- [x] Bloki/komponenty wstawione z nierównym rozciągnięciem (inna skala w każdą stronę, także ukośnie i ze
+  ścięciem) – już nie pomijane: obrót tak, by kierunki rozciągnięcia leżały wzdłuż X/Y/Z (dokładnie), rozciągnięcie
+  ściana po ścianie (jak „Skaluj X/Y/Z”: płaskie zostają płaskie, krzywe dopasowane na nowo – walec staje się
+  eliptyczny), obrót i przesunięcie na miejsce (dokładnie). Dotyczy plików XT/.sldasm/.iam/.3dm i .f3d. Komunikat
+  zostaje tylko, gdy rozciągnięcie się nie uda. tests/stretchPlace.test.ts 8/8 – zrobione 23.12.
 
 ## Z etapu 18 (23.12.2026) – czego nie zrobiłem i dlaczego
 - L2–L5: zrobione w etapie 19 (czytniki MIT z MitCad). L7 .rvt – etap 20 (zrobione).
