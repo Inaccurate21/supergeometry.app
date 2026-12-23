@@ -26,6 +26,14 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 445 – „Grzebień krzywizny” świeci, gdy włączony
   - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
+## Z etapu 15 – większe (przeniesione 23.12)
+- [ ] Splajn: węzły ustawiane ręcznie (dziś stopień 5 z równymi węzłami) i uchwyty kierunku jako wiązania (dziś
+      kropki przeciągane; wymiar kąta/długości uchwytu – nie).
+- [ ] Bloki: skala kopii i odbicie lustrzane (dziś przesunięcie i obrót); lista bloków szkicu w osobnym oknie.
+- [ ] Rzut na bryłę: wzdłuż wybranego kierunku i na najbliższy punkt (dziś wzdłuż normalnej szkicu, strona bliższa
+      lub dalsza); krzywa idąca za bryłą przy jej zmianie (dziś liczona raz).
+- [ ] Komponenty z jednego szkicu: osobna grubość dla każdego kształtu w oknie (dziś jedna dla wszystkich).
+
 ## Z etapu 14 – większe (przeniesione 22.12)
 - [ ] .3dm z dokładnymi powierzchniami: płaty NURBS i przycięcia z rhino3dm przełożone na ściany OCCT (dziś siatki
       renderu; plik zapisany bez nich daje komunikat).

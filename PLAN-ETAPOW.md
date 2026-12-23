@@ -123,7 +123,7 @@ Zgoda właściciela 22.12: „rozpisz etapy i rób po kolei, nie przestawaj, nie
   demonstracyjnych, .3dm na plikach przykładowych openNURBS (żaden z tych plików nie trafił do repozytorium).
   Testy: files14 (71/71), przeglądarka files14 (5/5).
 
-## Etap 15 – szkic 2
+## Etap 15 – szkic 2 – ZROBIONY 23.12
 - L37 szkic główny dla kilku komponentów (wiele brył z jednego szkicu, szkic w złożeniu).
 - L36 bloki w szkicu (wstawienie wiele razy, edycja raz), L34 rzut na powierzchnię zakrzywioną,
   L23/L24 splajn stopnia 5 i uchwyty styczności, L28 profil obrotowy.

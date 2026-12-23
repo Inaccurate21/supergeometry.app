@@ -670,6 +670,8 @@ function pieceEdge(arr: Arrangement, pc: Piece, plane: PlaneDef): Edge {
  */
 function exactSpline(p: Prim, t0: number, t1: number, plane: PlaneDef, a?: Vec2, b?: Vec2): Edge | null {
   if (p.t !== "spline" || !p.ctrl || approxOnly) return null;
+  // (A quintic is not cubic piece by piece: made from its samples, as a fitted curve.)
+  if (p.ctrl.degree === 5 || p.ctrl.handles) return null;
   const spans = splineSpans(p.ctrl);
   const n = p.pts.length - 1;
   if (n !== spans * SPLINE_PER_SPAN) return null;

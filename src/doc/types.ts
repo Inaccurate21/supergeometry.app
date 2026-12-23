@@ -44,7 +44,23 @@ export type SketchEntity = EntityBase &
      * `ends`: an open spline's lead points - where it heads past its first and last point (null, or missing: the
      * mirror of its neighbour). Set by Smooth (G2): moving one bends the end without moving the points.
      */
-    | { kind: "spline"; points: Vec2[]; closed: boolean; mode: "fit" | "control"; z?: number[]; on?: string; ends?: [Vec2 | null, Vec2 | null] }
+    | {
+        kind: "spline";
+        points: Vec2[];
+        closed: boolean;
+        mode: "fit" | "control";
+        z?: number[];
+        on?: string;
+        ends?: [Vec2 | null, Vec2 | null];
+        /** A curve by its control points: 5 for a smoother (quintic) one; missing, 3 (cubic). */
+        degree?: 5;
+        /**
+         * A curve through its points: at each point either a direction handle - the way from the point to the handle's
+         * tip (so it moves with the point): where the curve heads from it, and how firmly, as a Bézier handle; the
+         * piece before the point leaves it the same way - or null/missing: the curve's own way there.
+         */
+        handles?: (Vec2 | null)[];
+      }
     | { kind: "rect"; center: Vec2; w: number; h: number; rotation: number }
     | { kind: "polygon"; center: Vec2; radius: number; sides: number; angle: number }
     | { kind: "polyline"; points: Vec2[]; closed: boolean }
@@ -326,7 +342,8 @@ export interface SketchRepeat {
   id: string;
   /** The curves repeated. */
   src: string[];
-  kind: "linear" | "circular";
+  /** "place": a block - its curves (`src`) copied to each of `places`, every copy following them (edit one, all change). */
+  kind: "linear" | "circular" | "place";
   /** How many there are, the originals counted (worked out from `countExpr`). */
   count: number;
   countExpr: string;
@@ -337,6 +354,10 @@ export interface SketchRepeat {
   angle?: number;
   /** Copies taken out by hand, each `<copy>-<its original's id>`: left out when the copies are made again. */
   out?: string[];
+  /** A block: its name, the point it is placed by, and each copy's place (its base point goes there, turned by `rot` degrees). */
+  name?: string;
+  base?: Vec2;
+  places?: { at: Vec2; rot: number }[];
 }
 
 /** A closed shape of a sketch filled with a pattern (Fill Pattern). */

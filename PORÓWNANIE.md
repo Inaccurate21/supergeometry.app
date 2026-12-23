@@ -133,21 +133,21 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L20 | Linie konstrukcyjne: dwusieczna, styczna z punktu, wspólna styczna dwóch okręgów, pod kątem, równoległa/prostopadła przez punkt | SC | **✓** | zrobione 22.12: Linia › dwusieczna, równoległa / prostopadła / pod kątem przez punkt, styczna z punktu, styczna do dwóch okręgów (zewn. i krzyżowa) |
 | L21 | Prostokąt od środka boku | SC | **✓** | zrobione 22.12; mała rzecz |
 | L22 | Szczelina łukowa przez 3 punkty | SC | ✓ | Szczelina › Łukowa (3 punkty), z wiązaniami |
-| L23 | Splajn: stopień 5, z węzłami, „w tolerancji” z punktów | SC | ~ | 22.12: „Mniej punktów (w tolerancji)” dla splajnu; brak stopnia 5 i węzłów |
-| L24 | Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności | SC | ~ | 22.12: dodaj / usuń punkt, odwróć kierunek; brak uchwytów styczności |
+| L23 | Splajn: stopień 5, z węzłami, „w tolerancji” z punktów | SC | **✓** | zrobione 23.12: splajn z punktami kontrolnymi może mieć stopień 5 (przełącznik „Stopień 5 (gładszy)”, krzywizna zmienia się płynnie); „Mniej punktów (w tolerancji)” było; węzły ustawiane ręcznie – nie |
+| L24 | Splajn: dodaj / usuń punkt, odwróć kierunek, uchwyty styczności | SC | **✓** | zrobione 23.12: dodaj / usuń punkt, odwróć kierunek; „Uchwyty kierunku” – kropka przy każdym punkcie, przeciągnięcie skręca krzywą i zmienia, jak mocno |
 | L25 | Krzywa izoparametryczna ściany do szkicu | SC, MC | ✓ | Rzutuj › Krzywe ściany (przez kliknięty punkt) |
 | L26 | Profil skrzydła (NACA) | SC | **✓** | zrobione 22.12; prosty generator |
 | L27 | Przekrój siatki (STL) jako krzywe szkicu | SC, MC | ✓ | Rzutuj › Przekrój – bryła lub siatka przecięta płaszczyzną szkicu, linie/łuki/okręgi/splajny |
-| L28 | Profil obrotowy (sylwetka bryły obrotowej) | SC | ~ | mamy sylwetkę |
+| L28 | Profil obrotowy (sylwetka bryły obrotowej) | SC | **✓** | zrobione 23.12: linia w szkicu › „Profil obrotowy wokół tej linii” – zasięg bryły wokół osi jako zamknięty kontur (np. walec → prostokąt) |
 | L29 | „Luźne końce” – pokaż i zwiąż otwarte końce | SC | ✓ | Sprawdź szkic: czerwone znaczniki, zaznacz krzywe, Zamknij szczeliny |
 | L30 | Okno „Sprawdź szkic”: stopnie swobody, co nie jest związane | SC | ✓ | Modyfikuj › Sprawdź szkic: swobodne sposoby zmiany, luźne krzywe (zaznaczane), otwarte końce |
 | L31 | Wiązanie krzywizny (G2) między splajnami w szkicu | SC | **✓** | było (wiązanie Gładkie G2), 22.12 sprawdzone testem splajn–splajn |
 | L32 | Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu) | SC | ✓ | Więcej › Notatki odręczne (pióro, palec, mysz; kolory, gumka) |
 | L33 | Przycinanie przeciągnięciem po ścieżce | SC | ✓/~ | „przeciągnij przez kilka” jest – do sprawdzenia |
-| L34 | Rzutowanie szkicu na powierzchnię zakrzywioną | SC, MC | ~ | mamy owinięcie i wytłoczenie |
+| L34 | Rzutowanie szkicu na powierzchnię zakrzywioną | SC, MC | **✓** | zrobione 23.12: krzywe › „Rzuć na bryłę” – wzdłuż normalnej szkicu na powierzchnię (też zakrzywioną), wynik to krzywe przestrzenne (ścieżka, prowadnica); owinięcie i wytłoczenie były |
 | L35 | Kod QR w tekście szkicu | MC | **✓** | zrobione 22.12; prosty i lubiany przy druku |
-| L36 | Bloki w szkicu (grupa krzywych wstawiana wiele razy) | MC | ~ | bloki są w 2D |
-| L37 | Szkic główny dla kilku komponentów | MC | ✗ | |
+| L36 | Bloki w szkicu (grupa krzywych wstawiana wiele razy) | MC | **✓** | zrobione 23.12: „Utwórz blok” z zaznaczonych krzywych, „Wstaw kopię” (z obrotem) dotknięciem, zmiana oryginału zmienia kopie, „Rozbij blok” |
+| L37 | Szkic główny dla kilku komponentów | MC | **✓** | zrobione 23.12: Przeglądarka › szkic › „Komponenty z tego szkicu…” – każdy zamknięty kształt to bryła w osobnym komponencie, wszystkie idą za szkicem |
 | L38 | Wydruk szablonu 1:1 ze szkicu | MC | **✓** | zrobione 22.12: Modyfikuj › Drukuj 1:1 (okno wydruku, skala 1:1, bez linii konstrukcyjnych) |
 | L39 | Wiązanie wielokąta (pilnuje foremności po edycji) | SC | ✓ | Zachowaj foremność na karcie Wielokąta; Rozbij, zachowaj foremność |
 
@@ -308,12 +308,13 @@ Etap 10 planu (widok, praca): L18, L121, L125, L127; L16 i L128 okazały się ju
 Etap 11 planu (pliki): L14, L101; częściowo L9 (bez .e57), L10 (URDF), L11 (VRML); L2–L8, FBX, MJCF/SDF w DO-ZROBIENIA.
 Etap 14 planu (pliki 2): L6 (~), L8, L9, L10, L11, L15.
 Etap 13 planu (widok, druk, udostępnianie): L123, L108, L32, L17.
+Etap 15 planu (szkic 2): L23, L24, L28, L34, L36, L37.
 Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i części (L119) – Więcej › Dodatki; P10, P13, P4 w DO-ZROBIENIA.
 
 | Grupa | ✓ mamy | ~ częściowo | ✗ brak |
 |---|---|---|---|
 | A. Otwieranie i zapis plików | 11 | 2 | 5 |
-| B. Szkic | 15 | 5 | 1 |
+| B. Szkic | 21 | 0 | 0 |
 | C. Bryły | 15 | 3 | 1 |
 | D. Powierzchnie | 8 | 0 | 0 |
 | E. Geometria konstrukcyjna | 4 | 0 | 0 |
@@ -324,7 +325,7 @@ Etap 12 planu (duże i sieciowe): wtyczki (P14) jako paczki poleceń-skryptów i
 | J. Elementy gotowe i generatory | 4 | 4 | 0 |
 | K. Wygląd, widok, render | 5 | 0 | 1 |
 | L. Praca, historia, ustawienia | 2 | 2 | 0 |
-| **Razem** | **97** | **24** | **8** |
+| **Razem** | **103** | **19** | **7** |
 
 ### Pliki .f3d / .f3z (L1) – co już wchodzi
 - Bryły (dokładne, z blobów historii), komponenty na swoich miejscach, pakiety .f3z.

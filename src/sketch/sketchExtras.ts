@@ -571,7 +571,9 @@ export function splineAddPoint(s: Spline, at: Vec2, cs: SketchConstraint[]): { s
     const k = Number(r.p.slice(1));
     return k > i ? { e: r.e, p: `k${k + 1}` } : r;
   };
-  return { spline: { ...s, points }, constraints: cs.map((c) => (c.pts ? { ...c, pts: c.pts.map(renum) } : c)) };
+  // (A handle-less new point: the curve's own way there.)
+  const handles = s.handles ? [...s.handles.slice(0, i + 1), null, ...s.handles.slice(i + 1)] : undefined;
+  return { spline: { ...s, points, ...(handles ? { handles } : {}) }, constraints: cs.map((c) => (c.pts ? { ...c, pts: c.pts.map(renum) } : c)) };
 }
 
 /**
@@ -590,7 +592,8 @@ export function splineRemovePoint(s: Spline, at: Vec2, cs: SketchConstraint[]): 
   const constraints = cs.filter((c) => !c.pts?.some(on)).map((c) => (c.pts ? { ...c, pts: c.pts.map(renum) } : c));
   // (Its lead points past the ends stay with the ends: the first or last point gone, the lead goes too.)
   const ends = s.ends ? ([k === 0 ? null : s.ends[0], k === s.points.length - 1 ? null : s.ends[1]] as [Vec2 | null, Vec2 | null]) : undefined;
-  return { spline: { ...s, points, ...(ends ? { ends } : {}) }, constraints, removed: k };
+  const handles = s.handles ? s.handles.filter((_, j) => j !== k) : undefined;
+  return { spline: { ...s, points, ...(ends ? { ends } : {}), ...(handles ? { handles } : {}) }, constraints, removed: k };
 }
 
 /** A spline run the other way: its points in reverse (and its end leads swapped); references to its points follow. */
@@ -599,7 +602,9 @@ export function splineReverse(s: Spline, cs: SketchConstraint[]): { spline: Spli
   const points = [...s.points].reverse();
   const renum = (r: PointRef): PointRef => (r.e === s.id && /^k\d+$/.test(r.p) ? { e: r.e, p: `k${n - 1 - Number(r.p.slice(1))}` } : r);
   const ends = s.ends ? ([s.ends[1], s.ends[0]] as [Vec2 | null, Vec2 | null]) : undefined;
-  return { spline: { ...s, points, ...(ends ? { ends } : {}), ...(s.z ? { z: [...s.z].reverse() } : {}) }, constraints: cs.map((c) => (c.pts ? { ...c, pts: c.pts.map(renum) } : c)) };
+  // (Its handles the other way round too: the curve leaves each point backwards now.)
+  const handles = s.handles ? [...s.handles].reverse().map((h): Vec2 | null => h && [-h[0], -h[1]]) : undefined;
+  return { spline: { ...s, points, ...(ends ? { ends } : {}), ...(s.z ? { z: [...s.z].reverse() } : {}), ...(handles ? { handles } : {}) }, constraints: cs.map((c) => (c.pts ? { ...c, pts: c.pts.map(renum) } : c)) };
 }
 
 /**
@@ -650,7 +655,8 @@ export function splineSimplify(s: Spline, tol: number, cs: SketchConstraint[]): 
   const endRef = (r: PointRef) => r.e !== s.id || !/^k\d+$/.test(r.p) || (!s.closed && (r.p === "k0" || r.p === `k${last}`));
   const constraints = cs.filter((c) => !c.pts || c.pts.every(endRef)).map((c) => (c.pts ? { ...c, pts: c.pts.map((r) => (r.e === s.id && r.p === `k${last}` ? { e: r.e, p: `k${pts.length - 1}` } : r)) } : c));
   // (Heights off the plane went with the points they were for.)
-  const { z: _z, ...flat } = s;
+  const { z: _z, handles: _h, ...flat } = s;
   void _z;
+  void _h;
   return { spline: { ...flat, points: pts }, constraints };
 }

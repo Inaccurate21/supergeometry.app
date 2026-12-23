@@ -36,6 +36,8 @@ export const mirrorXf = (a: Vec2, b: Vec2): Xf => {
 };
 
 /** Apply a point transform to an entity, keeping its kind where possible. */
+const sub = (a: Vec2, b: Vec2): Vec2 => [a[0] - b[0], a[1] - b[1]];
+
 export function transformEntity(e: SketchEntity, xf: Xf, newId = false): SketchEntity {
   const id = newId ? uid() : e.id;
   // (The same curve moved keeps the side of a shape it was, a copy does not: moved along with an edge it follows, a
@@ -61,7 +63,7 @@ export function transformEntity(e: SketchEntity, xf: Xf, newId = false): SketchE
       return { ...base, kind: "ellipse", center: xf(e.center), rx: e.rx * k, ry: e.ry * k, rotation: mirrored ? rot - e.rotation : e.rotation + rot, ...(e.sweep === undefined ? {} : { a0: mirrored ? -(e.a0 ?? 0) : (e.a0 ?? 0), sweep: mirrored ? -e.sweep : e.sweep }) };
     case "spline":
       // (Moved, turned or mirrored in the plane, its points stay as far off it; scaled, that much nearer or further.)
-      return { ...base, kind: "spline", points: e.points.map(xf), closed: e.closed, mode: e.mode, ...(e.z ? { z: e.z.map((v) => v * k) } : {}), ...(e.ends ? { ends: [e.ends[0] && xf(e.ends[0]), e.ends[1] && xf(e.ends[1])] } : {}) };
+      return { ...base, kind: "spline", points: e.points.map(xf), closed: e.closed, mode: e.mode, ...(e.z ? { z: e.z.map((v) => v * k) } : {}), ...(e.ends ? { ends: [e.ends[0] && xf(e.ends[0]), e.ends[1] && xf(e.ends[1])] } : {}), ...(e.degree ? { degree: e.degree } : {}), ...(e.handles ? { handles: e.handles.map((h, i) => h && sub(xf([e.points[i][0] + h[0], e.points[i][1] + h[1]]), xf(e.points[i]))) } : {}) };
     case "rect":
       return { ...base, kind: "rect", center: xf(e.center), w: e.w * k, h: e.h * k, rotation: mirrored ? rot - e.rotation : e.rotation + rot };
     case "polygon": {

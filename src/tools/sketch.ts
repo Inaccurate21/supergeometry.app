@@ -25,7 +25,7 @@ import { buildConstraints, CONSTRAINT_BUTTONS, constraintGlyph, ConstraintGlyphs
 import { OSNAP_LIST, settings, type Osnap } from "../settings";
 import type { AutoTag } from "../ui/autoSizes";
 import { isCoarse, screenClass } from "../device";
-import { arcFrom3, closestOnPrim, entityCorners, entityPolylines, entityPrims, evalPrim, splineHeights, boundsOf, distanceTo } from "../sketch/curves";
+import { arcFrom3, closestOnPrim, entityCorners, entityPolylines, entityPrims, evalPrim, splineHeights, boundsOf, distanceTo, ownHandle } from "../sketch/curves";
 import { conicSpline, equationSpline } from "../sketch/equation";
 import { outlineCurves, silhouetteCurves } from "../sketch/silhouette";
 import { closeSketchCheck, showSketchCheck } from "../ui/sketchCheckWindow";
@@ -90,7 +90,7 @@ import { showConstraintList, type ConstraintRow } from "./constraintList";
 import type { ToolPointer } from "../view/input";
 import { dotMaterial, sketchToWorld, snapGlyphMaterial, type SnapGlyph } from "../view/viewport";
 import { FILL_KINDS, FILL_PREFIX, fillCurves, fillUnit, refill, regionAt, withoutFills } from "../sketch/fill";
-import { applyRepeats, REPEAT_MOST, notedOut, withSwapped } from "../sketch/repeat";
+import { applyRepeats, REPEAT_MOST, REPEAT_PREFIX, makeBlock, notedOut, placeBlock, withSwapped } from "../sketch/repeat";
 import { gridOutlines, qrModules, type QrLevel } from "../sketch/qrOutline";
 import { nacaPoints } from "../sketch/airfoil";
 import { isoSnap, offsetSides, openEndCount, parsePointList, pastedCurves, patternAlong, polarSnap, arcSlotCurves, bisectorLine, lineThrough, sketchReport, smallGaps, spiralPoints, splineAddPoint, splineRemovePoint, splineReverse, splineSimplify, tangentCircle, tangentLine } from "../sketch/sketchExtras";
@@ -98,6 +98,8 @@ import { pickFile } from "../io/insert";
 import { sketchApart, type Clip, type ClipSketch } from "../doc/clip";
 import { edgeRefOf, edgesOfFace, hitToSel, sourceFrame, sourcesOf, type AppContext, type Sel, type Tool } from "./tool";
 import { showGuide } from "../ui/toolDemo";
+import { projectOnto } from "../sketch/projectOnto";
+import { revolveProfile } from "../sketch/revolveProfile";
 import { remembering } from "../ui/repeat";
 import { openPlot } from "../ui/plot";
 import { printBody, printExtents } from "../sketch/sketchPrint";
@@ -822,6 +824,7 @@ export class SketchTool implements Tool {
     this.clearQuick();
     this.closePickBox();
     this.dropOffsetGrip();
+    this.dropTanGrips();
     this.regionArrow?.handle.dispose();
     this.regionArrow = null;
     this.regionQuick?.dispose();
@@ -1123,6 +1126,239 @@ export class SketchTool implements Tool {
    */
   /** A spline being edited: the next tap on it adds a point there, or takes away the point nearest. */
   private splineEdit: { id: string; how: "add" | "remove" } | null = null;
+
+  /** Project onto a body: onto the far side (seen from behind the sketch) rather than the near one. */
+  private projFar = false;
+
+  /** Select's panel, curves picked and a body shown: carry them onto its surface. */
+  private projectItems(): PanelItem[] {
+    if (!this.plane || !this.selected.size || !this.app.view.shownBodies.length) return [];
+    const picked = this.entities.filter((e) => this.selected.has(e.id));
+    if (!picked.length || picked.some((e) => e.kind === "spline" && (!!e.z || !!e.on))) return [];
+    return [
+      // One line: the outline the bodies sweep spinning round it (a lathe's profile).
+      ...(picked.length === 1 && picked[0].kind === "line" ? [{ type: "button", label: "Revolve profile round this line", icon: "revolve", onClick: () => this.revolveProfileOf(picked[0].id) } as PanelItem] : []),
+      { type: "button", label: "Project onto the body", icon: "project", onClick: () => this.projectOntoBody() } as PanelItem,
+      { type: "toggle", label: "Onto its far side", value: this.projFar, onChange: () => void (this.projFar = !this.projFar) } as PanelItem,
+    ];
+  }
+
+  /**
+   * The curves picked, carried along the sketch's normal onto the bodies shown (curved faces too): new splines through
+   * space on their surface; the curves themselves become construction (they stay, to change and project again).
+   */
+  private projectOntoBody(): void {
+    const plane = this.plane;
+    if (!plane) return;
+    const picked = this.entities.filter((e) => this.selected.has(e.id));
+    const view = this.app.view;
+    const meshes = view.shownBodies.flatMap((id) => {
+      const b = view.body(id);
+      return b ? [{ positions: b.positions, indices: b.indices }] : [];
+    });
+    const r = projectOnto(picked, plane, meshes, { top: !this.projFar, step: 0.5, newId: uid });
+    if (!r.curves.length) return this.app.ui.toast("Nothing under them: the curves miss every body shown");
+    const ids = new Set(picked.map((e) => e.id));
+    this.commit([...this.entities.map((e) => (ids.has(e.id) ? { ...e, construction: true } : e)), ...r.curves]);
+    this.selected = new Set(r.curves.map((e) => e.id));
+    this.selectionChanged();
+    this.app.ui.toast(`${r.curves.length} ${r.curves.length === 1 ? "curve" : "curves"} on the body${r.missed ? `; ${r.missed} missed it` : ""}: a path for a sweep or a guide for a loft`);
+  }
+
+  /** The outline the shown bodies sweep spinning round the line picked: drawn on the side they are on, closed along it. */
+  private revolveProfileOf(id: string): void {
+    const plane = this.plane;
+    const ln = this.entities.find((e) => e.id === id);
+    if (!plane || ln?.kind !== "line") return;
+    const view = this.app.view;
+    const meshes = view.shownBodies.flatMap((b) => {
+      const m = view.body(b);
+      return m ? [{ positions: m.positions, indices: m.indices }] : [];
+    });
+    const r = revolveProfile(meshes, plane, ln.a, ln.b);
+    if (!r || r.points.length < 3) return this.app.ui.toast("No body to take a profile of");
+    const prof: SketchEntity = { id: uid(), kind: "polyline", points: r.points, closed: true };
+    this.commit([...this.entities.map((e) => (e.id === id ? { ...e, construction: true } : e)), prof]);
+    this.selected = new Set([prof.id]);
+    this.selectionChanged();
+    this.app.ui.toast(`Revolve profile: reaches ${trimNum(toDisplay(r.reach))} from the line over ${trimNum(toDisplay(r.to - r.from))}. Revolve it round the same line`);
+  }
+
+  /** A block waiting for the tap that places its next copy (its id). */
+  private blockPlace: string | null = null;
+  /** How far each new copy of a block is turned (degrees). */
+  private blockRot = 0;
+
+  /** The block a curve is of (an original or a copy), if any. */
+  private blockOf(id: string): SketchRepeat | undefined {
+    return this.sketch?.repeats?.find((r) => r.kind === "place" && (r.src.includes(id) || id.startsWith(`${REPEAT_PREFIX}${r.id}-`)));
+  }
+
+  /** Select's panel: make the curves picked a block, or place / take apart the block they are of. */
+  private blockItems(): PanelItem[] {
+    const ids = [...this.selected];
+    if (!ids.length || ids.some((id) => id.startsWith("bnd-") || id.startsWith("lnk-"))) return [];
+    const b = this.blockOf(ids[0]);
+    if (b && ids.every((id) => this.blockOf(id)?.id === b.id)) {
+      const waiting = this.blockPlace === b.id;
+      return [
+        { type: "button", label: waiting ? "Place a copy: tap where it goes" : "Place a copy", icon: "copy", onClick: () => this.startBlockPlace(b.id) } as PanelItem,
+        { type: "number", label: "Copy turned by", value: this.blockRot, kind: "angle", onInput: (v: number) => void (this.blockRot = v) } as PanelItem,
+        { type: "button", label: "Take the block apart", icon: "trash", onClick: () => this.explodeBlock(b.id) } as PanelItem,
+      ];
+    }
+    if (ids.some((id) => id.startsWith(REPEAT_PREFIX) || this.sketch?.repeats?.some((r) => r.src.includes(id)))) return [];
+    return [{ type: "button", label: "Make a block", icon: "copy", onClick: () => this.makeBlockOfPicked() } as PanelItem];
+  }
+
+  /** The curves picked as a block: placed by the middle of their box; Place a copy then puts copies that follow them. */
+  private makeBlockOfPicked(): void {
+    const src = this.entities.filter((e) => this.selected.has(e.id));
+    if (!src.length) return;
+    const [lo, hi] = boundsOf(src.flatMap((e) => entityPolylines(e).flat()));
+    const base: Vec2 = Number.isFinite(lo[0]) ? [Math.round(((lo[0] + hi[0]) / 2) * 1e6) / 1e6, Math.round(((lo[1] + hi[1]) / 2) * 1e6) / 1e6] : [0, 0];
+    const n = (this.sketch?.repeats ?? []).filter((r) => r.kind === "place").length + 1;
+    const rep = makeBlock(uid(), `Block ${n}`, src.map((e) => e.id), base);
+    this.commit(this.entities, this.constraints, [], undefined, [...(this.sketch?.repeats ?? []), rep]);
+    this.blockPlace = rep.id;
+    this.app.ui.toast(`${rep.name}: tap where a copy goes. Change one, and every copy changes`);
+    this.selectionChanged();
+  }
+
+  private startBlockPlace(id: string): void {
+    this.blockPlace = this.blockPlace === id ? null : id;
+    if (this.blockPlace) this.app.ui.toast("Tap where the copy goes (its middle)");
+    this.selectionChanged();
+  }
+
+  /** The tap that places a block's copy (its middle there, turned by Copy turned by): done here (true) or not for it. */
+  private tapBlockPlace(p: ToolPointer): boolean {
+    const id = this.blockPlace;
+    if (!id) return false;
+    const r = this.sketch?.repeats?.find((x) => x.id === id);
+    if (!r) return void (this.blockPlace = null), false;
+    const at = this.snap(p)?.uv ?? this.uvAt(p);
+    if (!at) return true;
+    const next = placeBlock(r, [at[0], at[1]], this.blockRot);
+    const repeats = (this.sketch?.repeats ?? []).map((x) => (x.id === id ? next : x));
+    const made = applyRepeats(this.entities, this.constraints, repeats, true);
+    this.commit(made?.entities ?? this.entities, made?.constraints ?? this.constraints, [], undefined, repeats);
+    this.app.ui.toast(`${next.name ?? "Block"}: ${next.places!.length} ${next.places!.length === 1 ? "copy" : "copies"}. Tap again for another, Esc to stop`);
+    this.selectionChanged();
+    return true;
+  }
+
+  /** A block no more: its copies stay where they are, as curves of their own. */
+  private explodeBlock(id: string): void {
+    const repeats = (this.sketch?.repeats ?? []).filter((r) => r.id !== id);
+    const cs = this.constraints.filter((c) => !c.id.startsWith(`rpc-${id}-`));
+    this.blockPlace = null;
+    this.commit(this.entities, cs, [], undefined, repeats);
+    this.app.ui.toast("Taken apart: each copy is curves of its own now");
+    this.selectionChanged();
+  }
+
+  /** The direction handles of the one spline picked (through its points, with handles on): a dot at each tip. */
+  private tanGrips: { id: string; dots: { i: number; h: Handle }[]; lines: Line[]; drag: number | null } | null = null;
+
+  private dropTanGrips(): void {
+    const g = this.tanGrips;
+    if (!g) return;
+    g.dots.forEach((d) => d.h.dispose());
+    for (const l of g.lines) {
+      l.removeFromParent();
+      l.geometry.dispose();
+      (l.material as LineBasicMaterial).dispose();
+    }
+    this.tanGrips = null;
+  }
+
+  /** Dots at the tips of the picked spline's handles, a thin line to each from its point (none: nothing picked). */
+  private placeTanGrips(): void {
+    const one = this.kind === "select" && this.phase === "draw" && this.plane && this.selected.size === 1 ? this.entities.find((x) => this.selected.has(x.id)) : undefined;
+    const e = one?.kind === "spline" && one.mode === "fit" && one.handles?.some((h) => h) ? one : undefined;
+    const keep = this.tanGrips?.drag ?? null;
+    if (!e || !this.plane) return this.dropTanGrips();
+    const plane = this.plane;
+    const w = (uv: Vec2) => sketchToWorld(plane, uv, 0.02).toArray() as Vec3;
+    const want = e.handles!.flatMap((h, i) => (h ? [i] : []));
+    if (!this.tanGrips || this.tanGrips.id !== e.id || this.tanGrips.dots.map((d) => d.i).join() !== want.join()) {
+      this.dropTanGrips();
+      this.tanGrips = { id: e.id, dots: want.map((i) => ({ i, h: new Handle(this.app.view, "dot", 22) })), lines: [], drag: keep };
+    }
+    const g = this.tanGrips;
+    for (const l of g.lines) {
+      l.removeFromParent();
+      l.geometry.dispose();
+      (l.material as LineBasicMaterial).dispose();
+    }
+    g.lines = [];
+    for (const d of g.dots) {
+      const at = e.points[d.i];
+      const h = e.handles![d.i]!;
+      const tip: Vec2 = [at[0] + h[0], at[1] + h[1]];
+      d.h.set(w(tip), [0, 0, 1]);
+      // (Both ways from the point: the curve comes in along the same line it leaves by.)
+      const back: Vec2 = [at[0] - h[0], at[1] - h[1]];
+      const line = new Line(new BufferGeometry().setFromPoints([back, at, tip].map((q) => sketchToWorld(plane, q, 0.02))), new LineBasicMaterial({ color: 0x7fb2ff, depthTest: false, transparent: true, opacity: 0.8 }));
+      line.renderOrder = 12;
+      this.app.view.overlay.add(line);
+      g.lines.push(line);
+    }
+    this.app.view.requestRender();
+  }
+
+  /** A handle's tip dragged: the curve leaves that point towards it (the farther, the more firmly). */
+  private dragTanGrip(p: ToolPointer): void {
+    const g = this.tanGrips;
+    const uv = this.uvAt(p);
+    if (!g || g.drag === null || !uv || !this.sketchId) return;
+    const e = this.entities.find((x) => x.id === g.id);
+    if (e?.kind !== "spline" || !e.handles) return;
+    const at = e.points[g.drag];
+    const h: Vec2 = [uv[0] - at[0], uv[1] - at[1]];
+    if (Math.hypot(h[0], h[1]) < 1e-6) return;
+    const i = g.drag;
+    const next = this.entities.map((x) => (x.id === e.id && x.kind === "spline" ? { ...x, handles: x.handles!.map((q, j) => (j === i ? h : q)) } : x));
+    const id = this.sketchId;
+    this.app.store.transient((doc) => {
+      const f = doc.features.find((x) => x.id === id);
+      if (f?.type === "sketch") f.entities = next;
+    });
+    const deg = (Math.atan2(h[1], h[0]) * 180) / Math.PI;
+    this.app.ui.setLabel(p.x, p.y, `${trimNum(toDisplay(Math.hypot(h[0], h[1]) * 3))} · ${trimNum(Math.round(deg * 10) / 10)}°`);
+    this.placeTanGrips();
+  }
+
+  /** Direction handles on (each at the way the curve already goes there) or off (the curve's own way everywhere). */
+  private toggleHandles(id: string): void {
+    const e = this.entities.find((x) => x.id === id);
+    if (e?.kind !== "spline" || e.mode !== "fit") return;
+    if (e.handles?.some((h) => h)) {
+      const { handles: _h, ...plain } = e;
+      void _h;
+      this.commit(this.entities.map((x) => (x.id === id ? (plain as SketchEntity) : x)));
+      this.app.ui.toast("Direction handles off: the curve goes its own way at each point");
+    } else {
+      const d = { points: e.points, closed: e.closed, mode: e.mode, ...(e.ends ? { ends: e.ends } : {}) };
+      const handles = e.points.map((_, i): Vec2 => ownHandle(d, i));
+      this.commit(this.entities.map((x) => (x.id === id ? { ...e, handles } : x)));
+      this.app.ui.toast("Direction handles on: drag a dot to turn the curve at its point");
+    }
+    this.selectionChanged();
+  }
+
+  /** A control-point spline made of degree 5 (smoother: curvature changes smoothly too) or back to 3. */
+  private toggleDegree(id: string): void {
+    const e = this.entities.find((x) => x.id === id);
+    if (e?.kind !== "spline" || e.mode !== "control") return;
+    const { degree: _d, ...cubic } = e;
+    void _d;
+    const next = (e.degree === 5 ? cubic : { ...e, degree: 5 }) as SketchEntity;
+    this.commit(this.entities.map((x) => (x.id === id ? next : x)));
+    this.app.ui.toast(e.degree === 5 ? "Degree 3 (cubic)" : "Degree 5: smoother, its curvature changes smoothly too");
+    this.selectionChanged();
+  }
 
   private startSplineEdit(id: string, how: "add" | "remove"): void {
     this.splineEdit = this.splineEdit?.id === id && this.splineEdit.how === how ? null : { id, how };
@@ -3172,6 +3408,8 @@ export class SketchTool implements Tool {
               ...angle,
               ...this.constraintChips(),
               { type: "button", label: "Construction", icon: "construction", onClick: () => this.toggleConstruction() },
+              ...this.blockItems(),
+              ...this.projectItems(),
               { type: "button", label: "Delete", icon: "trash", onClick: () => this.deleteSelected() },
             ],
           });
@@ -3442,6 +3680,11 @@ export class SketchTool implements Tool {
     // The offset's double arrow, grabbed: this drag sets how far it goes (and to which side).
     if (this.offsetGrip?.arrows.some((h) => h.hit(p))) return (this.offsetGrip.dragging = true);
     if (this.kind === "patternLinear" && this.startPatternDrag(p)) return true;
+    // A spline's direction handle grabbed: this drag turns and stretches it.
+    if (this.kind === "select" && this.tanGrips) {
+      const g = this.tanGrips.dots.find((d) => d.h.hit(p));
+      if (g) return (this.tanGrips.drag = g.i), true;
+    }
     // Drags (the gimbal's too) start once the pointer moves (dragStart): a
     // gimbal grabbed on the press took every tap near it - with a point picked
     // by mistake, Move/Rotate could select nothing (Apply (0)).
@@ -3492,6 +3735,7 @@ export class SketchTool implements Tool {
 
   drag(p: ToolPointer): void {
     if (this.offsetGrip?.dragging) return this.dragOffset(p);
+    if (this.tanGrips?.drag !== undefined && this.tanGrips.drag !== null) return this.dragTanGrip(p);
     if (this.swipe) {
       // Along the way from the last spot (a quick swipe skips over thin curves otherwise).
       const { x, y } = this.swipe.last;
@@ -3559,6 +3803,11 @@ export class SketchTool implements Tool {
       this.refreshGimbal();
     }
     if (this.offsetGrip) this.offsetGrip.dragging = false;
+    if (this.tanGrips && this.tanGrips.drag !== null) {
+      this.tanGrips.drag = null;
+      this.app.store.cancelLive();
+      this.placeTanGrips();
+    }
     this.arcBend = null;
     // The first point was being dragged out: it isn't placed either. (The line and the hint say so: they kept saying
     // the centre was placed, with a Values button for a circle that had no centre.)
@@ -3642,6 +3891,13 @@ export class SketchTool implements Tool {
   }
 
   up(p: ToolPointer): void {
+    if (this.tanGrips && this.tanGrips.drag !== null) {
+      this.tanGrips.drag = null;
+      // Kept: one step for the whole drag.
+      const e = this.entities.find((x) => x.id === this.tanGrips?.id);
+      if (e) this.commit(this.entities);
+      return this.placeTanGrips();
+    }
     if (this.offsetGrip?.dragging) {
       this.offsetGrip.dragging = false;
       // (The line at the bottom shows the distance it was left at.)
@@ -5002,6 +5258,7 @@ export class SketchTool implements Tool {
     // a tap through it on the drawing (it picked the shape under it, its outline lit blue).
     // (A spline's Add point / Remove point waiting for its tap: that tap, not the gimbal over the spline.)
     if (this.kind === "select" && this.splineEdit && this.tapSplineEdit(p)) return;
+    if (this.kind === "select" && this.blockPlace && this.tapBlockPlace(p)) return;
     if (this.phase === "draw" && this.gimbal?.hit(p) && (this.selected.size || this.selPts.length)) {
       if (this.kind === "select") this.setKind("move");
       return;
@@ -8456,6 +8713,7 @@ export class SketchTool implements Tool {
   private tapSelect(p: ToolPointer, count = 1): void {
     if (this.selConstraint) this.deselectConstraint();
     if (this.kind === "select" && this.tapSplineEdit(p)) return;
+    if (this.kind === "select" && this.tapBlockPlace(p)) return;
     // The selection filter holds in a sketch too (Select): its curves, its points (centres), its shapes.
     const flt = this.kind === "select" ? settings.value.selFilter : null;
     // Points can be picked in the Select tool (for constraints and dragging) - but a
@@ -8787,6 +9045,7 @@ export class SketchTool implements Tool {
     this.updatePanel();
     this.refreshPreview();
     this.refreshConstraintUI();
+    this.placeTanGrips();
     if (this.wantsCentre) this.setHint(CENTRE_HINT[this.kind as "rotate" | "patternCircular"]);
     // (What is picked says what to do with it.)
     else if (this.kind === "select" && this.phase === "draw") this.setHint();
@@ -8794,6 +9053,7 @@ export class SketchTool implements Tool {
 
   private clearSelection(): void {
     this.splineEdit = null;
+    this.blockPlace = null;
     this.selected.clear();
     this.selPts = [];
     this.selectionChanged();
@@ -10437,6 +10697,8 @@ export class SketchTool implements Tool {
             { type: "button", label: this.splineEdit?.id === id && this.splineEdit.how === "add" ? "Add point: tap the spline" : "Add point", icon: "point", onClick: () => this.startSplineEdit(id, "add") } as PanelItem,
             { type: "button", label: this.splineEdit?.id === id && this.splineEdit.how === "remove" ? "Remove point: tap the point" : "Remove point", icon: "trash", onClick: () => this.startSplineEdit(id, "remove") } as PanelItem,
             { type: "button", label: "Reverse direction", icon: "mirror", onClick: () => this.reverseSpline(id) } as PanelItem,
+            ...(e.mode === "fit" ? [{ type: "toggle", label: "Direction handles", icon: "spline", value: !!e.handles?.some((h) => h), onChange: () => this.toggleHandles(id) } as PanelItem] : []),
+            ...(e.mode === "control" ? [{ type: "toggle", label: "Degree 5 (smoother)", icon: "spline", value: e.degree === 5, onChange: () => this.toggleDegree(id) } as PanelItem] : []),
             ...(e.mode === "fit" && e.points.length > 3
               ? [
                   { type: "number", label: "Tolerance", value: memory.fitTol, kind: "length", min: 0.001, onInput: (v: number) => void (memory.fitTol = Math.max(0.001, v)) } as PanelItem,
@@ -10445,6 +10707,8 @@ export class SketchTool implements Tool {
               : []),
           ]
         : []),
+      ...this.blockItems(),
+      ...this.projectItems(),
       { type: "button", label: "Delete", icon: "trash", onClick: () => this.deleteSelected() },
     );
     this.app.ui.showPanel({ title: titleOf(e.kind as Kind), items, onDone: () => this.clearSelection() });

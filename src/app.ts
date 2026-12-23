@@ -1145,6 +1145,8 @@ export class App implements AppContext {
         "-",
         { label: "Copy", run: () => void this.copyThese(row.isBody ? [row.id] : [], row.isSketch ? [row.id] : []) },
         { label: "Create Component", run: () => void this.makeComponent([row.id]) },
+        // One sketch, several parts: each closed shape of it a component of its own, all following the sketch.
+        ...(row.isSketch ? [{ label: "Components from this sketch…", run: () => void this.componentsFromSketch(row.id) }] : []),
       );
     if (clipboard()) rows.push({ label: `Paste (${clipSize(clipboard()!)})`, run: () => this.paste() });
     rows.push(
@@ -4396,6 +4398,38 @@ export class App implements AppContext {
   }
 
   /** A component of these bodies and sketches (or of those picked): one Items folder, copied and pasted as one. */
+  /**
+   * A master sketch: each closed shape of it extruded into a body of its own, in a component of its own. They all use
+   * the sketch, so a change to it (a size, a variable) goes to every one of them.
+   */
+  async componentsFromSketch(sketchId: string): Promise<void> {
+    const v = await this.ui.dialog("Components from this sketch", [
+      { key: "name", label: "Name", value: tr("Part") },
+      { key: "distance", label: "Thickness", value: "5" },
+    ]);
+    if (!v) return;
+    const distance = evaluate(v.distance, "length");
+    if (distance === null || !(Math.abs(distance) > 0)) return this.ui.toast("The thickness has to be a length other than 0");
+    const { componentsFromSketch } = await import("./doc/masterSketch");
+    let made;
+    try {
+      let k = 0;
+      made = componentsFromSketch(this.store.doc, sketchId, { distance, name: v.name.trim() || tr("Part"), newId: (kind) => (kind === "folder" ? `folder-${Date.now().toString(36)}-${k++}` : this.store.newIdentity("extrude").id) });
+    } catch (e) {
+      return this.ui.toast(String((e as Error).message ?? e) === "the sketch has no closed shape" ? "The sketch has no closed shape to make a part of" : String(e));
+    }
+    const ids = new Set(made.features.map((f) => f.id));
+    this.store.commit((d) => {
+      const at = d.features.findIndex((f) => f.id === sketchId);
+      // (Right after the sketch, before what came after it: each part follows the sketch, and nothing else.)
+      let end = at;
+      while (end + 1 < d.features.length && ids.has(d.features[end + 1].id)) end++;
+      d.features.splice(end + 1, 0, ...made.features);
+      d.folders = [...(d.folders ?? []), ...made.folders];
+    });
+    this.ui.toast(`${made.folders.length} ${made.folders.length === 1 ? "component" : "components"} from one sketch: change the sketch, and they all change`);
+  }
+
   async makeComponent(ids?: string[]): Promise<void> {
     let items = ids ?? [];
     if (!items.length) {

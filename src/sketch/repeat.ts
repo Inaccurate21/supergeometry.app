@@ -55,6 +55,36 @@ export function withSwapped(r: SketchRepeat, swap: (id: string) => string[] | un
   return { ...r, src: [...new Set(r.src.flatMap((s) => swap(s) ?? [s]))], ...(out ? { out: [...new Set(out)] } : {}) };
 }
 
+/**
+ * Copy k of a block (1: its first place) as one motion the pattern link knows: a shift (`at`: by how much), or a turn
+ * of `turn` degrees round `at` - any move with a turn in the plane is a turn round some point.
+ */
+export function placeMotion(r: SketchRepeat, k: number): { at: [number, number]; turn: number } | null {
+  const pl = r.places?.[k - 1];
+  const b = r.base ?? [0, 0];
+  if (!pl) return null;
+  const t = ((((pl.rot % 360) + 540) % 360) - 180) * (Math.PI / 180);
+  if (Math.abs(t) < 1e-9) return { at: [pl.at[0] - b[0], pl.at[1] - b[1]], turn: 0 };
+  // The point c that turning b round by t brings to pl.at: (I - R)c = at - R b.
+  const [cs, sn] = [Math.cos(t), Math.sin(t)];
+  const rx = pl.at[0] - (cs * b[0] - sn * b[1]);
+  const ry = pl.at[1] - (sn * b[0] + cs * b[1]);
+  const [a11, a12, a21, a22] = [1 - cs, sn, -sn, 1 - cs];
+  const det = a11 * a22 - a12 * a21;
+  return { at: [(a22 * rx - a12 * ry) / det, (a11 * ry - a21 * rx) / det], turn: (t * 180) / Math.PI };
+}
+
+/** A new block of these curves, placed by `base` (no copies yet). */
+export function makeBlock(id: string, name: string, src: string[], base: [number, number]): SketchRepeat {
+  return { id, kind: "place", name, src, base, places: [], count: 1, countExpr: "1" };
+}
+
+/** The block with one more copy, its base point at `at`, turned `rot` degrees. */
+export function placeBlock(r: SketchRepeat, at: [number, number], rot = 0): SketchRepeat {
+  const places = [...(r.places ?? []), { at, rot }];
+  return { ...r, places, count: places.length + 1, countExpr: String(places.length + 1) };
+}
+
 /** The pattern's copies and their links, for its originals as they are now. */
 export function repeatCurves(entities: SketchEntity[], r: SketchRepeat): { curves: SketchEntity[]; links: SketchConstraint[] } {
   // (Each copy named by its original's place in the pattern's list, also when one before it was deleted: the copies
@@ -69,9 +99,17 @@ export function repeatCurves(entities: SketchEntity[], r: SketchRepeat): { curve
     src.forEach((e, i) => {
       if (!e || r.out?.includes(`${k}-${e.id}`)) return;
       const id = `${REPEAT_PREFIX}${r.id}-${k}-${i}`;
+      const base = { id: `${LINK_PREFIX}${r.id}-${k}-${i}`, type: "pattern" as const, curves: [e.id, id], ...(e.kind === "ellipse" ? { lean: true } : {}) };
+      if (r.kind === "place") {
+        const m = placeMotion(r, k);
+        if (!m) return;
+        const xf = m.turn ? rotateXf(m.at, (m.turn * Math.PI) / 180) : translateXf(m.at[0], m.at[1]);
+        curves.push({ ...transformEntity(e, xf, true), id });
+        links.push(m.turn ? { ...base, turn: true, at: m.at, value: m.turn } : { ...base, at: m.at });
+        return;
+      }
       const xf = r.kind === "linear" ? translateXf(r.step![0] * k, r.step![1] * k) : rotateXf(r.at!, (turn * k * Math.PI) / 180);
       curves.push({ ...transformEntity(e, xf, true), id });
-      const base = { id: `${LINK_PREFIX}${r.id}-${k}-${i}`, type: "pattern" as const, curves: [e.id, id], ...(e.kind === "ellipse" ? { lean: true } : {}) };
       links.push(r.kind === "linear" ? { ...base, at: [r.step![0] * k, r.step![1] * k] } : { ...base, turn: true, at: r.at!, value: turn * k });
     });
   }

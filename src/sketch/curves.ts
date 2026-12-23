@@ -18,6 +18,10 @@ export interface SplineDef {
   mode: "fit" | "control";
   /** Lead points past an open spline's ends (see the entity's `ends`). */
   ends?: [Vec2 | null, Vec2 | null];
+  /** A control-point curve of degree 5 (see the entity's `degree`). */
+  degree?: 5;
+  /** Direction handles at its points (see the entity's `handles`). */
+  handles?: (Vec2 | null)[];
 }
 
 export const SPLINE_PER_SPAN = 16;
@@ -90,7 +94,7 @@ export function entityPrims(e: SketchEntity): Prim[] {
     case "ellipse":
       return [{ t: "ellipse", c: e.center, rx: e.rx, ry: e.ry, rot: e.rotation, a0: e.sweep === undefined ? 0 : (e.a0 ?? 0), sweep: e.sweep ?? TAU, src }];
     case "spline":
-      return [{ t: "spline", pts: splinePoints(e.points, e.closed, e.mode, SPLINE_PER_SPAN, e.ends), closed: e.closed && e.points.length > 2, src, ...(e.points.length > 2 || (e.ends && !e.closed) ? { ctrl: { points: e.points, closed: e.closed, mode: e.mode, ...(e.ends ? { ends: e.ends } : {}) } } : {}) }];
+      return [{ t: "spline", pts: splinePoints(e.points, e.closed, e.mode, SPLINE_PER_SPAN, e.ends, e), closed: e.closed && e.points.length > 2, src, ...(e.points.length > 2 || (e.ends && !e.closed) || hasHandles(e) ? { ctrl: { points: e.points, closed: e.closed, mode: e.mode, ...(e.ends ? { ends: e.ends } : {}), ...(e.degree === 5 && e.mode === "control" ? { degree: 5 as const } : {}), ...(hasHandles(e) ? { handles: e.handles } : {}) } } : {}) }];
     case "rect":
     case "polygon":
     case "polyline": {
@@ -208,18 +212,16 @@ export function arcFrom3(a: Vec2, m: Vec2, b: Vec2): { c: Vec2; r: number; a0: n
  * Densely sampled spline. "fit" passes through the points (centripetal
  * Catmull-Rom); "control" treats them as B-spline control points.
  */
-export function splinePoints(pts: Vec2[], closed: boolean, mode: "fit" | "control", perSpan = 16, ends?: [Vec2 | null, Vec2 | null]): Vec2[] {
+export function splinePoints(pts: Vec2[], closed: boolean, mode: "fit" | "control", perSpan = 16, ends?: [Vec2 | null, Vec2 | null], more?: { degree?: 5; handles?: (Vec2 | null)[] }): Vec2[] {
   if (pts.length < 2) return pts.slice();
-  if (pts.length === 2 && (closed || !ends)) return [pts[0], pts[1]];
+  const handles = more && mode === "fit" && more.handles?.some((h) => h) ? more.handles : undefined;
+  if (pts.length === 2 && (closed || !ends) && !handles) return [pts[0], pts[1]];
   const n = pts.length;
-  const get = (i: number): Vec2 => pointAt(pts, i, closed, mode, ends);
   const spans = closed ? n : n - 1;
+  const d: SplineDef = { points: pts, closed, mode, ...(ends ? { ends } : {}), ...(more?.degree === 5 && mode === "control" ? { degree: 5 as const } : {}), ...(handles ? { handles } : {}) };
   const out: Vec2[] = [];
   for (let s = 0; s < spans; s++) {
-    for (let k = 0; k < perSpan; k++) {
-      const u = k / perSpan;
-      out.push(mode === "fit" ? catmull(get(s - 1), get(s), get(s + 1), get(s + 2), u) : bspline(get(s - 1), get(s), get(s + 1), get(s + 2), u));
-    }
+    for (let k = 0; k < perSpan; k++) out.push(splineSpanAt(d, s, k / perSpan));
   }
   if (closed) out.push(out[0]);
   else out.push(pts[n - 1]);
@@ -229,7 +231,82 @@ export function splinePoints(pts: Vec2[], closed: boolean, mode: "fit" | "contro
 /** Exact point on span `s` of a spline (each span is one cubic), u in [0, 1]. */
 export function splineSpanAt(d: SplineDef, s: number, u: number): Vec2 {
   const get = (i: number): Vec2 => pointAt(d.points, i, d.closed, d.mode, d.ends);
+  if (d.mode === "control" && d.degree === 5 && d.points.length > 2) return deBoor(d.points, d.closed, 5, (s + u) / splineSpans(d));
+  if (d.mode === "fit" && d.handles) {
+    const n = d.points.length;
+    const i0 = d.closed ? ((s % n) + n) % n : s;
+    const i1 = d.closed ? (i0 + 1) % n : s + 1;
+    const h0 = d.handles[i0];
+    const h1 = d.handles[i1];
+    if (h0 || h1) {
+      // A piece with a handle at either end: a cubic from its handles (the curve's own way at an end without one).
+      const own = (at: 0 | 1): Vec2 => {
+        const e = 1e-5;
+        const f = (x: number) => catmull(get(s - 1), get(s), get(s + 1), get(s + 2), x);
+        const [a, b] = at === 0 ? [f(0), f(e)] : [f(1 - e), f(1)];
+        return [(b[0] - a[0]) / e, (b[1] - a[1]) / e];
+      };
+      const p0 = get(s), p1 = get(s + 1);
+      const m0: Vec2 = h0 ? [3 * h0[0], 3 * h0[1]] : own(0);
+      const m1: Vec2 = h1 ? [3 * h1[0], 3 * h1[1]] : own(1);
+      const u2 = u * u, u3 = u2 * u;
+      const a = 2 * u3 - 3 * u2 + 1, b = u3 - 2 * u2 + u, c = -2 * u3 + 3 * u2, e = u3 - u2;
+      return [a * p0[0] + b * m0[0] + c * p1[0] + e * m1[0], a * p0[1] + b * m0[1] + c * p1[1] + e * m1[1]];
+    }
+  }
   return d.mode === "fit" ? catmull(get(s - 1), get(s), get(s + 1), get(s + 2), u) : bspline(get(s - 1), get(s), get(s + 1), get(s + 2), u);
+}
+
+/**
+ * The way the curve leaves point i of a spline through its points, as a handle (a third of the first derivative):
+ * its handle if it has one, else the curve's own way there. What a handle starts at when it is put on.
+ */
+export function ownHandle(d: SplineDef, i: number): Vec2 {
+  const spans = splineSpans(d);
+  const e = 1e-5;
+  // Leaving from the piece that starts at i (or, the last point of an open one, the piece ending there).
+  const [s, u0] = i < spans ? [i, 0] : [spans - 1, 1 - e];
+  const a = splineSpanAt(d, s, u0);
+  const b = splineSpanAt(d, s, u0 + e);
+  return [(b[0] - a[0]) / e / 3, (b[1] - a[1]) / e / 3];
+}
+
+/** Whether a spline has any direction handle set. */
+export function hasHandles(e: { kind: string; mode?: string; handles?: (Vec2 | null)[] }): boolean {
+  return e.kind === "spline" && e.mode === "fit" && !!e.handles?.some((h) => h);
+}
+
+/**
+ * A B-spline of degree `p` by its control points at t in [0, 1]: open ones clamped (from the first point to the last,
+ * heading towards their neighbours), closed ones periodic. Fewer points than p + 1: the degree they allow.
+ */
+export function deBoor(pts: Vec2[], closed: boolean, p: number, t: number): Vec2 {
+  const n0 = pts.length;
+  if (closed) {
+    // Periodic: the first p points again after the last, uniform knots, the run over one turn.
+    const ctrl = [...pts, ...pts.slice(0, p)];
+    const knots = Array.from({ length: ctrl.length + p + 1 }, (_, i) => i);
+    const x = p + (((t % 1) + 1) % 1) * n0;
+    return evalDeBoor(ctrl, knots, p, x);
+  }
+  const deg = Math.min(p, n0 - 1);
+  const inner = n0 - deg - 1;
+  const knots = [...Array(deg + 1).fill(0), ...Array.from({ length: inner }, (_, i) => (i + 1) / (inner + 1)), ...Array(deg + 1).fill(1)];
+  return evalDeBoor(pts, knots, deg, Math.min(1, Math.max(0, t)));
+}
+function evalDeBoor(ctrl: Vec2[], knots: number[], p: number, x: number): Vec2 {
+  // The knot span holding x (the last one for its end).
+  let k = p;
+  while (k < ctrl.length - 1 && x >= knots[k + 1]) k++;
+  const d: Vec2[] = Array.from({ length: p + 1 }, (_, j) => [...ctrl[j + k - p]] as Vec2);
+  for (let r = 1; r <= p; r++)
+    for (let j = p; j >= r; j--) {
+      const i = j + k - p;
+      const den = knots[i + p - r + 1] - knots[i];
+      const a = den ? (x - knots[i]) / den : 0;
+      d[j] = [(1 - a) * d[j - 1][0] + a * d[j][0], (1 - a) * d[j - 1][1] + a * d[j][1]];
+    }
+  return d[p];
 }
 
 /** Number of cubic spans of a spline. */
