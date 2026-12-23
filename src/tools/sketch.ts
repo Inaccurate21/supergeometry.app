@@ -1129,6 +1129,8 @@ export class SketchTool implements Tool {
 
   /** Project onto a body: onto the far side (seen from behind the sketch) rather than the near one. */
   private projFar = false;
+  /** Which way the curves go onto the body: the sketch's normal, along a world axis, or to the nearest point. */
+  private projWay: "normal" | "x" | "y" | "z" | "nearest" = "normal";
 
   /** Select's panel, curves picked and a body shown: carry them onto its surface. */
   private projectItems(): PanelItem[] {
@@ -1139,7 +1141,21 @@ export class SketchTool implements Tool {
       // One line: the outline the bodies sweep spinning round it (a lathe's profile).
       ...(picked.length === 1 && picked[0].kind === "line" ? [{ type: "button", label: "Revolve profile round this line", icon: "revolve", onClick: () => this.revolveProfileOf(picked[0].id) } as PanelItem] : []),
       { type: "button", label: "Project onto the body", icon: "project", onClick: () => this.projectOntoBody() } as PanelItem,
-      { type: "toggle", label: "Onto its far side", value: this.projFar, onChange: () => void (this.projFar = !this.projFar) } as PanelItem,
+      {
+        type: "choice",
+        label: "Projected",
+        list: true,
+        options: [
+          { id: "normal", label: "Square to the sketch" },
+          { id: "x", label: "Along X" },
+          { id: "y", label: "Along Y" },
+          { id: "z", label: "Along Z" },
+          { id: "nearest", label: "To the nearest point" },
+        ],
+        value: this.projWay,
+        onChange: (id) => ((this.projWay = id as typeof this.projWay), this.updatePanel()),
+      } as PanelItem,
+      ...(this.projWay !== "nearest" ? [{ type: "toggle", label: "Onto its far side", value: this.projFar, onChange: () => void (this.projFar = !this.projFar) } as PanelItem] : []),
     ];
   }
 
@@ -1156,7 +1172,14 @@ export class SketchTool implements Tool {
       const b = view.body(id);
       return b ? [{ positions: b.positions, indices: b.indices }] : [];
     });
-    const r = projectOnto(picked, plane, meshes, { top: !this.projFar, step: 0.5, newId: uid });
+    const w = this.projWay;
+    const along: Vec3 | undefined = w === "x" ? [1, 0, 0] : w === "y" ? [0, 1, 0] : w === "z" ? [0, 0, 1] : undefined;
+    let r: ReturnType<typeof projectOnto>;
+    try {
+      r = projectOnto(picked, plane, meshes, { top: !this.projFar, step: 0.5, newId: uid, along, nearest: w === "nearest" });
+    } catch {
+      return this.app.ui.toast("That way runs along the sketch's plane: pick another");
+    }
     if (!r.curves.length) return this.app.ui.toast("Nothing under them: the curves miss every body shown");
     const ids = new Set(picked.map((e) => e.id));
     this.commit([...this.entities.map((e) => (ids.has(e.id) ? { ...e, construction: true } : e)), ...r.curves]);

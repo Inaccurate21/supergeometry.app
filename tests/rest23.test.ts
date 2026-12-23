@@ -6,6 +6,8 @@ import { applyRepeats, makeBlock, placeBlock } from "../src/sketch/repeat";
 import { solve } from "../src/sketch/constraints";
 import { boardEntities, readKicad } from "../src/io/kicad";
 import { arrangement, materialRegions } from "../src/sketch/regions";
+import { projectOnto, type Tris } from "../src/sketch/projectOnto";
+import type { PlaneDef } from "../src/doc/types";
 import { check, done } from "./kit";
 
 const d2 = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -63,6 +65,33 @@ type Line = Extract<SketchEntity, { kind: "line" }>;
   const regions = materialRegions(arrangement(boardEntities(b)));
   const area = 40 * 20 - 2 * (Math.PI * 0.25 + 2 * 1);
   check("the board one shape with two slot-shaped holes, its area the board less two slots (π·0.5² + 2·1 each)", regions.length === 1 && regions[0].holes.length === 2 && Math.abs(regions[0].area - area) < 0.01, [regions.length, regions[0]?.holes.length, regions[0]?.area, area]);
+}
+
+// Project onto a body along a chosen way, and to the nearest point. A flat square (z = 10, x and y -20..20) under a sketch
+// on the ground plane: square to it, a point lands straight over itself; along a slant (1, 0, 1) it lands 10 further
+// in x; to the nearest point - the same as square to a flat face, and a point beside the square lands on its edge.
+{
+  const quad: Tris = { positions: [-20, -20, 10, 20, -20, 10, 20, 20, 10, -20, 20, 10], indices: [0, 1, 2, 0, 2, 3] };
+  const plane: PlaneDef = { origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] };
+  let n = 0;
+  const id = () => `p${n++}`;
+  const ln: SketchEntity = { id: "l", kind: "line", a: [-5, 0], b: [5, 0] };
+  const sq = projectOnto([ln], plane, [quad], { newId: id }).curves[0] as Extract<SketchEntity, { kind: "spline" }>;
+  check(Math.abs(sq.points[0][0] + 5) < 1e-6 && Math.abs(sq.z![0] - 10) < 1e-6, `square: starts at ${sq.points[0]} z ${sq.z![0]}`);
+  const sl = projectOnto([ln], plane, [quad], { newId: id, along: [1, 0, 1] }).curves[0] as Extract<SketchEntity, { kind: "spline" }>;
+  check(Math.abs(sl.points[0][0] - 5) < 1e-6 && Math.abs(sl.z![0] - 10) < 1e-6 && Math.abs(sl.points[sl.points.length - 1][0] - 15) < 1e-6, `along (1,0,1): ${sl.points[0]} → ${sl.points[sl.points.length - 1]} z ${sl.z![0]}`);
+  const side: SketchEntity = { id: "m", kind: "line", a: [25, 0], b: [30, 0] };
+  const nr = projectOnto([side], plane, [quad], { newId: id, nearest: true }).curves[0] as Extract<SketchEntity, { kind: "spline" }>;
+  check(nr.points.every((p) => Math.abs(p[0] - 20) < 1e-6 && Math.abs(p[1]) < 1e-6) && Math.abs(nr.z![0] - 10) < 1e-6, `nearest beside: ${JSON.stringify(nr.points)}`);
+  const missSquare = projectOnto([side], plane, [quad], { newId: id }).curves.length;
+  check(missSquare === 0, `square beside: ${missSquare} curves (should miss)`);
+  let threw = false;
+  try {
+    projectOnto([ln], plane, [quad], { newId: id, along: [1, 0, 0] });
+  } catch {
+    threw = true;
+  }
+  check(threw, "a way along the plane is refused");
 }
 
 done();

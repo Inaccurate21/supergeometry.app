@@ -10133,5 +10133,12 @@
  "rigid": "sztywny",
  "flexible": "elastyczny",
  "Blocks in this sketch": "Bloki w tym szkicu",
- "copies: {0}": "kopii: {0}"
+ "copies: {0}": "kopii: {0}",
+ "Projected": "Rzut",
+ "Square to the sketch": "Prostopadle do szkicu",
+ "Along X": "Wzdłuż X",
+ "Along Y": "Wzdłuż Y",
+ "Along Z": "Wzdłuż Z",
+ "To the nearest point": "Do najbliższego punktu",
+ "That way runs along the sketch's plane: pick another": "Ten kierunek leży w płaszczyźnie szkicu: wybierz inny"
 }

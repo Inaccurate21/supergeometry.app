@@ -522,6 +522,35 @@ await item(4, "Szkic na XZ › linia › Rzuć na bryłę (bok walca)", async ()
   return `a line across the cylinder on XZ projected: a spline of ${s.points.length} points on its side (heights within ${r2(worst)} mm of √(100 − x²)); "${t.trim()}"`;
 }, { sketch: false });
 
+// Etap 23: projected to the nearest point - a line beside the cylinder (it misses it square to the sketch) --------
+await item(10, "Szkic na XZ › linia obok walca › Rzut: Do najbliższego punktu › Rzuć na bryłę", async () => {
+  await cylinder();
+  await sketch("XZ");
+  const pl = await planeOf();
+  const up = pl && Math.abs(pl.normal[1]) > 0.9 ? Math.sign(pl.normal[1] * pl.xDir[0]) * -1 : 1;
+  const m = await draw(["Rysuj", "Linia"], [[15, 5 * up], [15, 25 * up]]);
+  await noTool();
+  const ln = m.find((e) => e.kind === "line");
+  check(ln, `no line: ${JSON.stringify(m)}`);
+  await at(15, 15 * up, 600);
+  await click(P(), P().locator("button:visible", { hasText: /Prostopadle do szkicu/ }).first());
+  await sleep(400);
+  await click(P(), P().locator("button:visible, .menu-row:visible", { hasText: /^\s*Do najbliższego punktu\s*$/ }).last());
+  await sleep(400);
+  await clickText("Rzuć na bryłę");
+  await sleep(700);
+  const t = await toastText();
+  const sp = (await ents()).filter((e) => e.kind === "spline" && e.z);
+  check(sp.length === 1, `splines ${sp.length}; "${t}"`);
+  const s = sp[0];
+  // Onto the cylinder's side, where it faces the line: 10 from the axis, on the plane.
+  const worst = Math.max(...s.points.map((p, i) => Math.abs(Math.hypot(p[0], s.z[i]) - 10)));
+  check(worst < 0.1 && s.points.every((p) => p[0] > 9.5), `points ${JSON.stringify(s.points.map((p, i) => [r2(p[0]), r2(p[1]), r2(s.z[i])]))}`);
+  const en = await english();
+  check(!en, `English: ${en}`);
+  return `a line 15 from the axis, beside the cylinder: a spline of ${s.points.length} points on its side (within ${r2(worst)} mm of r 10); "${t.trim()}"`;
+}, { sketch: false });
+
 // L28: revolve profile -------------------------------------------------------------------------------------------
 await item(5, "Szkic na XZ › linia na osi walca › Profil obrotowy wokół tej linii", async () => {
   await cylinder();
