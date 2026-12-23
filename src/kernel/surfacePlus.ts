@@ -2,7 +2,7 @@
 // built from are worked out here as plain numbers (testable without the kernel), then one smooth surface is put
 // through each grid.
 
-import { cast, getOC, type Face, type Shape3D } from "replicad";
+import { cast, getOC, measureArea, type Face, type Shape3D } from "replicad";
 import type { Vec3 } from "../doc/types";
 import { add, cross, dot, len, norm, scale, sub } from "../geom";
 
@@ -277,5 +277,111 @@ export function roundShared(shape: Shape3D, r: number): Shape3D {
     return cast(mk.Shape()) as Shape3D;
   } finally {
     mk.delete();
+  }
+}
+
+/**
+ * Whether a face is trimmed: holes in it, or its outline cut in from the whole (u, v) box of its surface (its area
+ * less than the box's).
+ */
+export function isTrimmed(face: Face, tol: number): boolean {
+  if (face.clone().innerWires().length) return true;
+  try {
+    const whole = untrimFace(face, tol);
+    return measureArea(face) < measureArea(whole) * (1 - 1e-4);
+  } catch {
+    return false;
+  }
+}
+
+
+/**
+ * A smoothed or bent face cut back to the old face's outline: every loop of the old face (its outline and its
+ * holes) carried onto the new surface the way the grid's points moved (`from` → `to`, the face's grid over its whole
+ * (u, v) box, as faceGrid gives it), and the new surface trimmed by them. Null: the loops would not close on it.
+ */
+export function retrimFace(old: Face, made: Face, from: Vec3[][], to: Vec3[][], tol: number): Face | null {
+  const oc = getOC();
+  const gc: { delete(): void }[] = [];
+  const keep = <T extends { delete(): void }>(x: T): T => (gc.push(x), x);
+  try {
+    const n = from.length;
+    const { uMin, uMax, vMin, vMax } = old.UVBounds;
+    const sOld = oc.BRep_Tool.Surface(old.wrapped);
+    const sNew = oc.BRep_Tool.Surface(made.wrapped);
+    // How far the grid moved at (s, t) in 0 – 1 over the old box: between the four grid points round it.
+    const moved = (s: number, t: number): Vec3 => {
+      const x = Math.max(0, Math.min(n - 1 - 1e-9, s * (n - 1)));
+      const y = Math.max(0, Math.min(n - 1 - 1e-9, t * (n - 1)));
+      const i = Math.floor(x);
+      const j = Math.floor(y);
+      const a = x - i;
+      const b = y - j;
+      const d = (ii: number, jj: number) => sub(to[ii][jj], from[ii][jj]);
+      return add(add(scale(d(i, j), (1 - a) * (1 - b)), scale(d(i + 1, j), a * (1 - b))), add(scale(d(i, j + 1), (1 - a) * b), scale(d(i + 1, j + 1), a * b)));
+    };
+    // An old (u, v) to the new surface's: the point there, moved as the grid did, then found on the new surface.
+    const carry = (u: number, v: number): { uv: [number, number]; p: Vec3 } => {
+      const q = keep(sOld.Value(u, v));
+      const p = add([q.X(), q.Y(), q.Z()], moved((u - uMin) / (uMax - uMin), (v - vMin) / (vMax - vMin)));
+      const pr = keep(new oc.GeomAPI_ProjectPointOnSurf(keep(new oc.gp_Pnt(...p)), sNew, oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad));
+      if (!pr.NbPoints()) throw new Error("off");
+      const { U, V } = pr.LowerDistanceParameters(0, 0);
+      const uv: [number, number] = [U, V];
+      const at = keep(sNew.Value(uv[0], uv[1]));
+      return { uv, p: [at.X(), at.Y(), at.Z()] };
+    };
+    const builder = keep(new oc.BRep_Builder());
+    const face = keep(new oc.TopoDS_Face());
+    builder.MakeFace(face, sNew, tol);
+    for (const w of [old.clone().outerWire(), ...old.clone().innerWires()]) {
+      const wire = keep(new oc.TopoDS_Wire());
+      builder.MakeWire(wire);
+      for (const e of w.edges) {
+        const c2 = keep(new oc.BRepAdaptor_Curve2d(e.wrapped, old.wrapped));
+        const t0 = c2.FirstParameter();
+        const t1 = c2.LastParameter();
+        const N = 64;
+        const pts = Array.from({ length: N + 1 }, (_, i) => {
+          const q = keep(c2.Value(t0 + ((t1 - t0) * i) / N));
+          return carry(q.X(), q.Y());
+        });
+        // A cubic B-spline with the carried points as its poles (ends held on the first and last): within a few
+        // thousandths of a mm of them at this many. (The fitting class's constructors can't be told apart by the binding.)
+        // (Each inner pole pushed out by how far a cubic spline's point falls short of it - (a + 4b + c) / 6 - so the
+        // curve passes through the points to a ten-thousandth, not inside them: a hole came out small.)
+        const poles = keep(new oc.NCollection_Array1_gp_Pnt2d(1, N + 1));
+        pts.forEach((x, i) => {
+          const [a, b, c] = [pts[Math.max(0, i - 1)].uv, x.uv, pts[Math.min(N, i + 1)].uv];
+          const inner = i > 1 && i < N - 1;
+          const at = (k: 0 | 1) => (inner ? b[k] + (b[k] - (a[k] + 4 * b[k] + c[k]) / 6) : b[k]);
+          poles.SetValue(i + 1, keep(new oc.gp_Pnt2d(at(0), at(1))));
+        });
+        const deg = 3;
+        const nk = N + 1 - deg + 1;
+        const knots = keep(new oc.NCollection_Array1_double(1, nk));
+        const mults = keep(new oc.NCollection_Array1_int(1, nk));
+        for (let i = 0; i < nk; i++) {
+          knots.SetValue(i + 1, i / (nk - 1));
+          mults.SetValue(i + 1, i === 0 || i === nk - 1 ? deg + 1 : 1);
+        }
+        const pc = keep(new oc.Geom2d_BSplineCurve(poles, knots, mults, deg, false));
+        const mk = keep(new oc.BRepBuilderAPI_MakeEdge(pc as never, sNew));
+        if (!mk.IsDone()) return null;
+        const edge = mk.Edge();
+        builder.Add(wire, e.wrapped.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? edge.Reversed() : edge);
+      }
+      builder.Add(face, wire);
+    }
+    oc.BRepLib.BuildCurves3d(face);
+    const fix = keep(new oc.ShapeFix_Face(face));
+    fix.SetPrecision(tol);
+    fix.Perform();
+    const out = cast(fix.Face()) as unknown as Face;
+    return old.orientation === "backward" ? (cast(out.wrapped.Reversed()) as unknown as Face) : out;
+  } catch {
+    return null;
+  } finally {
+    for (const o of gc.reverse()) o.delete();
   }
 }

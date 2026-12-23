@@ -50,7 +50,7 @@ export class SurfaceOp extends FeatureOp<SurfaceFeature> {
   readonly id = "surface";
 
   constructor(app: AppContext, op: Op, start: Partial<SurfaceFeature> = {}, existing?: SurfaceFeature) {
-    const starts: Partial<SurfaceFeature> = op === "offset" ? { distance: 5 } : op === "blend" ? { continuity: "g1", tension: 1 } : op === "match" ? { continuity: "g0" } : op === "fair" ? { passes: 10 } : op === "midsurface" ? { distance: 0 } : op === "round" ? { distance: 2 } : {};
+    const starts: Partial<SurfaceFeature> = op === "offset" ? { distance: 5 } : op === "blend" ? { continuity: "g1", tension: 1 } : op === "match" ? { continuity: "g0", keepTrim: true } : op === "fair" ? { passes: 10, keepTrim: true } : op === "midsurface" ? { distance: 0 } : op === "round" ? { distance: 2 } : {};
     super(app, { ...app.store.newIdentity("surface"), type: "surface", op, ...starts, ...start } as SurfaceFeature, existing);
     const f = this.feature;
     const edgesSlot = (label: string, most: number): Slot => ({
@@ -122,8 +122,9 @@ export class SurfaceOp extends FeatureOp<SurfaceFeature> {
         pick("Carries on", [{ id: "g1", label: "Tangent (G1)" }, { id: "g2", label: "Curvature (G2)" }], f.continuity ?? "g1", (id) => (f.continuity = id === "g2" ? "g2" : "g1")),
         this.num("Tension", "tension", "number", { min: 0.1 }),
       ];
-    if (f.op === "match") return [pick("Meets", [{ id: "g0", label: "Touching (G0)" }, { id: "g1", label: "Tangent (G1)" }], f.continuity ?? "g0", (id) => (f.continuity = id === "g1" ? "g1" : "g0"))];
-    if (f.op === "fair") return [this.num("Smoothing passes", "passes", "number", { min: 1 })];
+    const trim: PanelItem = { type: "toggle", label: "Keep the trimmed outline and holes", value: !!f.keepTrim, onChange: (v: boolean) => ((f.keepTrim = v || undefined), this.render(), this.update()) };
+    if (f.op === "match") return [pick("Meets", [{ id: "g0", label: "Touching (G0)" }, { id: "g1", label: "Tangent (G1)" }], f.continuity ?? "g0", (id) => (f.continuity = id === "g1" ? "g1" : "g0")), trim];
+    if (f.op === "fair") return [this.num("Smoothing passes", "passes", "number", { min: 1 }), trim];
     if (f.op === "midsurface") return [this.num("Wall thickness (0: measured)", "distance", "length", { min: 0 })];
     if (f.op === "round") return [this.num("Radius", "distance", "length", { min: 0 })];
     if (f.op === "trim")

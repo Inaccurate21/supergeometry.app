@@ -113,8 +113,12 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 ## Z etapu 8 – większe (przeniesione 22.12)
 - L51 gięcie bryły wzdłuż osi (flex): jądro w przeglądarce nie ma zamiany bryły na NURBS (BRepBuilderAPI_NurbsConvert)
   – trzeba by dołożyć to wiązanie do własnej kompilacji jądra albo giąć przez siatkę (traci dokładność).
-- Wygładzanie i dopasowanie powierzchni działają na całym prostokącie (u, v) ściany: ściana przycięta traci przycięcie
-  – dodać ponowne przycięcie do starego obrysu.
+- [x] Wygładzanie i dopasowanie powierzchni na ścianie przyciętej – zrobione 23.12: przełącznik „Zachowaj przycięty
+      obrys i otwory” (włączony w nowych krokach) – obrys i otwory starej ściany przenoszone na nową powierzchnię tak, jak
+      przesunęła się siatka punktów, i nowa ściana przycinana do nich; kroki zrobione wcześniej bez zmian (cały prostokąt).
+      Gdy obrysu nie da się przenieść – komunikat i cała ściana. Testy: tests/retrim23.test.ts 10/10 (otwór po
+      wygładzeniu 571,72 z 571,73 mm², otwór po dopasowaniu dalej 6 mm w rzucie, ściana w kształcie L 500 zamiast 600),
+      surface8.real krok 6.
 - Wybieranie: krzywe szkicu wygrywają z krawędziami brył nawet gdy leżą za bryłą (szkic prostopadłościanu na jego
   spodzie łapał kliknięcia w górne krawędzie). Dla płaszczyzn i punktów konstrukcyjnych jest już obejście (krawędź
   pod krzywą, gdy krzywa się nie nadaje); ogólnie – brać głębokość pod uwagę.

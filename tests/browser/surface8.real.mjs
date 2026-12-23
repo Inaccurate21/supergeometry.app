@@ -203,6 +203,33 @@ await step(5, "Blend surface: two plates' facing top edges tapped, Enter: bridge
   return `bridge from x ${h.box[0][0].toFixed(2)} to ${h.box[1][0].toFixed(2)}, z ${h.box[0][2].toFixed(2)}–${h.box[1][2].toFixed(2)}`;
 });
 
+await step(6, "Smooth Surface on a plate's top: \"Keep the trimmed outline and holes\" on from the start, kept in the step; off when tapped", async () => {
+  const n0 = (await features()).length;
+  await box(0, 0, 0, 60, 40, 4);
+  await fit();
+  await surfaceMenu("Wygładź");
+  await sleep(600);
+  await tap([10, 10, 4], "the plate's top");
+  await settle();
+  const w = page.locator("button.sn-word:visible", { hasText: /Zachowaj przycięty obrys i otwory/ }).first();
+  check((await w.count()) === 1, "the toggle on the line");
+  const on0 = await w.evaluate((b) => b.classList.contains("on"));
+  check(on0, "on from the start");
+  await click(page, w);
+  await sleep(400);
+  const on1 = await w.evaluate((b) => b.classList.contains("on"));
+  check(!on1, "off when tapped");
+  await click(page, w);
+  await sleep(400);
+  await enter((await features()).length);
+  await toSelect();
+  const f = (await features()).at(-1);
+  const h = (await made(n0)).find((x) => x.id === f.id || x.id === f.faces?.[0]?.body);
+  await shot(page, "surface8-6");
+  check(f.type === "surface" && f.op === "fair" && f.keepTrim === true, `step ${JSON.stringify(f).slice(0, 200)}`);
+  return `on → off → on; the step keeps it (${f.keepTrim}); body ${h ? "made" : "?"}`;
+});
+
 const failed = t.finish(errors);
 await browser.close();
 process.exit(failed ? 1 : 0);

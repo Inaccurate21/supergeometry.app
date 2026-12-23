@@ -1833,6 +1833,9 @@ export interface SurfaceFeature extends FeatureBase {
   tension?: number;
   /** fair: how many smoothing passes. */
   passes?: number;
+  /** fair, match: a trimmed face (holes, a cut outline) cut back to its old outline on the new surface. (Steps made
+   *  before this have it off: the whole (u, v) box, as they were.) */
+  keepTrim?: boolean;
   /** stitch: the bodies sewn together (into the first). */
   bodies?: string[];
   /** unstitch, trim: the body changed. */

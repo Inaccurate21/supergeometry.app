@@ -78,7 +78,7 @@ import { coneApexV, rotaryFace, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern, plateAtEdge, thicknessAt } from "./sheetMetal";
 import { beadParts, flangeSection, holeOutline, louverParts, perforateCentres, perforateFault, pressFault, pressParts, pressSize, trapezoidParts } from "./sheetPlus";
-import { blendGrid, bumpiness, chainSides, coonsGrid, fairGrid, faceGrid, flipped, gridFace, matchGrid, nearestSide, outAcross, resample, roundShared, untrimFace } from "./surfacePlus";
+import { blendGrid, bumpiness, chainSides, coonsGrid, fairGrid, faceGrid, flipped, gridFace, isTrimmed, matchGrid, nearestSide, outAcross, resample, retrimFace, roundShared, untrimFace } from "./surfacePlus";
 import { chainLoops, commonPinSpots, edgeDistance as edgeDistanceOf, pinSpots, segmentDigits, segmentWidth } from "../production/cutting";
 import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pulleySizes, supportSpots, twoCircleHull, type P2 } from "./generators";
 import { bevelSizes, centreDistance, gearFault, gearOutline, helicalTwist, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot, wormSizes } from "./gear";
@@ -7568,8 +7568,9 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             acr = pts.map((p, i) => scale(outAcross(sub(pts[Math.min(i + 1, 23)], pts[Math.max(i - 1, 0)]), beyond.normalAt(p).toTuple() as Vec3, sub(beyond.center.toTuple() as Vec3, p)), 1));
           }
           const size = Math.max(...rows.flat().map((p) => Math.max(...p.map(Math.abs))), 1);
-          const made = gridFace(matchGrid(rows, side, tgt, acr), size * 1e-5);
-          bodies.set(r.body, swapFace(body, face, made));
+          const grid = matchGrid(rows, side, tgt, acr);
+          const made = gridFace(grid, size * 1e-5);
+          bodies.set(r.body, swapFace(body, face, f.keepTrim ? trimmedAgain(face, made, rows, grid, size) : made));
           return;
         }
         case "fair": {
@@ -7582,7 +7583,8 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const smooth = fairGrid(rows, passes, 0.5);
           const size = Math.max(...rows.flat().map((p) => Math.max(...p.map(Math.abs))), 1);
           editNotes.push(`Bumps ${bumpiness(rows).toFixed(3)} → ${bumpiness(smooth).toFixed(3)} mm.`);
-          bodies.set(r.body, swapFace(body, face, gridFace(smooth, size * 1e-5)));
+          const made = gridFace(smooth, size * 1e-5);
+          bodies.set(r.body, swapFace(body, face, f.keepTrim ? trimmedAgain(face, made, rows, smooth, size) : made));
           return;
         }
         case "untrim": {
@@ -9008,6 +9010,19 @@ function faceToward(body: Shape3D, e: Edge, pts: Vec3[], toward: Vec3, not?: Fac
 }
 
 /** A body with one face swapped for another: one face alone, that face; else its faces loose (a surface body). */
+/** A smoothed or bent face cut back to the old one's outline and holes, when the old one was trimmed (see retrimFace). */
+function trimmedAgain(old: Face, made: Face, from: Vec3[][], to: Vec3[][], size: number): Face {
+  const tol = Math.max(size * 1e-6, 1e-7);
+  if (!isTrimmed(old, tol)) return made;
+  const cut = retrimFace(old, made, from, to, tol);
+  if (!cut) {
+    editNotes.push("The face's trimmed outline couldn't be carried onto the new surface: it is whole (its (u, v) box).");
+    return made;
+  }
+  editNotes.push("The face keeps its trimmed outline and holes.");
+  return cut;
+}
+
 function swapFace(body: Shape3D, face: Face, made: Face): Shape3D {
   const faces = body.faces;
   if (faces.length === 1) return looseFaces([made]);
