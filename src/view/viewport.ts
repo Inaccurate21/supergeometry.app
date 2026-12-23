@@ -4,8 +4,6 @@ import { isHeadset } from "../device";
 import {
   GreaterDepth,
   type Camera,
-  HalfFloatType,
-  WebGLRenderTarget,
   CanvasTexture,
   AmbientLight,
   BackSide,
@@ -50,14 +48,20 @@ import {
   IncrementWrapStencilOp,
   NotEqualStencilFunc,
   ReplaceStencilOp,
+  Material,
+  NoBlending,
+  ShaderMaterial,
+  Vector4,
+  AddEquation,
+  CustomBlending,
+  SrcColorFactor,
+  ZeroFactor,
 } from "three";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
-import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
-import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { decalUVs, faceTriangles } from "./faceLooks";
 import type { Decal, ImageFeature, PlaneDef, SketchEntity, SketchFeature, Vec2, Vec3 } from "../doc/types";
 import { bodyColor } from "../doc/types";
@@ -436,38 +440,86 @@ export class Viewport {
     for (const f of this.drawHooks) f();
   }
 
-  /** Shadows where faces meet: the scene drawn through an occlusion pass (made again when the camera changes). */
-  private ao: { composer: EffectComposer; render: RenderPass; gtao: GTAOPass; cam: unknown } | null = null;
+  /** Shadows where faces meet: worked out by an occlusion pass (made again when the camera changes) and laid over the
+   *  plain picture. */
+  private ao: { gtao: GTAOPass; cam: unknown; plain: Material; cut: ShaderMaterial; quad: FullScreenQuad; shade: ShaderMaterial; w: number; h: number } | null = null;
 
-  /** The frame drawn with ambient occlusion, when it is on (false: drawn plainly). Not with a section: its caps need the stencil. */
+  /**
+   * The frame drawn with ambient occlusion, when it is on (false: not drawn - drawn plainly by the caller). The model
+   * is drawn plainly to the screen, as without it (a section's caps with their stencil, the floor's see-through grid
+   * just as bright), and the shadows multiplied over it. With a section the occlusion is worked out from the cut
+   * model (see cutNormalMaterial).
+   */
   private renderAO(cam: Camera): boolean {
-    if (!settings.value.ambientOcclusion || this.clip) {
+    if (!settings.value.ambientOcclusion) {
       if (this.ao) this.dropAO();
       return false;
     }
     try {
+      const size = this.renderer.getDrawingBufferSize(new Vector2());
       if (!this.ao || this.ao.cam !== cam) {
         this.dropAO();
-        const size = this.renderer.getDrawingBufferSize(new Vector2());
-        // (Smoothed edges kept, as the plain picture has them: the pass's own target has none, and the grid's lines
-        // came out jagged and brighter.)
-        const composer = new EffectComposer(this.renderer, new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, samples: 4 }));
-        const render = new RenderPass(this.scene, cam);
         const gtao = new GTAOPass(this.scene, cam, size.x, size.y);
-        gtao.output = GTAOPass.OUTPUT.Default;
-        gtao.blendIntensity = 0.85;
-        composer.addPass(render);
-        composer.addPass(gtao);
-        composer.addPass(new OutputPass());
-        this.ao = { composer, render, gtao, cam };
+        // (Only the shadows worked out: laid over the screen below.)
+        gtao.output = GTAOPass.OUTPUT.Off;
+        // The caps' planes are not in the pass's picture of depths (unmasked by the stencil there, each would be a
+        // whole plane): the cut is worked out by the cut material itself.
+        const g = gtao as unknown as { _overrideVisibility(): void; _visibilityCache: Object3D[] };
+        const hide = g._overrideVisibility.bind(gtao);
+        g._overrideVisibility = () => {
+          hide();
+          if (this.capGroup.visible) {
+            this.capGroup.visible = false;
+            g._visibilityCache.push(this.capGroup);
+          }
+        };
+        // Each pixel of the screen times the shadow there (1: none), as the pass's own blend has it.
+        const shade = new ShaderMaterial({
+          uniforms: { tAO: { value: null }, intensity: { value: 0.85 } },
+          vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+          fragmentShader: "uniform sampler2D tAO; uniform float intensity; varying vec2 vUv; void main() { gl_FragColor = vec4(mix(vec3(1.0), texture2D(tAO, vUv).rgb, intensity), 1.0); }",
+          blending: CustomBlending,
+          blendEquation: AddEquation,
+          blendSrc: ZeroFactor,
+          blendDst: SrcColorFactor,
+          depthTest: false,
+          depthWrite: false,
+        });
+        this.ao = { gtao, cam, plain: gtao.normalMaterial, cut: cutNormalMaterial(), quad: new FullScreenQuad(shade), shade, w: size.x, h: size.y };
+      }
+      const ao = this.ao;
+      if (ao.w !== size.x || ao.h !== size.y) {
+        ao.gtao.setSize(size.x, size.y);
+        ao.w = size.x;
+        ao.h = size.y;
       }
       // (Its reach in the model's own size: in mm, the pass's own 0.25 found no corner at all.)
       const reach = Math.max(0.5, this.cam.distance * 0.06);
-      this.ao.gtao.updateGtaoMaterial({ radius: reach, thickness: reach, distanceFallOff: 1, scale: 1 });
-      const size = this.renderer.getDrawingBufferSize(new Vector2());
-      this.ao.composer.setPixelRatio(1);
-      this.ao.composer.setSize(size.x, size.y);
-      this.ao.composer.render();
+      ao.gtao.updateGtaoMaterial({ radius: reach, thickness: reach, distanceFallOff: 1, scale: 1 });
+      // Cut by a section: the cut material, its planes where the camera sees them; else the pass's own.
+      const planes = this.clipPlanes();
+      if (planes.length) {
+        const m = ao.cut;
+        const view = (cam as Camera & { matrixWorldInverse: Matrix4 }).matrixWorldInverse;
+        const list = m.uniforms.uPlanes.value as Vector4[];
+        planes.slice(0, 6).forEach((pl, i) => {
+          const q = pl.clone().applyMatrix4(view);
+          list[i].set(q.normal.x, q.normal.y, q.normal.z, q.constant);
+        });
+        m.uniforms.uCount.value = Math.min(6, planes.length);
+        m.uniforms.uOrtho.value = this.cam.ortho;
+        (m.uniforms.uProjection.value as Matrix4).copy((cam as Camera & { projectionMatrix: Matrix4 }).projectionMatrix);
+        m.clippingPlanes = planes;
+        ao.gtao.normalMaterial = m as unknown as typeof ao.gtao.normalMaterial;
+      } else ao.gtao.normalMaterial = ao.plain as typeof ao.gtao.normalMaterial;
+      this.renderer.render(this.scene, cam);
+      ao.gtao.render(this.renderer, null as never, null as never, 0, false);
+      ao.shade.uniforms.tAO.value = ao.gtao.pdRenderTarget.texture;
+      const auto = this.renderer.autoClear;
+      this.renderer.autoClear = false;
+      this.renderer.setRenderTarget(null);
+      ao.quad.render(this.renderer);
+      this.renderer.autoClear = auto;
       return true;
     } catch {
       // (A device whose graphics can't do the pass: drawn plainly.)
@@ -478,8 +530,11 @@ export class Viewport {
 
   private dropAO(): void {
     if (!this.ao) return;
+    this.ao.gtao.normalMaterial = this.ao.plain as typeof this.ao.gtao.normalMaterial;
+    this.ao.cut.dispose();
+    this.ao.shade.dispose();
+    this.ao.quad.dispose();
     this.ao.gtao.dispose();
-    this.ao.composer.dispose();
     this.ao = null;
   }
 
@@ -2857,4 +2912,70 @@ function watermarkLogo(): Promise<HTMLImageElement | null> {
     )
     .catch(() => null);
   return logoImage;
+}
+
+/**
+ * The occlusion pass's picture of normals and depths for a model cut by a section: what is cut away is left out (the
+ * clipping planes), and where the inside of a body shows through the cut (a face seen from behind), the cut face
+ * itself - at the plane's depth along the line of sight, facing the camera - as the caps show it. Up to 6 planes, in
+ * the camera's space: n·p + c ≥ 0 kept.
+ */
+function cutNormalMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    side: DoubleSide,
+    clipping: true,
+    blending: NoBlending,
+    uniforms: { uPlanes: { value: Array.from({ length: 6 }, () => new Vector4()) }, uCount: { value: 0 }, uOrtho: { value: false }, uProjection: { value: new Matrix4() } },
+    vertexShader: `
+      #include <common>
+      #include <clipping_planes_pars_vertex>
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      void main() {
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = mvPosition.xyz;
+        vNormalV = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <clipping_planes_vertex>
+      }`,
+    fragmentShader: `
+      #include <common>
+      #include <packing>
+      #include <clipping_planes_pars_fragment>
+      uniform vec4 uPlanes[6];
+      uniform int uCount;
+      uniform bool uOrtho;
+      uniform mat4 uProjection;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      void main() {
+        #include <clipping_planes_fragment>
+        vec3 n = normalize(vNormalV);
+        float depth = gl_FragCoord.z;
+        if (!gl_FrontFacing) {
+          vec3 o = uOrtho ? vec3(vViewPos.xy, 0.0) : vec3(0.0);
+          vec3 r = uOrtho ? vec3(0.0, 0.0, -1.0) : normalize(vViewPos);
+          float best = -1e30;
+          vec3 bn = -n;
+          for (int i = 0; i < 6; i++) {
+            if (i >= uCount) break;
+            vec3 pn = uPlanes[i].xyz;
+            float d0 = dot(o, pn) + uPlanes[i].w;
+            float dr = dot(r, pn);
+            // Where the line of sight comes into what is kept through this plane: the latest such is the cut.
+            if (d0 < 0.0 && dr > 0.0) {
+              float t = -d0 / dr;
+              if (t > best) { best = t; bn = -pn; }
+            }
+          }
+          if (best > -1e29) {
+            vec4 c = uProjection * vec4(o + r * best, 1.0);
+            depth = clamp((c.z / c.w) * 0.5 + 0.5, 0.0, 1.0);
+          }
+          n = normalize(bn);
+        }
+        gl_FragDepth = depth;
+        gl_FragColor = vec4(packNormalToRGB(n), 1.0);
+      }`,
+  });
 }

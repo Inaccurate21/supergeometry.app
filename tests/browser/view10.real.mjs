@@ -11,6 +11,7 @@
  */
 import { join } from "node:path";
 import { open, start, suite, click, clickAt, sleep, check, SHOTS } from "./lib.mjs";
+import { decodePNG } from "./png.mjs";
 
 const t = suite("view10");
 let D = null;
@@ -104,7 +105,10 @@ async function dialog(value) {
   await P().keyboard.press("Enter");
   await sleep(700);
 }
+/** (SG_ONLY=n,m: only those items.) */
+const ONLY = (process.env.SG_ONLY ?? "").split(",").filter(Boolean).map(Number);
 async function item(nr, name, fn) {
+  if (ONLY.length && !ONLY.includes(nr)) return;
   await t.step(`${nr}`, name, async () => {
     await desk();
     const errs0 = D.errors.length;
@@ -213,7 +217,8 @@ await item(4, "Recover an earlier copy: the autosaved copy listed, opened in a n
   }
   check(n > 0, `no recovery copy after 60 s`);
   const tabs0 = await P().evaluate(() => document.querySelectorAll(".tab, .tabs-tab, .doc-tab").length);
-  const name0 = await P().evaluate(() => window.sg.app.store.doc.name);
+  // (The name as the project's box shows it: an unnamed project's "Untitled" in the app's language.)
+  const name0 = await P().evaluate(() => { const e = document.getElementById("project-name"); return (e?.querySelector("input")?.value ?? e?.innerText ?? "").trim(); });
   await click(P(), topBtn("Plik"));
   await sleep(400);
   await click(P(), P().locator(".menu button:visible", { hasText: /Przywróć wcześniejszą kopię/ }).first());
@@ -225,6 +230,51 @@ await item(4, "Recover an earlier copy: the autosaved copy listed, opened in a n
   const bodies = await P().evaluate(() => window.sg.app.view.bodyList.length);
   check(name1 !== name0 && name1.startsWith(name0) && bodies === 2, `options ${JSON.stringify(options)}; the project now „${name1}” (was „${name0}”), ${bodies} bodies; tabs ${tabs0}`);
   return `${n} copy(ies); offered ${JSON.stringify(options)}; opened „${name1}” with ${bodies} bodies`;
+});
+
+await item(5, "Shadows in corners with a section: the shadows stay on (the cut drawn through the same pass), the cut face drawn as it is without them", async () => {
+  const cutShot = async () => decodePNG(await shotOfView());
+  await click(P(), P().locator("button.right-btn:visible", { hasText: /^\s*Przekrój\s*$/ }).first());
+  await sleep(800);
+  await tap3(2, -10, 7);
+  await sleep(800);
+  const clip = await P().evaluate(() => !!window.sg.app.view.clip);
+  check(clip, "the section on");
+  // (Into the box: the cut 5 mm in from its front.)
+  await typeValue(/odsunięcie/i, -5);
+  await P().mouse.move(5, 450);
+  await sleep(600);
+  const plain = await cutShot();
+  await P().screenshot({ path: join(SHOTS, "view10-cut-plain.png") });
+  const flip = async () => {
+    await click(P(), P().locator("button.right-btn:visible", { hasText: /Cieniowanie/ }).first());
+    await sleep(500);
+    await click(P(), P().locator("button:visible, label:visible, .pop-row:visible", { hasText: /^\s*Cienie w narożnikach/ }).first());
+    await sleep(1200);
+    // (Its list shut by its own button again: Escape left it over the picture.)
+    await click(P(), P().locator("button.right-btn:visible", { hasText: /Cieniowanie/ }).first());
+    await P().mouse.move(5, 450);
+    await sleep(900);
+    check(!(await P().locator(".pop-row:visible", { hasText: /^\s*Cienie w narożnikach/ }).count()), "the list shut");
+  };
+  await flip();
+  const state = await P().evaluate(() => ({ ao: !!window.sg.app.view.ao, clip: !!window.sg.app.view.clip, on: JSON.parse(localStorage.getItem("supergeometry.settings.v1") ?? "{}").ambientOcclusion }));
+  check(state.on === true && state.clip, `the shadows on, the section kept: ${JSON.stringify(state)}`);
+  check(state.ao, "the frame drawn through the shadows' pass with the section");
+  const shaded = await cutShot();
+  await P().screenshot({ path: join(SHOTS, "view10-ao-cut.png") });
+  // Pixels that changed by much (a cap gone, or a whole plane drawn): few; some changed at all (the shadows).
+  let big = 0;
+  let any = 0;
+  for (let i = 0; i < plain.data.length; i += 4) {
+    const d = Math.abs(plain.data[i] - shaded.data[i]) + Math.abs(plain.data[i + 1] - shaded.data[i + 1]) + Math.abs(plain.data[i + 2] - shaded.data[i + 2]);
+    if (d > 120) big++;
+    if (d > 6) any++;
+  }
+  const n = plain.data.length / 4;
+  check(any > 50, `the shadows show: ${any} pixels changed`);
+  check(big / n < 0.01, `the cut drawn as without the shadows: ${big} of ${n} pixels changed by much`);
+  return `section + shadows: ${any} pixels shaded, ${big} changed by much (of ${n})`;
 });
 
 const failed = t.finish([]);

@@ -100,8 +100,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - L124 / P12 render ze śledzeniem promieni (np. biblioteka do śledzenia ścieżek na GPU w Studiu renderowania).
 - L129 więcej kursów w aplikacji (teraz jeden samouczek).
 - L126 zależności cechy (co z czego korzysta) – grupy kroków w Historii już są.
-- Okluzja otoczenia: wyłączona przy przekroju (nakładki przekroju potrzebują bufora szablonu); przezroczysta siatka
-  podłogi wychodzi z nią nieco jaśniej.
+- ~~Okluzja otoczenia przy przekroju i jaśniejsza siatka podłogi~~ — zrobione 23.12: cienie liczone z przeciętego modelu (przekrój wypełniony na głębokości płaszczyzny), obraz rysowany zwyczajnie (nakładki przekroju i siatka jak bez cieni), cienie nakładane na wierzch.
 
 ## Z etapu 9 – większe (przeniesione 22.12)
 - L84 wykres ruchu na ekranie (położenie i prędkość w czasie) – teraz jest ślad punktu na modelu i CSV.
