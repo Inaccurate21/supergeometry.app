@@ -131,7 +131,12 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       Żaluzja (pasek obok prostej linii nacięty i podniesiony, otwarty wzdłuż dalszego boku, ścianki na końcach); testy
       tests/bead23.test.ts 15/15, sheet7.real nr 8). Żaluzja ma końce jako płaskie ścianki (nie wytłoczone łukowo).
 - Elementy wciskane: tabela producenta do wyboru (długości kołków i tulei w szeregach), gwint jako gwint kosmetyczny.
-- Reguły ścianek tworzyw (grubość nominalna, żebro ≤ 60% ścianki, pochylenia) jako jedno sprawdzenie.
+- [x] Reguły ścianek tworzyw jako jedno sprawdzenie – zrobione 23.12 (etap 23: Kontrola formowania, w grupie Forma i w
+      Utwórz: ścianka nominalna (taką ma większość powierzchni albo wpisana), grubsze niż 1,25 ścianki na czerwono, cieńsze niż
+      pół ścianki na pomarańczowo, żebra od 60% do 90% ścianki na żółto, ściany z pochyleniem mniejszym niż zadane wzdłuż
+      kierunku wyjmowania na niebiesko; grubość mierzona pod środkiem każdego trójkąta, także pochylonymi promieniami, żeby
+      wierzch żebra nie liczył się jako gruby; testy tests/mouldcheck.test.ts 8/8, production17.real nr 11). Żebro poznawane
+      tylko po grubości – ścianka cieńsza od nominalnej też jest zaznaczana na żółto.
 
 ## Z etapu 6 – większe (przeniesione 22.12, do zrobienia w osobnych krokach)
 - Panele: złącza między panelami (puzzle / jaskółczy ogon / łączniki) zamiast samego cięcia.

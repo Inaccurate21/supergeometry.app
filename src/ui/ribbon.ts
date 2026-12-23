@@ -78,7 +78,7 @@ export const BANDS: { id: string; label: string; icon: IconName; tools: string[]
   { id: "sm-sheet", label: "Sheet Metal", icon: "sheet", tools: ["flangeC", "hemC", "pathFlange", "flatC", "refoldC", "recognizeSheet", "thick", "shellC", "splitBodyC", "pressPull"] },
   { id: "sm-form", label: "Forming & Hardware", icon: "slot", tools: ["bead", "perforate", "pressIn", "rest", "bendBody"] },
   { id: "sm-frame", label: "Frame", icon: "pipe", tools: ["frame", "cutList", "copeTemplate", "pipe", "sweep"] },
-  { id: "sm-mold", label: "Mould", icon: "split", tools: ["mold", "draft", "split", "offsetFace"] },
+  { id: "sm-mold", label: "Mould", icon: "split", tools: ["mold", "mouldCheck", "draft", "split", "offsetFace"] },
   { id: "as-joints", label: "Joints", icon: "assembly", tools: ["bimAssemblies", "move", "rotate", "mirror", "pattern", "interference", "alignBody", "cloneBody"] },
   { id: "as-parts", label: "Parts", icon: "hole", tools: ["stdPart", "bolt", "fits", "slotProfile", "airCylinder"] },
   { id: "as-drive", label: "Mechanical", icon: "patternCircular", tools: ["gear", "sprocket", "pulley", "spring", "fitting", "knurl", "hinge"] },

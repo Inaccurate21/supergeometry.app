@@ -65,6 +65,7 @@ import { PrintBedsTool } from "./tools/printBeds";
 import { faceToBed, SupportMarksTool } from "./tools/printFaces";
 import { AlignBodyTool, bendBody, cloneBody } from "./tools/bodies16";
 import { PrintCheckTool } from "./tools/printCheckTool";
+import { MouldCheckTool } from "./tools/mouldCheckTool";
 import { componentItems } from "./assembly/assembly16";
 import { BoundaryFillOp, BoundBodyOp, CornerOp, RibGridOp } from "./tools/cornerOps";
 import { NO_COLOUR, placeMesh, slotsFor } from "./production/printBeds";
@@ -2694,6 +2695,7 @@ export class App implements AppContext {
           }) },
           { id: "supports", label: "Print Supports", icon: "pipe", row: "Production", sub: "columns under what overhangs", run: wait("Print Supports (tap the part)", ["face", "body"], () => this.setTool(new SupportsOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "mold", label: "Mould", icon: "split", row: "Sheet & Frame", sub: "core and cavity round a part", run: wait("Mould (tap the part)", ["face", "body"], () => this.setTool(new MoldOp(this, bodiesOf(this.selection)[0] ?? ""))) },
+          { id: "mouldCheck", label: "Moulding Check", icon: "interference", row: "Sheet & Frame", sub: "plastic part rules at once: walls, ribs, draft - marked on the part", run: wait("Moulding Check (tap the part)", ["face", "body"], () => this.setTool(new MouldCheckTool(this, bodiesOf(this.selection)[0] ?? ""))) },
           // Making it: a printer too small, a laser cutter, which way up to print.
           { id: "printSplit", label: "Split for Printing", icon: "split", row: "Production", sub: "two halves with pins", run: wait("Split for Printing (tap the part)", ["face", "body"], () => this.setTool(new PrintSplitOp(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "mill", label: "Mill 2.5D", icon: "hole", row: "Production", sub: "pockets and outline as G-code for a CNC mill", run: wait("Mill 2.5D (tap the part)", ["face", "body"], () => this.setTool(new MillTool(this, bodiesOf(this.selection)[0] ?? ""))) },

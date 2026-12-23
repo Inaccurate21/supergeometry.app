@@ -432,6 +432,36 @@ await item(10, "A frame along a sketch line with end caps: two caps more", async
   return `${ids.length} bodies: the member and two caps (${f.endThick} mm)`;
 });
 
+await item(11, "Moulding Check: the box tapped - its nominal wall, its upright faces short of draft, marked on it; no draft asked: none", async () => {
+  await create("Kontrola formowania");
+  await tap3(0, 0, 20);
+  await sleep(2000);
+  const text = await panel();
+  check((await P().evaluate(() => window.sg.app.tool?.id)) === "mouldCheck", "the tool open");
+  check(/Ścianka nominalna: 20/.test(text), `nominal: ${text.slice(0, 400)}`);
+  // (Its four sides, 20 × 20 each, stand straight along Z.)
+  check(/Pochylenie mniejsze niż 1° wzdłuż kierunku wyjmowania: 1600 mm²/.test(text), `draft: ${text.slice(0, 500)}`);
+  const marked = await P().evaluate(() => {
+    let blue = 0;
+    window.sg.app.view.scene.traverse((o) => {
+      const c = o.geometry?.attributes?.color;
+      if (!c || !o.visible) return;
+      for (let i = 0; i < c.count; i++) if (c.getZ(i) > 0.8 && c.getX(i) < 0.4) blue++;
+    });
+    return blue;
+  });
+  check(marked > 0, `blue (no draft) marked on the part: ${marked}`);
+  const en = await english();
+  check(!en, `English: ${en}`);
+  await typeValue(/Najmniejsze pochylenie/, 0);
+  const t2 = await panel();
+  check(/Każda ściana wzdłuż kierunku wyjmowania jest pochylona co najmniej o 0°/.test(t2), `no draft asked: ${t2.slice(0, 400)}`);
+  await choose(/Wyjmowana z formy wzdłuż/, "\\+X");
+  await P().keyboard.press("Escape");
+  await sleep(500);
+  return text.split("\n").filter((l) => /nominalna|Pochylenie|Żebra|Grubsze|Cieńsze|Nic/.test(l)).slice(0, 5).join(" / ");
+});
+
 const failed = t.finish([]);
 if (D) await D.browser.close();
 process.exit(failed ? 1 : 0);
