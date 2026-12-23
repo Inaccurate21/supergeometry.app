@@ -5,6 +5,7 @@
  *    made to the original.
  * 2. A component edited in place: the rest of the model drawn faint round it (seen, not picked); finished: shown
  *    as before.
+ * 3. Assemblies lists the components: a tap makes one rigid, another flexible again.
  * The project is read from the page (read only); taps and typing are real. Nothing leaves the machine.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/rest23.real.mjs   (SG_ONLY=1)
@@ -219,6 +220,38 @@ await item(2, "Edit in place: the other box faint round the component, not picke
   const after = await P().evaluate(() => ({ drawn: window.sg.app.view.fadedGroup.children.length, hidden: [...window.sg.app.view.hiddenIds] }));
   check(after.drawn === 0 && !after.hidden.includes(other), `after: ${JSON.stringify(after)}`);
   return `while editing: ${seen.drawn} body faint, a tap on it picks nothing; finished: shown again`;
+});
+
+await item(3, "Assemblies › Components: a tap makes the component rigid, another flexible again", async () => {
+  const [a] = await bodyIds();
+  const name = (await P().evaluate((id) => window.sg.app.result?.bodies.find((b) => b.id === id)?.name ?? "", a)).replace(/^Body/, "Bryła");
+  let row = P().locator(".items-name:visible", { hasText: new RegExp(`^\\s*${esc(name)}\\s*$`) }).first();
+  if (!(await row.count())) {
+    await click(P(), P().locator("button:visible", { hasText: /^\s*Przeglądarka\s*$/ }).first()).catch(() => {});
+    await sleep(600);
+    row = P().locator(".items-name:visible", { hasText: new RegExp(`^\\s*${esc(name)}\\s*$`) }).first();
+  }
+  await click(P(), row, { button: "right" });
+  await sleep(500);
+  await click(P(), P().locator("#ctx-menu button:visible, .menu-row:visible", { hasText: /Utwórz komponent/ }).first());
+  await sleep(700);
+  if (await P().locator(".dialog:visible").count()) await P().keyboard.press("Enter");
+  await sleep(700);
+  await assemblies();
+  const chip = () => P().locator("button:visible", { hasText: /·\s*(sztywny|elastyczny)/ }).first();
+  check(await chip().count(), `no component chip: ${await words()}`);
+  const t0 = (await chip().innerText()).trim();
+  await click(P(), chip());
+  await sleep(600);
+  const r1 = (await doc()).folders.find((f) => f.component)?.rigid === true;
+  const t1 = (await chip().innerText()).trim();
+  await click(P(), chip());
+  await sleep(600);
+  const r2 = (await doc()).folders.find((f) => f.component)?.rigid;
+  const en = await english();
+  check(/elastyczny/.test(t0) && r1 && /sztywny/.test(t1) && !r2, `chips „${t0}” → „${t1}”, rigid ${r1} → ${r2}`);
+  check(!en, `English: ${en}`);
+  return `„${t0}” → „${t1}” → flexible again`;
 });
 
 const failed = t.finish([...(D?.errors ?? [])]);

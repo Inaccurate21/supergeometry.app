@@ -1272,6 +1272,22 @@ export class AssemblyTool implements Tool {
           onClick: () => void this.groupMenu(g.id),
         })),
       });
+    // The components, each rigid (moves as one piece, its joints held where the pose has them) or flexible - a tap.
+    const comps = (this.app.store.doc.folders ?? []).filter((f) => f.component);
+    if (comps.length)
+      items.push({
+        type: "chips",
+        label: "Components (tap: rigid or flexible)",
+        chips: comps.map((f) => ({
+          label: `${f.name} · ${tr(f.rigid ? "rigid" : "flexible")}`,
+          title: tr(f.rigid ? "Make flexible (its joints move)" : "Make rigid (moves as one piece)"),
+          onClick: () => {
+            this.app.store.commit((d) => (d.folders = (d.folders ?? []).map((q) => (q.id === f.id ? { ...q, rigid: q.rigid ? undefined : true, held: q.rigid ? undefined : { ...(d.pose?.values ?? {}) } } : q))));
+            this.show();
+            this.render();
+          },
+        })),
+      });
     items.push({ type: "button", label: "Drop loose parts", icon: "move", onClick: () => this.dropFree() });
     // Gravity played out: they fall, bounce and come to rest (Etap 16).
     items.push({ type: "button", label: "Let them fall (bounce)", icon: "play", onClick: () => this.dropFree(true) });

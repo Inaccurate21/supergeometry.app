@@ -37,7 +37,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       stoi w miejscu, a inne mogą na nią spaść); gęstość materiału (dziś każda część jednorodna – liczy się kształt,
       nie materiał); styk liczony w ~700 punktach powierzchni każdej części (bardzo cienkie ścianki poniżej ~0,5 mm
       mogą się przenikać); części, które już na starcie w siebie wchodzą, nie odpychają się (komunikat); najwyżej 8 s.
-- [ ] Komponent sztywny: blokada złączy w pozie złożenia, wybór na liście komponentów w Złożeniach.
+- [x] Komponent sztywny: blokada złączy w pozie złożenia (była od etapu 16: złącza trzymane w pozie z chwili ustawienia) i wybór na liście komponentów w Złożeniach – zrobione 23.12 (etap 23: „Komponenty” w Złożeniach, dotknięcie przełącza sztywny/elastyczny).
 - [x] Edycja w miejscu: pozostałe bryły przygaszone zamiast ukrytych – zrobione 23.12 (etap 23: blade, nie do wskazania).
 - [ ] Edycja w miejscu: zapisany projekt połączony z komponentem (zmiana w projekcie wraca do komponentu).
 

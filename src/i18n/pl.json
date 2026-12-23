@@ -10128,5 +10128,8 @@
  "Close Clone": "Zamknij Klon",
  "Copy scale": "Skala kopii",
  "Copy mirrored": "Kopia odbita",
- "Thickness, shape": "Grubość, kształt"
+ "Thickness, shape": "Grubość, kształt",
+ "Components (tap: rigid or flexible)": "Komponenty (dotknij: sztywny lub elastyczny)",
+ "rigid": "sztywny",
+ "flexible": "elastyczny"
 }
