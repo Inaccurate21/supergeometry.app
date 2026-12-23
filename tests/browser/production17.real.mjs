@@ -187,12 +187,14 @@ await item(1, "Print Check: a T - the bar's underside hangs out, the post stands
   check(ids.length === 1, `one body (joined): ${ids}`);
   await create("Kontrola druku");
   await tap3(0, 0, 25);
-  await sleep(1500);
+  // (The walls are judged from the layers now, in a worker: wait for them.)
+  await P().waitForFunction(() => [...document.querySelectorAll("#panel .panel-note")].some((e) => /^Ścianki: w żadnej|^Cienkie ścianki/.test(e.textContent)), null, { timeout: 30000 }).catch(() => {});
   const text = await panel();
   check(/Nawisy: 800 mm²/.test(text), `overhangs: ${text.slice(0, 400)}`);
   check(/Na stole: 400 mm²/.test(text), `on the bed: ${text.slice(0, 400)}`);
   check(/Mieści się na stole/.test(text), "fits the bed");
-  check(/Ścianki: najcieńsza/.test(text), `walls: ${text.slice(0, 400)}`);
+  // (Walls judged from the layers now: the line says nothing in any layer is thinner than the wall asked.)
+  check(/Ścianki: w żadnej warstwie nic cieńszego niż 0[.,]8/.test(text) && /Nic nie zaczyna się w powietrzu/.test(text), `walls: ${text.slice(0, 600)}`);
   check((await P().evaluate(() => window.sg.app.tool?.id)) === "printCheck", "the tool open");
   const en = await english();
   check(!en, `English: ${en}`);
@@ -566,6 +568,37 @@ await item(15, "Panels: a 3000 × 1000 × 18 board, Dovetail tabs picked, Enter 
   check(ids.length === 2 && Math.abs(xs[0] - 1500) < 0.1 && Math.abs(xs[1] - 1532) < 0.1, `pieces: ${xs.join(", ")}`);
   check(!en, `English: ${en}`);
   return `${ids.length} pieces, ${xs.join(" and ")} long`;
+});
+
+
+await item(16, "Print Check from the layers: a 0.5 mm fin on the box, an arm with a tab hanging under its end - the fin thin, the tab's foot in mid-air", async () => {
+  await box({ "Szerokość (X)": 10, "Głębokość (Y)": 0.5, Wysokość: 8, "Odsunięcie od płaszczyzny": 20, Operacja: "Połącz" });
+  await box({ "Środek: w poprzek": 15, "Szerokość (X)": 10, "Głębokość (Y)": 6, Wysokość: 4, "Odsunięcie od płaszczyzny": 16, Operacja: "Połącz" });
+  await box({ "Środek: w poprzek": 18, "Szerokość (X)": 4, "Głębokość (Y)": 6, Wysokość: 6, "Odsunięcie od płaszczyzny": 10, Operacja: "Połącz" });
+  const ids = await bodyIds();
+  check(ids.length === 1, `one body (joined): ${ids}`);
+  await create("Kontrola druku");
+  await tap3(-5, -5, 20);
+  await P().waitForFunction(() => [...document.querySelectorAll("#panel .panel-note")].some((e) => /^Cienkie ścianki|^Ścianki: w żadnej/.test(e.textContent)), null, { timeout: 30000 });
+  const text = await panel();
+  const thin = text.match(/Cienkie ścianki: (\d+) mm²[^\n]*najcieńsza ([\d.,]+)/);
+  const air = text.match(/Zaczyna się w powietrzu: jedno miejsce, ([\d.,]+) mm nad stołem/);
+  // The colours on the part: orange (thin) among them.
+  const orange = await P().evaluate(() => {
+    const m = window.sg.app.view.overlay.children.find((c) => c.isMesh && c.geometry.getAttribute("color"));
+    const c = m?.geometry.getAttribute("color");
+    let n = 0;
+    for (let i = 0; c && i < c.count; i++) if (c.getX(i) > 0.9 && c.getY(i) > 0.5 && c.getY(i) < 0.7) n++;
+    return n;
+  });
+  check(thin && Number(thin[2].replace(",", ".")) < 0.7 && Number(thin[1]) > 50, `thin walls: ${text.slice(0, 600)}`);
+  check(air && Math.abs(Number(air[1].replace(",", ".")) - 10) < 0.5, `in mid-air: ${text.slice(0, 600)}`);
+  check(orange > 0, `orange on the part: ${orange} corners`);
+  const en = await english();
+  check(!en, `English: ${en}`);
+  await P().keyboard.press("Escape");
+  await sleep(500);
+  return `${thin?.[0]}; ${air?.[0]}; ${orange} orange corners`;
 });
 
 const failed = t.finish([]);

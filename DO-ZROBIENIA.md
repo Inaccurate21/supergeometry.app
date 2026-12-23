@@ -566,7 +566,13 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   (etap 23: wybór Normy w Siłowniku pneumatycznym; okrągła rura, gwintowany czop z przodu, tłoczysko; tłoczysko, jego
   gwint i gwint czopa wg normy, długości typowe; skok do 500 mm; testy tests/minicyl.test.ts 9/9, production17.real nr 13).
 - [x] Toczenie (L109): promień naroża płytki i gwint w otworze – zrobione 23.12 (patrz etap 6, Toczenie).
-- Kontrola druku (L106): ścianki z analizy grubości (próbkowanie promieniami), nie z przekrojów warstw.
+- [x] Kontrola druku (L106) z przekrojów warstw – zrobione 23.12 (etap 23): część cięta na warstwy jak w slicerze
+  (wysokość warstwy do ustawienia, najwyżej 160 przekrojów), każdy przekrój na drobnej siatce; za cienkie jest to, czego
+  nie obejmie ścieżka o szerokości najcieńszej ścianki (otwarcie morfologiczne), z podaną szerokością; kawałek warstwy
+  bez niczego pod spodem = „zaczyna się w powietrzu” (z wysokością i polem). Liczone w osobnym wątku, warstwy
+  takie same jak poprzednia nie są liczone drugi raz. Testy: tests/layers.test.ts 9/9, production17.real nr 1 i 16.
+  Zostaje: siatka do ok. 600 komórek w poprzek – przy dużych częściach (ponad ~120 mm) komórka jest większa niż 1/8
+  ścianki i szerokość cienkich miejsc jest podawana z dokładnością do komórki; kula 100 mm liczy się ok. 4 s.
 
 ## Z etapu 20 (23.12.2026) – .rvt/.rfa: co zostało
 - Ściany i stropy bez zapisanej geometrii budowane uproszczenie: końce ścian cięte prosto (bez połączeń narożnych),
