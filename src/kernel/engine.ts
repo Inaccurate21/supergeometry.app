@@ -79,7 +79,7 @@ import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern, plateAtEdge, thicknessAt } from "./sheetMetal";
 import { beadParts, flangeSection, holeOutline, louverParts, perforateCentres, perforateFault, pressFault, pressParts, pressSize, trapezoidParts } from "./sheetPlus";
 import { blendGrid, bumpiness, chainSides, coonsGrid, fairGrid, faceGrid, flipped, gridFace, matchGrid, nearestSide, outAcross, resample, roundShared, untrimFace } from "./surfacePlus";
-import { chainLoops, pinSpots } from "../production/cutting";
+import { chainLoops, commonPinSpots, edgeDistance as edgeDistanceOf, pinSpots, segmentDigits, segmentWidth } from "../production/cutting";
 import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pulleySizes, supportSpots, twoCircleHull, type P2 } from "./generators";
 import { bevelSizes, centreDistance, gearFault, gearOutline, helicalTwist, internalCutter, internalDistance, meshTurn, rackOutline, ringRoot, wormSizes } from "./gear";
 import { BEARING, DOWELS, HEX, SOCKET, WASHER } from "../doc/stdParts";
@@ -6773,6 +6773,23 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const at = (u: number, v: number): Vec3 => add(add(c0, scale(n, s0)), add(scale(X, u), scale(Y, v)));
           return basicFaceExtrusion(makePolygon([at(-R, -R), at(R, -R), at(R, R), at(-R, R)]), new Vector(scale(n, s1 - s0))) as Shape3D;
         };
+        // Each layer's outline at its middle (in the plane's X, Y), for dowels and numbers.
+        const outlines: [number, number][][][] = [];
+        const layerAt: number[] = [];
+        const to2 = (p: Vec3): [number, number] => [dot(sub(p, pl.origin), X), dot(sub(p, pl.origin), Y)];
+        const outlineOf = (m: number): [number, number][][] => {
+          const e = Math.min(0.005, t / 100);
+          const thin = fuzzyBoolean("common", body, slab(m - e, m + e));
+          if (isEmpty(thin)) return [];
+          const runs: [number, number][][] = [];
+          for (const face of thin.faces) {
+            if (face.geomType !== "PLANE") continue;
+            const fn = norm(face.normalAt().toTuple() as Vec3);
+            if (dot(fn, n) > -0.999 || Math.abs(dot(sub(face.center.toTuple() as Vec3, pl.origin), n) - (m - e)) > 1e-4) continue;
+            for (const ed of face.edges) runs.push(edgePoints(ed).map(to2));
+          }
+          return runs.length ? chainLoops(runs) : [];
+        };
         for (const s0 of starts) {
           let layer: Shape3D | null = null;
           if (f.flat !== false) {
@@ -6795,7 +6812,46 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             const cut = fuzzyBoolean("common", body, slab(s0, s0 + t));
             if (!isEmpty(cut) && Math.abs(volumeOf(cut)) > 1e-6) layer = cut;
           }
-          if (layer) pieces.push(layer);
+          if (layer) {
+            pieces.push(layer);
+            layerAt.push(s0);
+            if ((f.dowels ?? 0) > 0 || f.numbers) outlines.push(outlineOf(s0 + t / 2));
+          }
+        }
+        const at3 = (q: [number, number], s: number): Vec3 => add(add(pl.origin, scale(n, s)), add(scale(X, q[0]), scale(Y, q[1])));
+        const dowelR = Math.max(0.1, Number(f.dowelDiameter ?? 6)) / 2;
+        let spots: [number, number][] = [];
+        if ((f.dowels ?? 0) > 0 && pieces.length) {
+          // Through every layer at the same spots: where all of them are, clear of all their edges.
+          spots = commonPinSpots(outlines, Math.round(f.dowels!), dowelR + Math.max(1.5, dowelR));
+          if (!spots.length) editNotes.push("No room for dowels where all the layers are (smaller dowels, or fewer layers?)");
+          else {
+            if (spots.length < Math.round(f.dowels!)) editNotes.push(`Room for ${spots.length} dowel(s) only where all the layers are`);
+            pieces.forEach((p, i) => {
+              const holes = makeCompound(spots.map((q) => makeCylinder(dowelR, t + 0.2, at3(q, layerAt[i] - 0.1), n) as Shape3D)) as unknown as Shape3D;
+              pieces[i] = fuzzyBoolean("cut", p, holes);
+            });
+          }
+        }
+        if (f.numbers && pieces.length) {
+          // Its number on its top face, engraved: where the layer has the most room, clear of the dowel holes.
+          const depth = Math.min(0.5, t / 4);
+          let missed = 0;
+          pieces.forEach((_, i) => {
+            const label = String(i + 1);
+            const holes = spots.map((q) => Array.from({ length: 24 }, (_, k) => [q[0] + (dowelR + 1) * Math.cos((k * Math.PI) / 12), q[1] + (dowelR + 1) * Math.sin((k * Math.PI) / 12)] as [number, number]));
+            const loops = [...outlines[i], ...holes];
+            const spot = pinSpots(loops, 1, 2)[0];
+            if (!spot) return void missed++;
+            const room = edgeDistanceOf(spot, loops);
+            // (As tall as fits: the digits' half-diagonal within the room there, at most 12 mm.)
+            const h = Math.min(12, (2 * room) / Math.hypot(1, segmentWidth(label, 1)) * 0.9);
+            if (h < 1.5) return void missed++;
+            const top = layerAt[i] + t;
+            const marks = segmentDigits(label, spot, h).map((r) => basicFaceExtrusion(makePolygon(r.map((q) => at3(q, top + 0.05))), new Vector(scale(n, -(depth + 0.05)))) as Shape3D);
+            pieces[i] = fuzzyBoolean("cut", pieces[i], marks.reduce((a, b) => fuzzyBoolean("fuse", a, b)));
+          });
+          if (missed) editNotes.push(`No room for the number on ${missed} layer(s)`);
         }
         editNotes.push(`${pieces.length} layers ${+t.toFixed(2)} mm thick`);
       }

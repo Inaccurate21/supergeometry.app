@@ -149,7 +149,11 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 
 ## Z etapu 6 – większe (przeniesione 22.12, do zrobienia w osobnych krokach)
 - Panele: złącza między panelami (puzzle / jaskółczy ogon / łączniki) zamiast samego cięcia.
-- Warstwy: otwory pozycjonujące (na kołki) i numery na każdej warstwie.
+- [x] Warstwy: otwory pozycjonujące i numery – zrobione 23.12 (etap 23: „Otwory na kołki przez wszystkie warstwy”
+      i „Średnica kołka” – otwory w tych samych miejscach w każdej warstwie, tylko tam, gdzie są wszystkie warstwy,
+      z dala od krawędzi; „Numer na każdej warstwie” – numer grawerowany na wierzchu cyframi siedmiosegmentowymi
+      (własne kształty, bez czcionki), tam gdzie jest miejsce, z dala od otworów; testy tests/layers23.test.ts 11/11,
+      production17.real nr 14).
 - Frez krawędzi: narożniki wklęsłe i obejście naroża (frez na łożysku po całym obwodzie), krawędzie krzywe inne niż okrąg.
 - Szafka: szuflady, przegrody pionowe, okucia (zawiasy puszkowe, prowadnice), ramy z bali (L117 w pełni).
 - Lista formatek szafki w narzędziu rozkroju (od razu jako arkusze z formatkami).

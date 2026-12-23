@@ -15,7 +15,7 @@ export class BodyCutOp extends FeatureOp<BodyCutFeature> {
     const draft: BodyCutFeature =
       mode === "panels"
         ? { ...app.store.newIdentity("bodyCut", "Panels"), type: "bodyCut", body, mode, sheetW: 2440, sheetH: 1220, equal: true }
-        : { ...app.store.newIdentity("bodyCut", "Layers"), type: "bodyCut", body, mode, plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, thick: 3, flat: true };
+        : { ...app.store.newIdentity("bodyCut", "Layers"), type: "bodyCut", body, mode, plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, thick: 3, flat: true, dowels: 0, dowelDiameter: 6 };
     super(app, draft, existing);
     const f = this.feature;
     this.slots = [
@@ -63,6 +63,9 @@ export class BodyCutOp extends FeatureOp<BodyCutFeature> {
     return [
       this.num("Layer thickness (the sheet)", "thick", "length", { min: 0.1 }),
       { type: "toggle", label: "Straight-sided (to cut from sheet)", value: f.flat !== false, onChange: (v) => ((f.flat = v), this.render(), this.update()) },
+      this.num("Dowel holes through all layers (0: none)", "dowels", "number", { min: 0 }),
+      this.num("Dowel diameter", "dowelDiameter", "length", { min: 0.5 }),
+      { type: "toggle", label: "Number each layer (engraved on top)", value: !!f.numbers, onChange: (v) => ((f.numbers = v || undefined), this.render(), this.update()) },
       layout,
     ];
   }

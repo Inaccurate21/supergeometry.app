@@ -1455,6 +1455,12 @@ export interface BodyCutFeature extends FeatureBase {
   plane?: PlaneDef;
   thick?: number;
   flat?: boolean;
+  /** Layers: this many holes for alignment dowels through every layer, where all of them are (0/missing: none). */
+  dowels?: number;
+  /** The dowels' diameter (missing: 6). */
+  dowelDiameter?: number;
+  /** Layers: each one's number (1 from the plane on) engraved on its top face. */
+  numbers?: boolean;
 }
 
 export interface PrintSplitFeature extends FeatureBase {

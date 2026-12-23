@@ -10284,5 +10284,11 @@
  "Own length": "Własna długość",
  "{0} mm": "{0} mm",
  "A {0} stud does not come {1} mm long (the series: {2})": "Kołek {0} nie występuje w długości {1} mm (szereg: {2})",
- "A {0} standoff does not come {1} mm long (the series: {2})": "Tuleja dystansowa {0} nie występuje w długości {1} mm (szereg: {2})"
+ "A {0} standoff does not come {1} mm long (the series: {2})": "Tuleja dystansowa {0} nie występuje w długości {1} mm (szereg: {2})",
+ "Dowel holes through all layers (0: none)": "Otwory na kołki przez wszystkie warstwy (0: bez)",
+ "Dowel diameter": "Średnica kołka",
+ "Number each layer (engraved on top)": "Numer na każdej warstwie (grawerowany na wierzchu)",
+ "No room for dowels where all the layers are (smaller dowels, or fewer layers?)": "Brak miejsca na kołki tam, gdzie są wszystkie warstwy (mniejsze kołki albo mniej warstw?)",
+ "Room for {0} dowel(s) only where all the layers are": "Tam, gdzie są wszystkie warstwy, mieści się tylko {0} {#0:kołek|kołki|kołków}",
+ "No room for the number on {0} layer(s)": "Brak miejsca na numer na {0} {#0:warstwie|warstwach|warstwach}"
 }

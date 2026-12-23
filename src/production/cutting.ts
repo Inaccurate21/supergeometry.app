@@ -275,17 +275,30 @@ export function cutSVG(paths: CutPath[], sheet?: { w: number; h: number }): stri
  * they can be (the first nearest the middle of the room there is).
  */
 export function pinSpots(loops: V2[][], count: number, clear: number): V2[] {
-  if (count <= 0 || !loops.length) return [];
-  const [lo, hi] = boxOf(loops);
-  const dep = depths(loops);
-  const solid = (p: V2) => loops.reduce((n, l, i) => (inside(p, l) ? n + (dep[i] % 2 ? -1 : 1) : n), 0) > 0;
+  return commonPinSpots([loops], count, clear);
+}
+
+/**
+ * The same for a stack of outlines (each its loops): spots inside every one of them, at least `clear` from every
+ * edge of each - holes for dowels through a stack of layers, each where all the layers are.
+ */
+export function commonPinSpots(sets: V2[][][], count: number, clear: number): V2[] {
+  const all = sets.filter((l) => l.length);
+  if (count <= 0 || !all.length || all.length < sets.length) return [];
+  const boxes = all.map(boxOf);
+  // (Only where every outline is: the boxes' overlap.)
+  const lo: V2 = [Math.max(...boxes.map((b) => b[0][0])), Math.max(...boxes.map((b) => b[0][1]))];
+  const hi: V2 = [Math.min(...boxes.map((b) => b[1][0])), Math.min(...boxes.map((b) => b[1][1]))];
+  if (!(hi[0] > lo[0] && hi[1] > lo[1])) return [];
+  const deps = all.map(depths);
+  const solid = (p: V2) => all.every((loops, k) => loops.reduce((n, l, i) => (inside(p, l) ? n + (deps[k][i] % 2 ? -1 : 1) : n), 0) > 0);
   const cand: { p: V2; room: number }[] = [];
   const step = Math.max((hi[0] - lo[0]) / 60, (hi[1] - lo[1]) / 60, 1e-3);
   for (let x = lo[0] + step / 2; x < hi[0]; x += step)
     for (let y = lo[1] + step / 2; y < hi[1]; y += step) {
       const p: V2 = [x, y];
       if (!solid(p)) continue;
-      const room = edgeDistance(p, loops);
+      const room = Math.min(...all.map((loops) => edgeDistance(p, loops)));
       if (room >= clear) cand.push({ p, room });
     }
   if (!cand.length) return [];
@@ -350,3 +363,36 @@ export function layout(parts: CutPart[], s: { w: number; h: number; gap: number;
   for (let i = 0; i < n.sheets; i++) sheets.push(cutOrder(n.placed.filter((p) => p.sheet === i).flatMap((p) => p.loops), s.kerf));
   return { sheets, count: n.placed.length, used: n.used, tooBig: n.tooBig };
 }
+
+/**
+ * A number drawn as seven-segment digits (our own shapes, no font): each segment a rectangle, `h` tall, its middle
+ * at `at`, read along +X with +Y up. For engraving a layer's number.
+ */
+export function segmentDigits(text: string, at: V2, h: number): V2[][] {
+  const SEG: Record<string, string> = { "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg" };
+  const w = 0.55 * h;
+  const s = 0.13 * h;
+  const gap = 0.3 * h;
+  const digits = [...text].filter((c) => SEG[c]);
+  const total = digits.length * w + Math.max(0, digits.length - 1) * gap;
+  const out: V2[][] = [];
+  const rect = (x0: number, y0: number, x1: number, y1: number): V2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  digits.forEach((c, i) => {
+    const x = at[0] - total / 2 + i * (w + gap);
+    const y = at[1] - h / 2;
+    const seg: Record<string, V2[]> = {
+      a: rect(x, y + h - s, x + w, y + h),
+      b: rect(x + w - s, y + h / 2, x + w, y + h),
+      c: rect(x + w - s, y, x + w, y + h / 2),
+      d: rect(x, y, x + w, y + s),
+      e: rect(x, y, x + s, y + h / 2),
+      f: rect(x, y + h / 2, x + s, y + h),
+      g: rect(x, y + h / 2 - s / 2, x + w, y + h / 2 + s / 2),
+    };
+    for (const k of SEG[c]) out.push(seg[k]);
+  });
+  return out;
+}
+
+/** How wide segmentDigits draws a text `h` tall. */
+export const segmentWidth = (text: string, h: number) => text.length * 0.55 * h + Math.max(0, text.length - 1) * 0.3 * h;

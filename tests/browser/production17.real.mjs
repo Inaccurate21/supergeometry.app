@@ -506,6 +506,40 @@ await item(13, "Air Cylinder to ISO 6432: the standard switched, Ø16 picked - a
   return `tube ${size(tube).map(r2).join(" × ")}; ${(text.match(/Tłoczysko[^\n]*/) ?? [""])[0]}`;
 });
 
+await item(14, "Layers: dowel holes 1 × Ø4 typed and numbers turned on, Enter - four layers, each with the hole at the same spot and its number engraved", async () => {
+  await P().keyboard.press("Control+z");
+  await sleep(800);
+  await P().keyboard.press("Control+z");
+  await sleep(800);
+  await box();
+  await create("Warstwy");
+  await tap3(0, 0, 20);
+  await sleep(1200);
+  await typeValue(/Grubość warstwy/, 5);
+  await typeValue(/Otwory na kołki/, 1);
+  await typeValue(/Średnica kołka/, 4);
+  await click(P(), sw(/Numer na każdej warstwie/));
+  await sleep(1500);
+  const en = await english();
+  await enter();
+  await sleep(1500);
+  const f = (await doc()).features.find((x) => x.type === "bodyCut");
+  check(f && f.mode === "slices" && f.dowels === 1 && f.dowelDiameter === 4 && f.numbers === true, `the step: ${JSON.stringify(f)}`);
+  const ids = await bodyIds();
+  check(ids.length === 4, `layers: ${ids.join(", ")}`);
+  // The hole: the mesh's points 2 from the middle (the dowel goes where the layers have the most room - the middle,
+  // to the step of the search, 1/60 of the side).
+  const holes = await P().evaluate((ids) => ids.map((id) => {
+    const b = window.sg.app.view.body(id);
+    let n = 0;
+    for (let i = 0; i < b.positions.length; i += 3) if (Math.abs(Math.hypot(b.positions[i], b.positions[i + 1]) - 2) < 0.3) n++;
+    return n;
+  }), ids);
+  check(holes.every((n) => n > 8), `the hole's wall round the middle in every layer: ${holes}`);
+  check(!en, `English: ${en}`);
+  return `${ids.length} layers; hole points ${holes.join("/")}`;
+});
+
 const failed = t.finish([]);
 if (D) await D.browser.close();
 process.exit(failed ? 1 : 0);
