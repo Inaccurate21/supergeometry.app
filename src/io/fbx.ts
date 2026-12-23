@@ -1,4 +1,6 @@
-// FBX out (binary, version 7.4): each body a mesh model with its own material in its colour, in millimetres, Z up -
+// FBX out (binary, version 7.4): each body a mesh model with its own material in its colour, in millimetres, Z up,
+// with its normals (smooth across a face, sharp at its edges) and under the component it belongs to (an empty model
+// per component, nested as they are in the Browser) -
 // for animation and game tools and renderers. Written from the published layout of the binary form (node records
 // with typed properties); arrays are stored plain (no compression).
 
@@ -7,6 +9,49 @@ export interface FbxMesh {
   positions: ArrayLike<number>;
   indices: ArrayLike<number>;
   color?: string;
+  /** The component (a `FbxGroup` id) the body sits in; missing: at the top of the scene. */
+  group?: string;
+}
+
+/** A component: an empty model the bodies (and components) in it hang under. */
+export interface FbxGroup {
+  id: string;
+  name: string;
+  /** The component it sits in; missing: at the top. */
+  parent?: string;
+}
+
+/**
+ * A normal per corner of each triangle: the corner's own vertex normal (the triangles round it, weighted by area)
+ * where that is within `crease` of the triangle's own, else the triangle's - smooth across a curved face, sharp at
+ * an edge between faces even where the mesh shares the vertex.
+ */
+export function cornerNormals(positions: ArrayLike<number>, indices: ArrayLike<number>, crease = 40): number[] {
+  const nv = positions.length / 3;
+  const vn = new Float64Array(nv * 3);
+  const fn: number[] = [];
+  for (let t = 0; t + 2 < indices.length; t += 3) {
+    const [a, b, c] = [indices[t], indices[t + 1], indices[t + 2]];
+    const u = [positions[3 * b] - positions[3 * a], positions[3 * b + 1] - positions[3 * a + 1], positions[3 * b + 2] - positions[3 * a + 2]];
+    const w = [positions[3 * c] - positions[3 * a], positions[3 * c + 1] - positions[3 * a + 1], positions[3 * c + 2] - positions[3 * a + 2]];
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    for (const v of [a, b, c]) for (let k = 0; k < 3; k++) vn[3 * v + k] += n[k];
+    const l = Math.hypot(n[0], n[1], n[2]) || 1;
+    fn.push(n[0] / l, n[1] / l, n[2] / l);
+  }
+  const cos = Math.cos((crease * Math.PI) / 180);
+  const out: number[] = [];
+  for (let t = 0; t + 2 < indices.length; t += 3) {
+    const f = [fn[t], fn[t + 1], fn[t + 2]];
+    for (let k = 0; k < 3; k++) {
+      const v = indices[t + k];
+      const n = [vn[3 * v], vn[3 * v + 1], vn[3 * v + 2]];
+      const l = Math.hypot(n[0], n[1], n[2]) || 1;
+      const s = [n[0] / l, n[1] / l, n[2] / l];
+      out.push(...(s[0] * f[0] + s[1] * f[1] + s[2] * f[2] >= cos ? s : f));
+    }
+  }
+  return out;
 }
 
 type Prop = { t: "I"; v: number } | { t: "L"; v: bigint } | { t: "D"; v: number } | { t: "S"; v: string } | { t: "C"; v: boolean } | { t: "d"; v: ArrayLike<number> } | { t: "i"; v: ArrayLike<number> };
@@ -128,10 +173,23 @@ const FOOT_ID = [0xfa, 0xbc, 0xab, 0x09, 0xd0, 0xc8, 0xd4, 0x66, 0xb1, 0x76, 0xf
 const FOOT_MAGIC = [0xf8, 0x5a, 0x8c, 0x6a, 0xde, 0xf5, 0xd9, 0x7e, 0xec, 0xe9, 0x0c, 0xe3, 0x75, 0x8f, 0x29, 0x0b];
 
 /** The file's nodes for these meshes (the scene as FBX holds it). */
-export function fbxNodes(meshes: FbxMesh[]): FbxNode[] {
+export function fbxNodes(meshes: FbxMesh[], groups: FbxGroup[] = []): FbxNode[] {
   const objects: FbxNode[] = [];
   const links: FbxNode[] = [];
   let id = 1000;
+  // The components first (an empty "Null" model each), each hung under its parent - or the scene.
+  const gid = new Map(groups.map((g) => [g.id, id++]));
+  for (const g of groups) {
+    objects.push(
+      node("Model", [L(gid.get(g.id)!), S(`${g.name}\x00\x01Model`), S("Null")], [
+        node("Version", [I(232)]),
+        node("Properties70", [], []),
+        node("Shading", [{ t: "C", v: true }]),
+        node("Culling", [S("CullingOff")]),
+      ]),
+    );
+    links.push(node("C", [S("OO"), L(gid.get(g.id)!), L(gid.get(g.parent ?? "") ?? 0)]));
+  }
   for (const m of meshes) {
     const g = id++;
     const mdl = id++;
@@ -144,9 +202,10 @@ export function fbxNodes(meshes: FbxMesh[]): FbxNode[] {
         node("GeometryVersion", [I(124)]),
         node("Vertices", [{ t: "d", v: Array.from(m.positions) }]),
         node("PolygonVertexIndex", [{ t: "i", v: poly }]),
+        node("LayerElementNormal", [I(0)], [node("Version", [I(101)]), node("Name", [S("")]), node("MappingInformationType", [S("ByPolygonVertex")]), node("ReferenceInformationType", [S("Direct")]), node("Normals", [{ t: "d", v: cornerNormals(m.positions, m.indices) }])]),
         // (The whole mesh wears its model's one material.)
         node("LayerElementMaterial", [I(0)], [node("Version", [I(101)]), node("Name", [S("")]), node("MappingInformationType", [S("AllSame")]), node("ReferenceInformationType", [S("IndexToDirect")]), node("Materials", [{ t: "i", v: [0] }])]),
-        node("Layer", [I(0)], [node("Version", [I(100)]), node("LayerElement", [], [node("Type", [S("LayerElementMaterial")]), node("TypedIndex", [I(0)])])]),
+        node("Layer", [I(0)], [node("Version", [I(100)]), node("LayerElement", [], [node("Type", [S("LayerElementNormal")]), node("TypedIndex", [I(0)])]), node("LayerElement", [], [node("Type", [S("LayerElementMaterial")]), node("TypedIndex", [I(0)])])]),
       ]),
       node("Model", [L(mdl), S(`${m.name}\x00\x01Model`), S("Mesh")], [
         node("Version", [I(232)]),
@@ -161,7 +220,7 @@ export function fbxNodes(meshes: FbxMesh[]): FbxNode[] {
         node("Properties70", [], [P("DiffuseColor", "Color", "", "A", D(c[0]), D(c[1]), D(c[2])), P("Diffuse", "Vector3D", "Vector", "", D(c[0]), D(c[1]), D(c[2]))]),
       ]),
     );
-    links.push(node("C", [S("OO"), L(mdl), L(0)]), node("C", [S("OO"), L(g), L(mdl)]), node("C", [S("OO"), L(mat), L(mdl)]));
+    links.push(node("C", [S("OO"), L(mdl), L(gid.get(m.group ?? "") ?? 0)]), node("C", [S("OO"), L(g), L(mdl)]), node("C", [S("OO"), L(mat), L(mdl)]));
   }
   const n = meshes.length;
   return [
@@ -182,10 +241,10 @@ export function fbxNodes(meshes: FbxMesh[]): FbxNode[] {
     node("Documents", [], [node("Count", [I(1)]), node("Document", [L(1), S(""), S("Scene")], [node("RootNode", [L(0)])])]),
     node("Definitions", [], [
       node("Version", [I(100)]),
-      node("Count", [I(1 + 3 * n)]),
+      node("Count", [I(1 + 3 * n + groups.length)]),
       node("ObjectType", [S("GlobalSettings")], [node("Count", [I(1)])]),
       node("ObjectType", [S("Geometry")], [node("Count", [I(n)])]),
-      node("ObjectType", [S("Model")], [node("Count", [I(n)])]),
+      node("ObjectType", [S("Model")], [node("Count", [I(n + groups.length)])]),
       node("ObjectType", [S("Material")], [node("Count", [I(n)])]),
     ]),
     node("Objects", [], objects),
@@ -194,8 +253,8 @@ export function fbxNodes(meshes: FbxMesh[]): FbxNode[] {
 }
 
 /** The meshes as a binary FBX 7.4 file. */
-export function fbx(meshes: FbxMesh[]): Uint8Array {
-  const nodes = fbxNodes(meshes);
+export function fbx(meshes: FbxMesh[], groups: FbxGroup[] = []): Uint8Array {
+  const nodes = fbxNodes(meshes, groups);
   const body = nodes.reduce((s, n) => s + nodeSize(n), 0);
   const headLen = 27;
   const afterNodes = headLen + body + 13;

@@ -5367,7 +5367,14 @@ export class App implements AppContext {
     try {
       this.ui.setStatus(tr("Exporting {0}…").replace("{0}", "FBX"));
       const { fbx } = await import("./io/fbx");
-      const bytes = fbx((await this.fineMeshes(ids)).map((m) => ({ ...m, name: tr(m.name) })));
+      // The components as they nest in the Browser (only those with an exported body in them, or under them).
+      const folders = (this.store.doc.folders ?? []).filter((f) => f.component);
+      const byId = new Map(folders.map((f) => [f.id, f]));
+      const groupOf = (b: string) => folders.find((f) => f.items.includes(b) || f.items.includes(b.split(":")[0]))?.id;
+      const used = new Set<string>();
+      for (const b of ids) for (let g = groupOf(b); g && !used.has(g); g = byId.get(g)?.parent) used.add(g);
+      const groups = folders.filter((f) => used.has(f.id)).map((f) => ({ id: f.id, name: f.name, parent: f.parent && byId.has(f.parent) ? f.parent : undefined }));
+      const bytes = fbx((await this.fineMeshes(ids)).map((m) => ({ ...m, name: tr(m.name), group: groupOf(m.id) })), groups);
       await this.deliver(new Blob([bytes as BlobPart], { type: "application/octet-stream" }), `${this.exportName(ids)}.fbx`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");

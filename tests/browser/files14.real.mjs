@@ -109,6 +109,8 @@ await t.step(1, "Export › SDF, MJCF, FBX", async () => {
   check(mjName && /<mujoco model=/.test(mj) && /<freejoint\/>/.test(mj) && /<geom type="mesh"/.test(mj), `MJCF: ${mj.slice(0, 300)}`);
   const fbx = await grab(() => fileMenu(/^\s*Eksportuj/, /^\s*FBX/));
   check(fbx.subarray(0, 18).toString("latin1") === "Kaydara FBX Binary" && fbx.readUInt32LE(23) === 7400 && fbx.includes(Buffer.from("PolygonVertexIndex")), `FBX ${fbx.length} bytes`);
+  // (Etap 23: its normals in it, by triangle corner.)
+  check(fbx.includes(Buffer.from("LayerElementNormal")) && fbx.includes(Buffer.from("ByPolygonVertex")), "FBX without normals");
   return `SDF ${sdf.length} letters, MJCF ${mj.length}, FBX ${fbx.length} bytes`;
 });
 

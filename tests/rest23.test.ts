@@ -8,6 +8,7 @@ import { boardEntities, readKicad } from "../src/io/kicad";
 import { arrangement, materialRegions } from "../src/sketch/regions";
 import { projectOnto, type Tris } from "../src/sketch/projectOnto";
 import type { PlaneDef } from "../src/doc/types";
+import { fbx, readFbx, cornerNormals, type FbxNode } from "../src/io/fbx";
 import { check, done } from "./kit";
 
 const d2 = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -92,6 +93,49 @@ type Line = Extract<SketchEntity, { kind: "line" }>;
     threw = true;
   }
   check(threw, "a way along the plane is refused");
+}
+
+// FBX: normals per triangle corner (a box's shared corners stay sharp, a fine cylinder's side smooth) and the bodies
+// hung under their components, nested.
+{
+  // A box sharing its 8 corners: each corner normal is its face's own (the average of 3 faces is 54.7° off).
+  const P = [0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0, 0, 0, 10, 10, 0, 10, 10, 10, 10, 0, 10, 10];
+  const T = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0, 4, 3, 4, 7];
+  const n = cornerNormals(P, T);
+  check(n.length === 108 && n[2] === -1 && n[0] === 0 && n[20] === 1, `box normals: ${n.slice(0, 9)} / top ${n.slice(18, 27)}`);
+  // A 64-sided tube: neighbouring facets 5.6° apart - a corner normal points straight out from the axis.
+  const cp: number[] = [], ct: number[] = [];
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * 2 * Math.PI;
+    cp.push(10 * Math.cos(a), 10 * Math.sin(a), 0, 10 * Math.cos(a), 10 * Math.sin(a), 10);
+    const j = (i + 1) % 64;
+    ct.push(2 * i, 2 * j, 2 * j + 1, 2 * i, 2 * j + 1, 2 * i + 1);
+  }
+  const cn = cornerNormals(cp, ct);
+  check(Math.abs(cn[0] - 1) < 1e-9 && Math.abs(cn[1]) < 1e-9, `tube corner normal at angle 0: ${cn.slice(0, 3)}`);
+  const bytes = fbx(
+    [
+      { name: "A", positions: P, indices: T, group: "c2" },
+      { name: "B", positions: P, indices: T },
+    ],
+    [{ id: "c1", name: "Rama" }, { id: "c2", name: "Koło", parent: "c1" }],
+  );
+  const nodes = readFbx(bytes);
+  const find = (ns: FbxNode[], k: string) => ns.find((x) => x.name === k)!;
+  const objs = find(nodes, "Objects").kids;
+  const models = objs.filter((o) => o.name === "Model");
+  const idOf = (name: string) => models.find((m) => (m.props[1].v as string).startsWith(name + "\x00"))!.props[0].v as bigint;
+  const links = find(nodes, "Connections").kids.map((l) => [l.props[1].v, l.props[2].v]);
+  const under = (a: bigint, b: bigint) => links.some(([x, y]) => x === a && y === b);
+  check(models.length === 4 && models.filter((m) => m.props[2].v === "Null").length === 2, `models ${models.map((m) => m.props[2].v)}`);
+  check(under(idOf("Rama"), 0n) && under(idOf("Koło"), idOf("Rama")) && under(idOf("A"), idOf("Koło")) && under(idOf("B"), 0n), `links ${JSON.stringify(links.map((l) => l.map(String)))}`);
+  const geo = objs.find((o) => o.name === "Geometry")!;
+  const ln = find(geo.kids, "LayerElementNormal");
+  check(find(ln.kids, "MappingInformationType").props[0].v === "ByPolygonVertex" && (find(ln.kids, "Normals").props[0].v as number[]).length === 108, "normals written by polygon vertex");
+  const layer = find(geo.kids, "Layer").kids.filter((k) => k.name === "LayerElement").map((k) => find(k.kids, "Type").props[0].v);
+  check(layer.includes("LayerElementNormal") && layer.includes("LayerElementMaterial"), `layer ${layer}`);
+  const defs = find(nodes, "Definitions").kids.find((k) => k.name === "ObjectType" && k.props[0].v === "Model")!;
+  check(find(defs.kids, "Count").props[0].v === 4, "4 models counted");
 }
 
 done();
