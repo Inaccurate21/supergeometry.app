@@ -11,6 +11,8 @@ export interface AddonsHost {
   pick(accept: string): Promise<File | null>;
   run(pack: AddonPack, c: AddonCommand): Promise<void>;
   insert(pack: AddonPack, p: AddonPart): void;
+  /** A pack (.zip) picked and written again with this device's signature (a pack.sig in it). */
+  sign(): Promise<void>;
 }
 
 let win: HTMLElement | null = null;
@@ -37,13 +39,19 @@ export async function openAddons(h: AddonsHost): Promise<void> {
       const p = await parsePack(f.name, new Uint8Array(await f.arrayBuffer()));
       await installPack(p);
       h.ui.toast(tr("Installed {0}: {1} commands, {2} parts").replace("{0}", p.name).replace("{1}", String(p.commands.length)).replace("{2}", String(p.parts.length)));
+      h.ui.toast(p.signed ? tr("Signed by {0} · key {1}").replace("{0}", p.signed.by).replace("{1}", p.signed.fingerprint) : tr("The pack is not signed: install packs only from people you trust"));
       if (p.importers?.length) h.ui.toast(tr("It reads: {0} (Insert › File)").replace("{0}", p.importers.flatMap((i) => i.ext.map((x) => `.${x}`)).join(", ")));
       await fill();
     } catch (e) {
       h.ui.toast(`${tr("Can't install the pack")}: ${tr((e as Error).message)}`, "error");
     }
   });
-  w.append(head, add, list, el("div", "var-empty", tr("A command runs in a sandbox of its own: it can only make steps (one Undo takes them back), not reach the page, your files or the network.")));
+  const sign = el("button", "text-btn addons-sign", tr("Sign a pack…"));
+  sign.title = tr("A pack (.zip) of yours written again with this device's signature - whoever installs it sees who signed it, and a pack changed afterwards is refused");
+  sign.addEventListener("click", () => void h.sign());
+  const buttons = el("div", "addons-buttons");
+  buttons.append(add, sign);
+  w.append(head, buttons, list, el("div", "var-empty", tr("A command runs in a sandbox of its own: it can only make steps (one Undo takes them back), not reach the page, your files or the network.")));
   document.body.append(w);
 
   async function fill(): Promise<void> {
@@ -64,6 +72,13 @@ export async function openAddons(h: AddonsHost): Promise<void> {
       top.append(rm);
       box.append(top);
       if (p.author || p.about) box.append(el("div", "var-empty", [p.author, p.about].filter(Boolean).join(" · ")));
+      box.append(
+        el(
+          "div",
+          `var-empty addons-signed${p.signed ? " on" : ""}`,
+          p.signed ? `✔ ${tr("Signed by {0} · key {1}").replace("{0}", p.signed.by).replace("{1}", p.signed.fingerprint)}` : tr("Not signed"),
+        ),
+      );
       for (const c of p.commands) {
         const b = el("button", "addons-row addons-cmd");
         b.append(el("span", "", `▶ ${c.name}`));

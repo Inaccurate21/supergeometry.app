@@ -15,6 +15,7 @@
 import { parseProject } from "../doc/store";
 import { unzip } from "./formats";
 import { checkImporter, type AddonImporter, type Gives } from "./wasmImport";
+import { checkPack } from "./signing";
 
 export interface AddonCommand {
   id: string;
@@ -38,6 +39,8 @@ export interface AddonPack {
   parts: AddonPart[];
   /** Readers of other kinds of file (packs installed before these came have none). */
   importers?: AddonImporter[];
+  /** Who signed it (its pack.sig checked when it was installed); none: not signed (or installed before signing came). */
+  signed?: { by: string; at: string; fingerprint: string };
 }
 
 /** Kinds of file the app reads itself: an importer can't take one of these over. */
@@ -82,6 +85,9 @@ export async function parsePack(fileName: string, bytes: Uint8Array): Promise<Ad
   if (ext === "super" || ext === "json")
     return { id: slug(name), name, commands: [], parts: [{ id: "1", name, project: project(name, dec.decode(bytes)) }] };
   const files = await unzip(bytes);
+  // Signed (a pack.sig): checked first - a pack changed after signing is not installed at all.
+  const sig = await checkPack(files);
+  if (sig.state === "bad") throw new Error(sig.why);
   // (pack.json at the top, or in the one folder the ZIP was made of.)
   const top = [...files.keys()].find((k) => /(^|\/)pack\.json$/i.test(k) && k.split("/").length <= 2);
   if (!top) throw new Error("no pack.json in it");
@@ -125,7 +131,7 @@ export async function parsePack(fileName: string, bytes: Uint8Array): Promise<Ad
     return { id: String(i + 1), name: n, ext: exts, gives, wasm };
   });
   if (!commands.length && !parts.length && !importers.length) throw new Error("the pack has no commands, parts or importers");
-  return { id: slug(packName), name: packName, version: text(m.version, 20), author: text(m.author, 80), about: text(m.about, 400), commands, parts, ...(importers.length ? { importers } : {}) };
+  return { id: slug(packName), name: packName, version: text(m.version, 20), author: text(m.author, 80), about: text(m.about, 400), commands, parts, ...(importers.length ? { importers } : {}), ...(sig.state === "good" ? { signed: { by: sig.by, at: sig.at, fingerprint: sig.fingerprint } } : {}) };
 }
 
 // ------------------------------------------------------------------ kept on this device (IndexedDB)

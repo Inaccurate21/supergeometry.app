@@ -1,6 +1,7 @@
 // Add-on packs (src/io/addons.ts): a ZIP with pack.json, a lone script, a lone project; what is wrong said in words.
 // And a pack's command run as a script (src/scripting/script.ts) makes the steps it describes.
-import { zipSync, strToU8 } from "fflate";
+import { zipSync, strToU8, strFromU8 } from "fflate";
+import { fingerprint, signPack } from "../src/io/signing";
 import { parsePack } from "../src/io/addons";
 import { runScript, scriptContext } from "../src/scripting/script";
 import { emptyDoc } from "../src/doc/types";
@@ -48,6 +49,28 @@ ok(await fails("x.zip", zip({ "pack.json": JSON.stringify({ name: "E" }) }), /no
 ok(await fails("x.zip", zip({ "pack.json": JSON.stringify({ name: "M", commands: [{ name: "B", script: "missing.js" }] }) }), /B: missing\.js is not in the pack/), "a missing script: named");
 ok(await fails("x.zip", zip({ "pack.json": JSON.stringify({ name: "P", parts: [{ name: "Bad", project: "p.super" }] }), "p.super": "not json" }), /^Bad:/), "a part that will not open: named");
 ok(await fails("x.zip", strToU8("plain text"), /ZIP/), "not a ZIP: said");
+
+// Signed packs (P14): a pack.sig over every file; checked when installed, a pack changed after signing refused.
+{
+  const keys = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"])) as CryptoKeyPair;
+  const files = new Map<string, Uint8Array>(
+    Object.entries({ "pack.json": JSON.stringify({ name: "Signed fittings", commands: [{ name: "B", script: "b.js" }] }), "b.js": bracket }).map(([k, v]) => [k, strToU8(v)]),
+  );
+  const sig = await signPack(files, keys, "Kuba", "2026-12-23T10:00:00Z");
+  const withSig = (extra: Record<string, string> = {}, sigText = sig) => zip({ "pack.json": strFromU8(files.get("pack.json")!), "b.js": bracket, "pack.sig": sigText, ...extra });
+  const good = await parsePack("s.zip", withSig());
+  const fp = await fingerprint(JSON.parse(sig).key);
+  ok(good.signed?.by === "Kuba" && good.signed.fingerprint === fp && /^[0-9A-F]{4}( [0-9A-F]{4}){3}$/.test(fp), `signed: ${JSON.stringify(good.signed)}`);
+  ok(!pack.signed, "a pack without pack.sig: not signed");
+  const changed = zip({ "pack.json": strFromU8(files.get("pack.json")!), "b.js": bracket + "\n// one more line", "pack.sig": sig });
+  ok(await fails("s.zip", changed, /changed after it was signed/), "a script changed after signing: refused");
+  ok(await fails("s.zip", withSig({ "extra.js": "1" }), /changed after it was signed/), "a file added after signing: refused");
+  ok(await fails("s.zip", withSig({}, "{broken"), /signature is damaged/), "a damaged pack.sig: refused");
+  const other = JSON.stringify({ ...JSON.parse(sig), by: "Someone else" });
+  ok(await fails("s.zip", withSig({}, other), /changed after it was signed/), "the signer's name changed: refused");
+  const folder = await parsePack("f.zip", zip({ "p/pack.json": strFromU8(files.get("pack.json")!), "p/b.js": bracket, "p/pack.sig": await signPack(new Map([["p/pack.json", files.get("pack.json")!], ["p/b.js", files.get("b.js")!]]), keys, "Kuba") }));
+  ok(folder.signed?.by === "Kuba", "signed in the pack's folder");
+}
 
 const r = runScript(pack.commands[0].code, scriptContext(emptyDoc(), [], {}));
 ok(r.features.filter((f) => f.type === "extrude").length === 1 && r.features.some((f) => f.type === "sketch"), `the command's steps: ${r.features.map((f) => f.type).join(", ")}`);

@@ -81,7 +81,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - P13 serwer MCP / asystent z kluczem użytkownika: wymaga wysyłania modelu do zewnętrznej usługi (tylko po
   włączeniu przez użytkownika); dziś jest przycisk asystenta przeglądarkowego (rozszerzenie czyta stronę).
   Do zrobienia: serwer MCP w odbiorniku (stdio) z poleceniami „zbuduj krok”, „zmierz”, „eksportuj”.
-- P14 dalej: podpis paczki (importery WASM są od etapu 18).
+- [x] P14 dalej: podpis paczki – zrobione 23.12: Więcej › Dodatki › „Podpisz paczkę…” zapisuje paczkę (.zip) z plikiem pack.sig (ECDSA P-256 kluczem tego urządzenia, ten sam co przy podpisie projektu; podpis obejmuje skrót SHA-256 każdego pliku paczki); przy instalacji podpis jest sprawdzany – na liście „✔ Podpisane: kto · klucz”, paczka bez podpisu „Bez podpisu” (z ostrzeżeniem), paczka zmieniona po podpisaniu (plik zmieniony, dodany, inne nazwisko) nie jest instalowana. Testy: tests/addons.test.ts 21/21, tests/browser/addons12.real.mjs krok 5.
 - L119 dalej: wspólny katalog paczek w sieci (lista z adresu, pobranie po zgodzie).
 - P4 dodatek do programu źródłowego plików .f3d (eksport biblioteki) – wymaga tego programu do prób.
 - Analiza przepływu powietrza (pomysł właściciela).
@@ -89,29 +89,27 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 ## Z etapu 11 – większe (przeniesione 22.12)
 - L2–L5 – zrobione w etapie 19 (patrz niżej „Z etapu 19”).
 - L7 .rvt – zrobione w etapie 20 (patrz niżej „Z etapu 20”).
-- L8 płytki .kicad_pcb / Gerber jako bryła 3D.
-- L9 chmury .e57 (format binarny z XML; potrzebny własny czytnik), duże chmury powyżej 200 tys. punktów (teraz
-  przerzedzane).
-- L10 MJCF i SDF obok URDF; L11 FBX (format binarny Autodesk – tylko z otwartą specyfikacją od społeczności).
-- .f3d część 5 (lampa, szyki w szkicu jako zmienne, tekst po krzywej, otwory po krawędziach).
+- [x] L8 płytki .kicad_pcb / Gerber jako bryła 3D – zrobione (src/io/kicad.ts, gerber.ts; etap 23 – modele elementów, fasolki).
+- [x] L9 czytnik .e57 – zrobiony (src/io/e57.ts). Zostało: duże chmury powyżej 200 tys. punktów (teraz przerzedzane).
+- [x] L10 MJCF i SDF obok URDF; L11 FBX – zrobione (src/io/robotFormats.ts, fbx.ts; etap 23 – normalne i hierarchia).
+- [x] .f3d część 5 – zrobione w etapie 21.
 
 ## Z etapu 10 – większe (przeniesione 22.12)
-- L123 kilka widoków naraz z połączonymi kamerami (podział okna na 2–4 widoki).
-- L124 / P12 render ze śledzeniem promieni (np. biblioteka do śledzenia ścieżek na GPU w Studiu renderowania).
-- L129 więcej kursów w aplikacji (teraz jeden samouczek).
-- L126 zależności cechy (co z czego korzysta) – grupy kroków w Historii już są.
+- [x] L123 kilka widoków naraz – zrobione (Cieniowanie › Widoki naraz 1/2/4, „Widoki poruszają się razem”).
+- [x] L124 / P12 render ze śledzeniem promieni – zrobione w etapie 18 (Render › Śledzenie promieni).
+- [x] L129 więcej kursów – zrobione w etapie 18 (Więcej › Kursy).
+- [x] L126 zależności kroku – zrobione w etapie 18 (Historia › prawy klik › Zależności).
 - ~~Okluzja otoczenia przy przekroju i jaśniejsza siatka podłogi~~ — zrobione 23.12: cienie liczone z przeciętego modelu (przekrój wypełniony na głębokości płaszczyzny), obraz rysowany zwyczajnie (nakładki przekroju i siatka jak bez cieni), cienie nakładane na wierzch.
 
 ## Z etapu 9 – większe (przeniesione 22.12)
-- L84 wykres ruchu na ekranie (położenie i prędkość w czasie) – teraz jest ślad punktu na modelu i CSV.
+- [x] L84 wykres ruchu – zrobione w etapie 16 (wykres położenia/prędkości śladu).
 - ~~L86 / P7 prawdziwa symulacja fizyczna (tarcie, odbicia, przechylanie)~~ – zrobione 23.12 (etap 22, „Niech spadną”);
   siły i sprężyny – w liście wyżej.
-- L87 elastyczne podzespoły (ten sam komponent w różnych pozach w kilku miejscach).
-- L88 edycja komponentu w miejscu i wyodrębnienie do osobnego pliku.
+- [x] L87 podzespoły sztywne/elastyczne – zrobione w etapie 16 i 23 (patrz „Komponent sztywny” wyżej).
+- [x] L88 edycja w miejscu i zapis do osobnego projektu – zrobione w etapie 23 (patrz „Edycja w miejscu” wyżej).
 
 ## Z etapu 8 – większe (przeniesione 22.12)
-- L51 gięcie bryły wzdłuż osi (flex): jądro w przeglądarce nie ma zamiany bryły na NURBS (BRepBuilderAPI_NurbsConvert)
-  – trzeba by dołożyć to wiązanie do własnej kompilacji jądra albo giąć przez siatkę (traci dokładność).
+- [x] L51 gięcie bryły wzdłuż osi (flex) – zrobione: Wygięcie z wynikiem „Bryła dokładna” (etap 23, patrz wyżej).
 - [x] Wygładzanie i dopasowanie powierzchni na ścianie przyciętej – zrobione 23.12: przełącznik „Zachowaj przycięty
       obrys i otwory” (włączony w nowych krokach) – obrys i otwory starej ściany przenoszone na nową powierzchnię tak, jak
       przesunęła się siatka punktów, i nowa ściana przycinana do nich; kroki zrobione wcześniej bez zmian (cały prostokąt).
@@ -129,7 +127,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   jest od wersji 3 kroku; w starszych krokach zmieniłaby wynik zapisanych projektów, więc zostawione.
 
 ## Z etapu 7 – większe (przeniesione 22.12)
-- L78 odgięcie części gięć i ponowne zagięcie (cięcia robione na rozwinięciu przenoszone na bryłę).
+- [x] L78 Zagnij ponownie – zrobione w etapie 17, bryła dokładna w etapie 23 (patrz „Z etapu 17”).
 - [x] Kołnierz po krawędziach z podcięciami narożnymi zamiast ukosu – zrobione 23.12 (etap 23: Kołnierz po krawędziach ›
       Narożniki: Na ukos / Podcięcia narożne; przy podcięciach każda prosta krawędź dostaje własny kołnierz, krótszy
       o podcięcie przy każdym narożniku, z wcięciem na głębokość gięcia – blacha się rozwija (Rozpoznaj blachę: 4 gięcia,

@@ -70,6 +70,49 @@ export async function checkProject(fileText: string): Promise<Check> {
   }
 }
 
+// ------------------------------------------------------------------ add-on packs (a pack.sig in the ZIP)
+
+/** What a pack's signature covers: every file of the pack but pack.sig, each by its SHA-256, in name order. */
+async function packText(files: Map<string, Uint8Array>, by: string, at: string): Promise<string> {
+  const names = [...files.keys()].filter((k) => !/(^|\/)pack\.sig$/i.test(k) && !k.endsWith("/")).sort();
+  const lines: string[] = [];
+  for (const n of names) {
+    const h = new Uint8Array(await crypto.subtle.digest("SHA-256", files.get(n)! as Uint8Array<ArrayBuffer>));
+    lines.push(`${n}:${[...h].map((x) => x.toString(16).padStart(2, "0")).join("")}`);
+  }
+  return `${lines.join("\n")}\n${by}\n${at}`;
+}
+
+/** The pack.sig for these files (the text of a pack.sig file). */
+export async function signPack(files: Map<string, Uint8Array>, keys: CryptoKeyPair, by: string, at = new Date().toISOString()): Promise<string> {
+  const who = by.trim() || "?";
+  const sig = await crypto.subtle.sign(SIGN, keys.privateKey, new TextEncoder().encode(await packText(files, who, at)));
+  const key = await crypto.subtle.exportKey("jwk", keys.publicKey);
+  const signature: Signature = { by: who, at, key: { kty: key.kty, crv: key.crv, x: key.x, y: key.y }, sig: b64(sig) };
+  return JSON.stringify(signature);
+}
+
+/** A pack's files checked against its pack.sig: none, as signed, or changed since (a file added, taken out or changed). */
+export async function checkPack(files: Map<string, Uint8Array>): Promise<Check> {
+  const at = [...files.keys()].find((k) => /(^|\/)pack\.sig$/i.test(k));
+  if (!at) return { state: "none" };
+  let s: Signature;
+  try {
+    s = JSON.parse(new TextDecoder().decode(files.get(at)!));
+  } catch {
+    return { state: "bad", by: "?", at: "", fingerprint: "?", why: "the signature is damaged" };
+  }
+  if (!s || typeof s !== "object" || !s.key || !s.sig) return { state: "bad", by: "?", at: "", fingerprint: "?", why: "the signature is damaged" };
+  const fp = await fingerprint(s.key).catch(() => "?");
+  try {
+    const pub = await crypto.subtle.importKey("jwk", { ...s.key, ext: true }, ALG, true, ["verify"]);
+    const ok = await crypto.subtle.verify(SIGN, pub, unb64(s.sig), new TextEncoder().encode(await packText(files, String(s.by), String(s.at))));
+    return ok ? { state: "good", by: s.by, at: s.at, fingerprint: fp } : { state: "bad", by: s.by, at: s.at, fingerprint: fp, why: "the pack was changed after it was signed" };
+  } catch {
+    return { state: "bad", by: s.by, at: s.at, fingerprint: fp, why: "the signature is damaged" };
+  }
+}
+
 export const newKeys = (): Promise<CryptoKeyPair> => crypto.subtle.generateKey(ALG, false, ["sign", "verify"]) as Promise<CryptoKeyPair>;
 
 // ------------------------------------------------------------------ this device's key (IndexedDB: kept, never read out)

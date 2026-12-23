@@ -10322,5 +10322,11 @@
  "Also drawn round it (a sketch, wrapped)": "Również narysowane dookoła (szkic, owinięty)",
  "Keep the trimmed outline and holes": "Zachowaj przycięty obrys i otwory",
  "The face keeps its trimmed outline and holes.": "Ściana zachowuje przycięty obrys i otwory.",
- "The face's trimmed outline couldn't be carried onto the new surface: it is whole (its (u, v) box).": "Przyciętego obrysu ściany nie udało się przenieść na nową powierzchnię: jest cała (pełny prostokąt (u, v))."
+ "The face's trimmed outline couldn't be carried onto the new surface: it is whole (its (u, v) box).": "Przyciętego obrysu ściany nie udało się przenieść na nową powierzchnię: jest cała (pełny prostokąt (u, v)).",
+ "The pack is not signed: install packs only from people you trust": "Paczka nie jest podpisana: instaluj paczki tylko od osób, którym ufasz",
+ "Sign a pack…": "Podpisz paczkę…",
+ "A pack (.zip) of yours written again with this device's signature - whoever installs it sees who signed it, and a pack changed afterwards is refused": "Twoja paczka (.zip) zapisana ponownie z podpisem tego urządzenia – kto ją instaluje, widzi, kto ją podpisał, a paczka zmieniona później jest odrzucana",
+ "Not signed": "Bez podpisu",
+ "Sign a pack": "Podpisz paczkę",
+ "the pack was changed after it was signed": "paczka została zmieniona po podpisaniu"
 }

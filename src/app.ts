@@ -4273,6 +4273,29 @@ export class App implements AppContext {
         }
       },
       insert: (_p, part) => insertProject(this, parseProject(part.project), `${part.name}.super`),
+      sign: async () => {
+        const f = await pickFile(".zip");
+        if (!f) return;
+        const by = (await this.ui.dialog(tr("Sign a pack"), [{ key: "by", label: "Signed by (your name)", value: settings.value.signName ?? "" }]))?.by.trim() ?? null;
+        if (by === null) return;
+        settings.set("signName", by);
+        try {
+          const { unzip } = await import("./io/formats");
+          const { zip } = await import("./io/threemf");
+          const { deviceKeys, signPack, fingerprint } = await import("./io/signing");
+          const files = await unzip(new Uint8Array(await f.arrayBuffer()));
+          const top = [...files.keys()].find((k) => /(^|\/)pack\.json$/i.test(k) && k.split("/").length <= 2);
+          if (!top) throw new Error("no pack.json in it");
+          for (const k of [...files.keys()]) if (/(^|\/)pack\.sig$/i.test(k) || k.endsWith("/")) files.delete(k);
+          const sig = await signPack(files, await deviceKeys(), by);
+          const all = [...files].map(([name, data]) => ({ name, data }));
+          all.push({ name: `${top.slice(0, top.length - "pack.json".length)}pack.sig`, data: new TextEncoder().encode(sig) });
+          await this.deliver(await zip(all), f.name.replace(/(\.signed)?\.zip$/i, "") + ".signed.zip", "download");
+          this.ui.toast(tr("Signed by {0} · key {1}").replace("{0}", by).replace("{1}", await fingerprint(JSON.parse(sig).key)));
+        } catch (e) {
+          this.ui.toast(`${tr("Could not sign")}: ${tr((e as Error).message)}`, "error");
+        }
+      },
     });
   }
 

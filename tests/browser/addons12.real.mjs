@@ -3,13 +3,14 @@
  * 1. Install a pack… with a ZIP (pack.json, a command, a part): the window lists it, its command and its part;
  * 2. its command run: the steps it describes come into History, and one Undo takes them all back;
  * 3. its part inserted: the part's body comes into the model;
- * 4. after the page is opened again the pack is still there; Remove the pack: gone.
+ * 4. after the page is opened again the pack is still there; Remove the pack: gone;
+ * 5. Sign a pack… writes it with a pack.sig; installed, who signed it is shown; changed afterwards, it is refused.
  * The app is read from the page (read only); taps are real. The pack is a file given to the file window.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/addons12.real.mjs
  */
 import { open, start, suite, click, clickAt, sleep, check, SHOTS } from "./lib.mjs";
-import { zipSync, strToU8 } from "fflate";
+import { zipSync, unzipSync, strToU8 } from "fflate";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -137,6 +138,38 @@ await t.step(4, "Kept after the page is opened again; Remove: gone", async () =>
   const r = await rows();
   check(!r.length, JSON.stringify(r));
   return "kept, then removed";
+});
+
+await t.step(5, "Sign a pack: written with this device's signature; installed - who signed it shown; changed after signing - refused", async () => {
+  const zip = zipSync({
+    "pack.json": strToU8(JSON.stringify({ name: "Podpisane", version: "2.0", commands: [{ name: "Wspornik", script: "wspornik.js" }] })),
+    "wspornik.js": strToU8(bracket),
+  });
+  const signed = await grab(async () => {
+    await give(() => click(P(), win().locator("button", { hasText: "Podpisz paczkę" })), "podpisane.zip", zip);
+    // (Its window asks who signs, the field taking the keys.)
+    await P().locator("form.dialog", { hasText: "Podpisz paczkę" }).waitFor({ state: "visible", timeout: 10000 });
+    await sleep(400);
+    await P().keyboard.press("Control+a");
+    await P().keyboard.type("Tester");
+    await P().keyboard.press("Enter");
+  });
+  const names = Object.keys(unzipSync(new Uint8Array(signed)));
+  check(names.includes("pack.sig") && names.includes("wspornik.js"), `the signed pack holds ${names.join(", ")}`);
+  await give(() => click(P(), win().locator("button", { hasText: "Zainstaluj paczkę" })), "podpisane.signed.zip", signed);
+  await P().waitForFunction(() => [...document.querySelectorAll(".addons-win .addons-signed.on")].some((e) => /Tester/.test(e.textContent)), null, { timeout: 15000 });
+  const line = await P().evaluate(() => [...document.querySelectorAll(".addons-win .addons-signed.on")].map((e) => e.textContent.trim()).find((t) => /Tester/.test(t)));
+  // The same signed pack with its script changed: refused, said.
+  const files = unzipSync(new Uint8Array(signed));
+  files["wspornik.js"] = strToU8(bracket + "\nextrude(sketch(\"XZ\"), 1);");
+  files["pack.json"] = strToU8(JSON.stringify({ name: "Zmienione", commands: [{ name: "Wspornik", script: "wspornik.js" }] }));
+  await give(() => click(P(), win().locator("button", { hasText: "Zainstaluj paczkę" })), "zmienione.zip", zipSync(files));
+  await sleep(1500);
+  const toasts = await P().evaluate(() => JSON.stringify(window.sg.state().toasts.slice(-3)));
+  const listed = await rows();
+  check(/zmieniona po podpisaniu/.test(toasts) && !listed.some((x) => /Zmienione/.test(x)), `changed pack: ${toasts}; listed ${JSON.stringify(listed)}`);
+  await P().screenshot({ path: join(SHOTS, "addons12-signed.png") });
+  return `${line}; changed pack refused`;
 });
 
 if (D) await D.browser.close();
