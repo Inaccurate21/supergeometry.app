@@ -38,6 +38,9 @@ const CONTACT_TOL = 0.25;
 const uid = () => `joint-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 const AXIS_COLOR = 0xff9d2e;
 
+/** What acts on a part while the parts fall, besides gravity. */
+type FallExtra = { kind: "push"; body: string; force: Vec3 } | { kind: "spring"; body: string; other: string | null; stiffness: number } | { kind: "motor"; body: string; speed: number };
+
 export class AssemblyTool implements Tool {
   readonly id = "assembly";
   /** How far each joint is from home (degrees; mm for a slide). Gone when the tool is left. */
@@ -961,10 +964,21 @@ export class AssemblyTool implements Tool {
   /** Friction between parts, and with the floor (0: ice; 100%: rubber). */
   private friction = 0.5;
 
+  /** Hinges and ball joints hold while the parts fall (they swing on them); off: a part with a joint stands still. */
+  private jointsHold = false;
+
+  /** Pushes, springs and motors on the parts while they fall (kept while the tool is open). */
+  private extras: FallExtra[] = [];
+
   private dropFree(bouncing = false): void {
-    const held = new Set(this.liveJoints().flatMap((j) => [j.a, j.b]));
+    const live = this.liveJoints();
+    // (Joints holding while falling: a part whose joints are all hinges or balls swings on them.)
+    const swings = (b: string) => bouncing && this.jointsHold && live.filter((j) => j.a === b || j.b === b).every((j) => j.type === "hinge" || j.type === "ball");
+    const held = new Set(live.flatMap((j) => [j.a, j.b]).filter((b) => !swings(b)));
     const shown = this.bodies.filter((b) => !this.app.view.isHidden(b));
-    const loose = shown.filter((b) => !held.has(b) && b !== this.app.store.doc.ground);
+    const driven = new Set(this.extras.filter((x) => x.kind === "motor").map((x) => x.body));
+    const loose = shown.filter((b) => !held.has(b) && b !== this.app.store.doc.ground && !driven.has(b));
+    if (bouncing && !loose.length && driven.size) return this.letFall(shown, new Set());
     if (!loose.length) return this.app.ui.toast("Every part is held by a joint: nothing to drop", "error");
     if (bouncing) return this.letFall(shown, new Set(loose));
     const lows = new Map(shown.map((b) => [b, this.solid(b)?.lo[2] ?? 0]));
@@ -1033,19 +1047,105 @@ export class AssemblyTool implements Tool {
         const q = apply(m, [b.positions[i], b.positions[i + 1], b.positions[i + 2]]);
         (P[i] = q[0]), (P[i + 1] = q[1]), (P[i + 2] = q[2]);
       }
-      return [{ id, positions: P, indices: b.indices, dynamic: loose.has(id), density: densityFor(id) }];
+      const push = this.extras.find((x) => x.kind === "push" && x.body === id) as Extract<FallExtra, { kind: "push" }> | undefined;
+      const motor = this.extras.find((x) => x.kind === "motor" && x.body === id) as Extract<FallExtra, { kind: "motor" }> | undefined;
+      return [{ id, positions: P, indices: b.indices, dynamic: loose.has(id), density: densityFor(id), ...(push ? { force: push.force } : {}), ...(motor ? { motor: this.motorLine(id, motor.speed, base, P) } : {}) }];
+    });
+    // Where each part's box is as it starts (for the springs' ends).
+    const boxOf = new Map(parts.map((p) => {
+      const lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < p.positions.length; i += 3) for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k], p.positions[i + k])), (hi[k] = Math.max(hi[k], p.positions[i + k]));
+      return [p.id, { lo, hi, mid: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2] as Vec3 }];
+    }));
+    const springs = this.extras.flatMap((x) => {
+      if (x.kind !== "spring") return [];
+      const a = boxOf.get(x.body);
+      if (!a) return [];
+      const top: Vec3 = [a.mid[0], a.mid[1], a.hi[2]];
+      const o = x.other ? boxOf.get(x.other) : undefined;
+      // To another part: centre to centre. To the world: from its top straight up, as long as the part is high.
+      if (x.other && !o) return [];
+      return [o ? { a: x.body, at: a.mid, b: x.other!, to: o.mid, stiffness: x.stiffness } : { a: x.body, at: top, to: [top[0], top[1], top[2] + Math.max(10, a.hi[2] - a.lo[2])] as Vec3, stiffness: x.stiffness }];
+    });
+    // Hinges and balls holding while they fall, where they are now.
+    const joints = !this.jointsHold ? [] : this.liveJoints().flatMap((j) => {
+      if (j.type !== "hinge" && j.type !== "ball") return [];
+      if (!loose.has(j.a) && !loose.has(j.b)) return [];
+      const m = base.get(j.a) ?? I;
+      const at = apply(m, j.origin);
+      const ax = sub(apply(m, add(j.origin, j.axis)), at);
+      const [a, b] = loose.has(j.b) ? [j.b, j.a] : [j.a, j.b];
+      return [{ a, b, at, ...(j.type === "hinge" ? { axis: ax } : {}) }];
     });
     this.app.ui.setStatus("Working out how the parts fall…");
     // (A moment for the status to show before the work holds the page.)
     setTimeout(() => {
       let r: ReturnType<typeof simulate>;
       try {
-        r = simulate(parts, { bounce: this.bounce, friction: this.friction });
+        r = simulate(parts, { bounce: this.bounce, friction: this.friction, springs, joints });
       } finally {
         this.app.ui.setStatus(null);
       }
       this.playFall(r, base, parts);
     }, 30);
+  }
+
+  /** A motor's line: the hinge the part turns on, if it has one (as it stands now); else straight up through it. */
+  private motorLine(id: string, speed: number, base: Map<string, Mat4>, P: Float32Array): { origin: Vec3; axis: Vec3; speed: number } {
+    const I: Mat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const j = this.liveJoints().find((q) => q.type === "hinge" && (q.a === id || q.b === id));
+    if (j) {
+      const m = base.get(j.a) ?? I;
+      const o = apply(m, j.origin);
+      return { origin: o, axis: sub(apply(m, add(j.origin, j.axis)), o), speed };
+    }
+    const lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k], P[i + k])), (hi[k] = Math.max(hi[k], P[i + k]));
+    return { origin: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]], axis: [0, 0, 1], speed };
+  }
+
+  /** A push, a spring or a motor put on a part for the fall. */
+  private async addExtra(): Promise<void> {
+    const shown = this.bodies.filter((b) => !this.app.view.isHidden(b));
+    if (!shown.length) return;
+    const parts = shown.map((b) => ({ id: b, label: this.nameOf(b) }));
+    const v = await this.app.ui.dialog("Push, spring or motor", [
+      { key: "kind", label: "What", value: "push", options: [{ id: "push", label: "Push (a steady force)" }, { id: "spring", label: "Spring" }, { id: "motor", label: "Motor (turns it)" }] },
+      { key: "body", label: "On the part", value: shown[0], options: parts },
+      { key: "fx", label: "Push X (N)", value: "0" },
+      { key: "fy", label: "Push Y (N)", value: "0" },
+      { key: "fz", label: "Push Z (N)", value: "0" },
+      { key: "other", label: "Spring to", value: "", options: [{ id: "", label: "A point above the part" }, ...parts] },
+      { key: "k", label: "Spring stiffness (N/mm)", value: "1" },
+      { key: "speed", label: "Motor speed (°/s; on its hinge, else round its upright)", value: "90" },
+    ]);
+    if (!v) return;
+    const num = (x: unknown) => Number(String(x ?? "").replace(",", "."));
+    const body = String(v.body);
+    let made: FallExtra | null = null;
+    if (v.kind === "push") {
+      const f: Vec3 = [num(v.fx), num(v.fy), num(v.fz)];
+      if (!f.every(Number.isFinite) || len(f) === 0) return void this.app.ui.toast("Give the push in newtons, along X, Y or Z", "error");
+      made = { kind: "push", body, force: f };
+    } else if (v.kind === "spring") {
+      const k = num(v.k);
+      if (!(k > 0)) return void this.app.ui.toast("The spring's stiffness has to be more than 0", "error");
+      if (v.other === body) return void this.app.ui.toast("A spring goes between two parts, or a part and a point above it", "error");
+      made = { kind: "spring", body, other: v.other ? String(v.other) : null, stiffness: k };
+    } else {
+      const sp = num(v.speed);
+      if (!Number.isFinite(sp) || sp === 0) return void this.app.ui.toast("Give the motor's speed in degrees a second", "error");
+      made = { kind: "motor", body, speed: sp };
+    }
+    this.extras = [...this.extras.filter((x) => !(x.kind === made!.kind && x.body === body && (x.kind !== "spring" || (made as { other?: string | null }).other === x.other))), made];
+    this.render();
+  }
+
+  /** How an extra reads in its chip. */
+  private extraLabel(x: FallExtra): string {
+    if (x.kind === "push") return `${tr("A push")} · ${this.nameOf(x.body)} · ${x.force.map((n) => +n.toFixed(3)).join(", ")} N`;
+    if (x.kind === "spring") return `${tr("Spring")} · ${this.nameOf(x.body)} – ${x.other ? this.nameOf(x.other) : tr("above")} · ${x.stiffness} N/mm`;
+    return `${tr("Motor")} · ${this.nameOf(x.body)} · ${x.speed}°/s`;
   }
 
   private playFall(r: ReturnType<typeof simulate>, base: Map<string, Mat4>, parts: { id: string; positions: Float32Array }[]): void {
@@ -1312,6 +1412,9 @@ export class AssemblyTool implements Tool {
     items.push({ type: "button", label: "Let them fall (bounce)", icon: "play", onClick: () => this.dropFree(true) });
     items.push({ type: "slider", label: "Bounce", value: Math.round(this.bounce * 100), min: 0, max: 90, step: 5, show: (v) => `${v}%`, onInput: (v) => (this.bounce = v / 100) });
     items.push({ type: "slider", label: "Friction", value: Math.round(this.friction * 100), min: 0, max: 100, step: 5, show: (v) => `${v}%`, onInput: (v) => (this.friction = v / 100) });
+    if (joints.some((j) => j.type === "hinge" || j.type === "ball")) items.push({ type: "toggle", label: "Hinges hold while falling", value: this.jointsHold, onChange: (on) => ((this.jointsHold = on), this.render()) });
+    items.push({ type: "button", label: "Push, spring or motor…", icon: "plus", onClick: () => void this.addExtra() });
+    if (this.extras.length) items.push({ type: "chips", label: "While falling (tap: take off)", chips: this.extras.map((x) => ({ label: this.extraLabel(x), onClick: () => ((this.extras = this.extras.filter((y) => y !== x)), this.render()) })) });
     if (joints.length) {
       items.push({ type: "slider", label: "Explode", value: Math.round(this.exploded * 100), min: 0, max: 100, step: 1, show: (v) => `${v}%`, onInput: (v) => ((this.exploded = v / 100), this.show()) });
       if (held.length > 1) items.push({ type: "choice", label: "Stands still", list: true, options: held.map((b) => ({ id: b, label: this.nameOf(b) })), value: ground, onChange: (id) => (this.app.store.commit((d) => void (d.ground = id)), this.show(), this.render()) });

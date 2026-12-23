@@ -26,6 +26,40 @@ export interface RigidPart {
    * between parts counts: a steel part landing on a plastic one pushes it more than the other way round.
    */
   density?: number;
+  /** A steady push on it (N, in the world: x, y, z) - on top of gravity. */
+  force?: Vec3;
+  /**
+   * Driven by a motor: turned round the line through `origin` along `axis` at `speed` (degrees a second), whatever
+   * pushes it; what it meets is pushed. (It is not one of the falling parts: `dynamic` is not looked at.)
+   */
+  motor?: { origin: Vec3; axis: Vec3; speed: number };
+}
+
+/** A spring between a point of a part and a point of another (or a fixed point in the world). */
+export interface RigidSpring {
+  a: string;
+  /** Where it is fixed on `a` (world, where `a` starts). */
+  at: Vec3;
+  /** The other part; missing: `to` is a fixed point in the world. */
+  b?: string;
+  to: Vec3;
+  /** N per mm stretched (or squeezed). */
+  stiffness: number;
+  /** Its length unloaded (mm); missing: as long as it starts. */
+  rest?: number;
+  /** N per mm/s of its stretching speed (missing: a little, so it settles). */
+  damping?: number;
+}
+
+/**
+ * A joint that holds while the parts fall: a ball (the two keep the point together, turning any way about it) or a
+ * hinge (and turn only round `axis`). `b` missing: held to the world there.
+ */
+export interface RigidJoint {
+  a: string;
+  b?: string;
+  at: Vec3;
+  axis?: Vec3;
 }
 
 export interface RigidOptions {
@@ -41,6 +75,8 @@ export interface RigidOptions {
   maxTime?: number;
   /** Frames recorded a second. */
   fps?: number;
+  springs?: RigidSpring[];
+  joints?: RigidJoint[];
 }
 
 export interface RigidResult {
@@ -345,6 +381,8 @@ interface Body {
   v: Vec3;
   w: Vec3;
   invMass: number;
+  /** Driven round a line (rad/s): its pose is given, not worked out. */
+  motor?: { origin: Vec3; axis: Vec3; speed: number };
   invI: M3; // in its own frame
   R: M3;
   invIw: M3; // in the world, now
@@ -497,6 +535,22 @@ function applyImpulse(b: Body | null, r: Vec3, j: Vec3): void {
   b.w = add(b.w, mv(b.invIw, cross(r, j)));
 }
 
+/** How a push at a point of each of two bodies moves those points apart (3×3; its inverse gives the push). */
+function pointMass(a: Body, ra: Vec3, b: Body | null, rb: Vec3): M3 {
+  const K: M3 = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const basis: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let c = 0; c < 3; c++) {
+    const d = basis[c];
+    let col: Vec3 = [0, 0, 0];
+    if (a.dynamic) col = add(col, add(mul(d, a.invMass), cross(mv(a.invIw, cross(ra, d)), ra)));
+    if (b && b.dynamic) col = add(col, add(mul(d, b.invMass), cross(mv(b.invIw, cross(rb, d)), rb)));
+    for (let r = 0; r < 3; r++) K[r * 3 + c] = col[r];
+  }
+  // (Neither moves: nothing to solve - left so it inverts to no push.)
+  if (Math.abs(K[0]) + Math.abs(K[4]) + Math.abs(K[8]) < 1e-15) return [1e15, 0, 0, 0, 1e15, 0, 0, 0, 1e15];
+  return K;
+}
+
 function effMass(c: Contact, d: Vec3): number {
   const a = c.a, b = c.b;
   let k = a.dynamic ? a.invMass + dot(d, cross(mv(a.invIw, cross(c.ra, d)), c.ra)) : 0;
@@ -526,13 +580,36 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
     for (let i = 0; i < T.length; i += 3) for (let k = 0; k < 3; k++) T[i + k] -= m.centre[k];
     const shape = new Shape(T, SAMPLES);
     if (o.floor === undefined) floor = Math.min(floor, m.centre[2] + shape.lo[2]);
-    const b: Body = { id: part.id, dynamic: part.dynamic, shape, start: m.centre, x: [...m.centre], q: [1, 0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], invMass: part.dynamic ? 1 / (m.volume * rho(part)) : 0, invI: part.dynamic ? inv3(m.inertia.map((v) => v * rho(part)) as M3) : [0, 0, 0, 0, 0, 0, 0, 0, 0], R: [1, 0, 0, 0, 1, 0, 0, 0, 1], invIw: [0, 0, 0, 0, 0, 0, 0, 0, 0], still: 0 };
+    const dyn = part.dynamic && !part.motor;
+    const b: Body = { id: part.id, dynamic: dyn, ...(part.motor ? { motor: { origin: part.motor.origin, axis: mul(part.motor.axis, 1 / Math.max(1e-12, len(part.motor.axis))), speed: (part.motor.speed * Math.PI) / 180 } } : {}), shape, start: m.centre, x: [...m.centre], q: [1, 0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], invMass: dyn ? 1 / (m.volume * rho(part)) : 0, invI: dyn ? inv3(m.inertia.map((v) => v * rho(part)) as M3) : [0, 0, 0, 0, 0, 0, 0, 0, 0], R: [1, 0, 0, 0, 1, 0, 0, 0, 1], invIw: [0, 0, 0, 0, 0, 0, 0, 0, 0], still: 0 };
     updateWorld(b);
     bodies.push(b);
   }
   if (!Number.isFinite(floor)) floor = 0;
   const moving = bodies.filter((b) => b.dynamic);
-  const frames = new Map<string, Mat4[]>(moving.map((b) => [b.id, [poseOf(b)]]));
+  const driven = bodies.filter((b) => b.motor);
+  const frames = new Map<string, Mat4[]>([...moving, ...driven].map((b) => [b.id, [poseOf(b)]]));
+  const byId = new Map(bodies.map((b) => [b.id, b]));
+  // Forces in N against masses known only as ratios: kg for each unit of mass (densities in kg/m³ and mm³; none
+  // given: water's).
+  const kgPer = (had.length ? top : 1000) * 1e-9;
+  const pushes = parts.flatMap((p) => {
+    const b = byId.get(p.id);
+    return b && b.dynamic && p.force && len(p.force) > 0 ? [{ b, f: p.force }] : [];
+  });
+  const springs = (o.springs ?? []).flatMap((sp) => {
+    const a = byId.get(sp.a);
+    const b = sp.b ? byId.get(sp.b) : undefined;
+    if (!a || (sp.b && !b)) return [];
+    return [{ a, la: sub(sp.at, a.start), b: b ?? null, lb: b ? sub(sp.to, b.start) : sp.to, k: sp.stiffness, rest: sp.rest ?? len(sub(sp.at, sp.to)), c: sp.damping ?? 0.02 * sp.stiffness }];
+  });
+  const joints = (o.joints ?? []).flatMap((j) => {
+    const a = byId.get(j.a);
+    const b = j.b ? byId.get(j.b) : undefined;
+    if (!a || (j.b && !b)) return [];
+    const ax = j.axis && len(j.axis) > 1e-12 ? mul(j.axis, 1 / len(j.axis)) : undefined;
+    return [{ a, b: b ?? null, la: sub(j.at, a.start), lb: b ? sub(j.at, b.start) : j.at, axis: ax }];
+  });
 
   // Pairs in each other where they start: left to each other.
   const ignored = new Set<string>();
@@ -542,6 +619,11 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
     for (let j = i + 1; j < bodies.length; j++) {
       const a = bodies[i], b = bodies[j];
       if (!a.dynamic && !b.dynamic) continue;
+      // (Joined: they meet at the joint, by design.)
+      if (joints.some((j) => (j.a === a && j.b === b) || (j.a === b && j.b === a))) {
+        ignored.add(pairKey(a, b));
+        continue;
+      }
       if (!boxesMeet(a, b, 0)) continue;
       const tmp: Contact[] = [];
       if (contactsBetween(a.dynamic ? a : b, a.dynamic ? b : a, tmp, 64) > Math.max(0.3, 0.05 * Math.min(a.shape.thin, b.shape.thin))) {
@@ -570,6 +652,43 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
     }
     // Gravity.
     for (const b of moving) b.v = add(b.v, [0, 0, -g * dt]);
+    // A part driven by a motor: its speed is the motor's (round its line).
+    for (const b of driven) {
+      const m = b.motor!;
+      b.w = mul(m.axis, m.speed);
+      b.v = cross(b.w, sub(b.x, m.origin));
+    }
+    // Steady pushes and springs, as impulses for this step (N·s → mass units · mm/s).
+    const toJ = (n: number) => (n * dt * 1000) / kgPer;
+    for (const { b, f } of pushes) applyImpulse(b, [0, 0, 0], mul(f, toJ(1)));
+    for (const sp of springs) {
+      const ra = mv(sp.a.R, sp.la);
+      const rb = sp.b ? mv(sp.b.R, sp.lb) : [0, 0, 0] as Vec3;
+      const pa = add(sp.a.x, ra);
+      const pb = sp.b ? add(sp.b.x, rb) : sp.lb;
+      const d = sub(pa, pb);
+      const L = len(d);
+      if (L < 1e-9) continue;
+      const u = mul(d, 1 / L);
+      const vrel = dot(sub(pointSpeed(sp.a, ra), pointSpeed(sp.b, rb)), u);
+      // (Worked out against the speed it will have, not the one it had: a stiff or well damped spring on a light
+      // part, pushed by the speed of the step before, overshot more each step.)
+      const K = dot(u, mv(pointMass(sp.a, ra, sp.b, rb), u));
+      const C = toJ(sp.c) + toJ(sp.k) * dt;
+      const j = mul(u, -(toJ(sp.k * (L - sp.rest)) + C * vrel) / (1 + C * K));
+      applyImpulse(sp.a, ra, j);
+      applyImpulse(sp.b, rb, mul(j, -1));
+    }
+    // Joints: the anchors' points, and a hinge's line, for this step.
+    const js = joints.map((j) => {
+      const ra = mv(j.a.R, j.la);
+      const rb = j.b ? mv(j.b.R, j.lb) : [0, 0, 0] as Vec3;
+      const err = sub(add(j.a.x, ra), j.b ? add(j.b.x, rb) : j.lb);
+      const K = pointMass(j.a, ra, j.b, rb);
+      const na = j.axis ? mv(j.a.R, j.axis) : null;
+      const nb = j.axis ? (j.b ? mv(j.b.R, j.axis) : j.axis) : null;
+      return { ...j, ra, rb, err, Kinv: inv3(K), na, nb, ts: na ? tangents(na) : null };
+    });
     // Contacts.
     const cs: Contact[] = [];
     for (const a of moving) floorContacts(a, floor, cs, 12);
@@ -604,7 +723,27 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
         applyImpulse(c.b, c.rb, mul(j, -1));
       }
     }
-    for (let it = 0; it < 16; it++)
+    for (let it = 0; it < 16; it++) {
+      for (const j of js) {
+        // The two points kept together (what has drifted apart taken back a fifth a step).
+        const rel = sub(pointSpeed(j.a, j.ra), pointSpeed(j.b, j.rb));
+        const want = mul(j.err, -0.2 / dt);
+        const imp = mv(j.Kinv, sub(want, rel));
+        applyImpulse(j.a, j.ra, imp);
+        applyImpulse(j.b, j.rb, mul(imp, -1));
+        // A hinge: no turning but round its line (and its lines kept in one).
+        if (j.na && j.nb && j.ts) {
+          const lean = cross(j.na, j.nb);
+          for (const t of j.ts) {
+            const wr = dot(sub(j.a.w, j.b ? j.b.w : [0, 0, 0]), t);
+            const k = (j.a.dynamic ? dot(t, mv(j.a.invIw, t)) : 0) + (j.b && j.b.dynamic ? dot(t, mv(j.b.invIw, t)) : 0);
+            if (k < 1e-15) continue;
+            const lam = ((0.2 / dt) * dot(lean, t) - wr) / k;
+            if (j.a.dynamic) j.a.w = add(j.a.w, mv(j.a.invIw, mul(t, lam)));
+            if (j.b && j.b.dynamic) j.b.w = sub(j.b.w, mv(j.b.invIw, mul(t, lam)));
+          }
+        }
+      }
       for (const c of cs) {
         const rel = sub(pointSpeed(c.a, c.ra), pointSpeed(c.b, c.rb));
         // Along the contact: only pushes.
@@ -627,6 +766,7 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
           if (d) (applyImpulse(c.a, c.ra, mul(t, d)), applyImpulse(c.b, c.rb, mul(t, -d)));
         }
       }
+    }
     carried = new Map(cs.map((c) => [c.key, [c.jn, c.j1, c.j2]]));
     lastDt = dt;
     // Step on.
@@ -640,25 +780,39 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
       const ql = Math.hypot(...q);
       b.q = [q[0] / ql, q[1] / ql, q[2] / ql, q[3] / ql];
       updateWorld(b);
-      const touching = cs.some((c) => c.a === b || c.b === b);
+      // (Hanging on a spring or a joint counts as held, as resting on something does.)
+      const touching = cs.some((c) => c.a === b || c.b === b) || springs.some((q) => q.a === b || q.b === b) || joints.some((q) => q.a === b || q.b === b);
       b.still = touching && len(b.v) < STILL_V && len(b.w) < STILL_W ? b.still + dt : 0;
+    }
+    // A motor's part turned on round its line.
+    for (const b of driven) {
+      const m = b.motor!;
+      const ang = m.speed * dt;
+      const h = ang / 2;
+      const dq: Quat = [Math.cos(h), m.axis[0] * Math.sin(h), m.axis[1] * Math.sin(h), m.axis[2] * Math.sin(h)];
+      const q = qmul(dq, b.q);
+      const ql = Math.hypot(...q);
+      b.q = [q[0] / ql, q[1] / ql, q[2] / ql, q[3] / ql];
+      b.x = add(m.origin, mv(qrot(dq), sub(b.x, m.origin)));
+      updateWorld(b);
     }
     time += dt;
     if (time >= nextFrame) {
-      for (const b of moving) frames.get(b.id)!.push(poseOf(b));
+      for (const b of [...moving, ...driven]) frames.get(b.id)!.push(poseOf(b));
       nextFrame += 1 / fps;
     }
-    if (moving.every((b) => b.still > 0.35)) {
+    // (A motor never rests: it runs the whole time.)
+    if (!driven.length && moving.every((b) => b.still > 0.35)) {
       rested = true;
       break;
     }
   }
-  for (const b of moving) {
+  for (const b of [...moving, ...driven]) {
     const last = frames.get(b.id)!;
     last.push(poseOf(b));
   }
   const moves = new Map<string, { origin: Vec3; axis: Vec3; angle: number; translate: Vec3; matrix: Mat4 }>();
-  for (const b of moving) {
+  for (const b of [...moving, ...driven]) {
     const [w, x, y, z] = b.q[0] < 0 ? b.q.map((v) => -v) : b.q;
     const half = Math.acos(Math.max(-1, Math.min(1, w)));
     const s = Math.sin(half);

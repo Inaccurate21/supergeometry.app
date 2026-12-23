@@ -37,8 +37,11 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       suwaki Odbicie i Tarcie).
 - [x] Symulacja: gęstość materiału – zrobione 23.12 (etap 23: masa części z gęstości jej materiału albo z masy podanej
       ręcznie; części bez materiału – średnia pozostałych).
-- [ ] Symulacja, co jeszcze zostało: siły i sprężyny, silnik; złącza w trakcie spadania (dziś część trzymana złączem
-      stoi w miejscu, a inne mogą na nią spaść); styk liczony w ~700 punktach powierzchni każdej części (bardzo cienkie ścianki poniżej ~0,5 mm
+- [x] Symulacja: siły, sprężyny, silnik i złącza w trakcie spadania – zrobione 23.12 (etap 23: „Pchnięcie, sprężyna lub silnik…”
+      w Złożeniach – stała siła w N, sprężyna N/mm do drugiej części lub punktu nad częścią, silnik °/s na zawiasie części lub
+      wokół pionu; przełącznik „Zawiasy trzymają podczas spadania” – zawiasy i przeguby kulowe trzymają, część się na nich
+      wychyla; masy w kg z gęstości materiału).
+- [ ] Symulacja, co jeszcze zostało: styk liczony w ~700 punktach powierzchni każdej części (bardzo cienkie ścianki poniżej ~0,5 mm
       mogą się przenikać); części, które już na starcie w siebie wchodzą, nie odpychają się (komunikat); najwyżej 8 s.
 - [x] Komponent sztywny: blokada złączy w pozie złożenia (była od etapu 16: złącza trzymane w pozie z chwili ustawienia) i wybór na liście komponentów w Złożeniach – zrobione 23.12 (etap 23: „Komponenty” w Złożeniach, dotknięcie przełącza sztywny/elastyczny).
 - [x] Edycja w miejscu: pozostałe bryły przygaszone zamiast ukrytych – zrobione 23.12 (etap 23: blade, nie do wskazania).

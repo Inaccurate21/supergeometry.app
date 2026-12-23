@@ -3,7 +3,8 @@
  * second set on the first's top hanging three quarters past its edge (its centre past the edge); Assemblies ›
  * Let them fall: the upper box tips off, turns a quarter and lies on the floor beside the lower one (kept as one Move
  * step that turns and shifts it); Ctrl+Z takes it back; a box set on the first's top only a quarter over its edge
- * stays there, level. The friction slider is there; nothing in English. The project is read from the page (read
+ * stays there, level. 4 (Etap 23): a box raised high on a spring to a point above it (Push, spring or motor…):
+ * it sinks m g / k and hangs there, off the floor; the spring's chip is on the panel. The friction slider is there; nothing in English. The project is read from the page (read
  * only); taps and typing are real. Nothing leaves the machine.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/rigid22.real.mjs
@@ -210,6 +211,59 @@ await item(3, "A box a quarter over the edge (centre over the lower one): stays 
   check(Math.abs(u1.lo[2] - b0.hi[2]) < 0.2 && Math.abs(u1.lo[0] - (b0.lo[0] + 0.25 * (b0.hi[0] - b0.lo[0]))) < 0.2, `on top, where it was set: ${bstr(u1)} (lower ${bstr(b0)})`);
   check(!f[0]?.op?.rotate || f[0].op.rotate.angle < 1, `level: ${JSON.stringify(f[0]?.op)}`);
   return `${bstr(u1)} | ${JSON.stringify(f[0]?.op)}`;
+});
+
+await item(4, "Pchnięcie, sprężyna lub silnik… › Sprężyna do punktu nad częścią: the raised box hangs m g / k lower", async () => {
+  const lower = await bodyIds();
+  const b0 = await boundsOf(lower[0]);
+  const w = b0.hi[0] - b0.lo[0];
+  await box({ "Odsunięcie od płaszczyzny": b0.hi[2] + 100, "Środek: w poprzek": (b0.lo[0] + b0.hi[0]) / 2 + 3 * w });
+  const up = (await bodyIds()).find((x) => !lower.includes(x));
+  const u0 = await boundsOf(up);
+  await assemblies();
+  await click(P(), word(/Pchnięcie, sprężyna lub silnik/));
+  await sleep(600);
+  const dlg = P().locator(".dialog:visible").first();
+  check(await dlg.count(), "no window");
+  // What: Sprężyna; On the part: the raised box (its name as the list shows it); stiffness 0.01 N/mm.
+  const pick = async (label, re) => {
+    const f = P().locator(".dialog-field:visible", { hasText: label }).first();
+    const opt = f.locator("button", { hasText: re }).first();
+    if (await opt.count()) await click(P(), opt);
+    else {
+      await click(P(), f.locator("button.sg-select").first());
+      await sleep(300);
+      await click(P(), P().locator(".sg-select-list button:visible", { hasText: re }).first());
+    }
+    await sleep(300);
+  };
+  await pick("Co", /^\s*Sprężyna\s*$/);
+  const upName = (await P().evaluate((id) => window.sg.app.result?.bodies.find((b) => b.id === id)?.name ?? "", up)).replace(/^Body/, "Bryła");
+  await pick("Na części", new RegExp(`^\\s*${esc(upName)}\\s*$`));
+  const k = P().locator(".dialog-field:visible", { hasText: /Sztywność/ }).locator(".text-field").first();
+  await click(P(), k);
+  await P().keyboard.press("Control+a");
+  await P().keyboard.type("0.01");
+  const en0 = await english();
+  await P().keyboard.press("Enter");
+  await sleep(600);
+  const chip = await P().locator("#panel button:visible, .sn-sheet button:visible, button.sn-word:visible", { hasText: /Sprężyna ·/ }).count();
+  await click(P(), word(/Niech spadną/));
+  for (let i = 0; i < 40; i++) {
+    await sleep(500);
+    if (/spadł|spadło|spadły|nadal/.test(await toast())) break;
+  }
+  await idle();
+  await sleep(500);
+  const u1 = await boundsOf(up);
+  // 8 cm³ of water's weight against 0.01 N/mm: m g / k.
+  const vol = (u0.hi[0] - u0.lo[0]) * (u0.hi[1] - u0.lo[1]) * (u0.hi[2] - u0.lo[2]);
+  const sag = (vol * 1e-6 * 9.81) / 0.01;
+  const dz = u0.lo[2] - u1.lo[2];
+  check(chip > 0, `no "Sprężyna ·" chip: ${await words()}`);
+  check(Math.abs(dz - sag) < Math.max(0.6, sag * 0.12) && u1.lo[2] > b0.hi[2] + 50, `sank ${dz.toFixed(2)} mm (m g / k = ${sag.toFixed(2)}): ${bstr(u1)}; „${await toast()}”`);
+  check(!en0, `English: ${en0}`);
+  return `the box ${bstr(u0)} on a 0.01 N/mm spring: ${bstr(u1)}, ${dz.toFixed(2)} mm lower (m g / k ${sag.toFixed(2)}); „${(await toast()).trim()}”`;
 });
 
 const failed = t.finish([...(D?.errors ?? [])]);

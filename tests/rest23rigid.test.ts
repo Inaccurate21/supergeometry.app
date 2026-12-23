@@ -2,6 +2,7 @@
 // Etap 23: parts falling with their own density. A seesaw - a plank lying across a narrow block standing still, a
 // box of the same size on each end: with both the same stuff it stays level (nearly); with steel on the left and
 // plastic on the right the plank's left end goes down, as a real one does.
+// Then: a hinge holding a bar while it falls (a pendulum), a spring a box hangs on, a steady push, a motor.
 import { check, done } from "./kit";
 import { simulate, type RigidPart } from "../src/assembly/rigid";
 import type { Vec3 } from "../src/doc/types";
@@ -43,6 +44,57 @@ function seesaw(left?: number, right?: number, plank?: number) {
   const none = seesaw(7850, 1240);
   ok(none.l < none.r - 10 && none.l > -0.5 && none.r > 5, `plank with none: left ${none.l.toFixed(2)}, right ${none.r.toFixed(2)}`);
   ok(other.r < other.l - 10, `the other way round: right ${other.r.toFixed(2)} below left ${other.l.toFixed(2)}`);
+}
+
+const at = (r: ReturnType<typeof simulate>, id: string, p: Vec3): Vec3 => {
+  const m = r.moves.get(id)?.matrix;
+  return m ? [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]] : p;
+};
+
+{
+  // A bar 100 long lying along X, hinged to the world at its left end round Y, well above the floor: it swings down
+  // round the hinge, the hinge's point staying put, its far end below.
+  const parts: RigidPart[] = [{ id: "bar", ...box([0, -5, 495], [100, 5, 505]), dynamic: true }];
+  const r = simulate(parts, { floor: 0, maxTime: 0.4, joints: [{ a: "bar", at: [0, 0, 500], axis: [0, 1, 0] }] });
+  const pin = at(r, "bar", [0, 0, 500]);
+  const tip = at(r, "bar", [100, 0, 500]);
+  const off = Math.hypot(pin[0], pin[1], pin[2] - 500);
+  ok(off < 1, `hinge point kept: ${pin.map((v) => v.toFixed(2))} (off ${off.toFixed(3)} mm)`);
+  ok(tip[2] < 450 && Math.abs(tip[1]) < 0.5 && Math.abs(Math.hypot(tip[0], tip[2] - 500) - 100) < 1.5, `tip swung down round the hinge: ${tip.map((v) => v.toFixed(2))}`);
+  // A ball joint instead: it swings too, the point kept.
+  const b = simulate(parts, { floor: 0, maxTime: 0.4, joints: [{ a: "bar", at: [0, 0, 500] }] });
+  const pb = at(b, "bar", [0, 0, 500]);
+  ok(Math.hypot(pb[0], pb[1], pb[2] - 500) < 1 && at(b, "bar", [100, 0, 500])[2] < 450, `ball joint: point ${pb.map((v) => v.toFixed(2))}, tip ${at(b, "bar", [100, 0, 500]).map((v) => v.toFixed(1))}`);
+}
+
+{
+  // A 10 mm cube of water (1 g) on a spring of 0.001 N/mm from a point above it: it settles 9.81 mm lower
+  // (m g / k), well above the floor.
+  const parts: RigidPart[] = [{ id: "cube", ...box([-5, -5, 495], [5, 5, 505]), dynamic: true, density: 1000 }];
+  const r = simulate(parts, { floor: 0, maxTime: 8, springs: [{ a: "cube", at: [0, 0, 505], to: [0, 0, 600], stiffness: 0.001, damping: 0.0002 }] });
+  const dz = at(r, "cube", [0, 0, 500])[2] - 500;
+  ok(Math.abs(dz + 9.81) < 0.6, `hangs ${(-dz).toFixed(2)} mm lower on the spring (m g / k = 9.81)`);
+}
+
+{
+  // A steady push of 0.01 N on 1 g, sideways, on ice: 10 m/s², 1.25 m in half a second.
+  const parts: RigidPart[] = [{ id: "cube", ...box([-5, -5, 0], [5, 5, 10]), dynamic: true, density: 1000, force: [0.01, 0, 0] }];
+  const r = simulate(parts, { floor: 0, friction: 0, maxTime: 0.5 });
+  const dx = at(r, "cube", [0, 0, 5])[0];
+  ok(Math.abs(dx - 1250) < 60, `pushed ${dx.toFixed(1)} mm in 0.5 s (1250)`);
+}
+
+{
+  // A paddle driven round Z at 90°/s for 1 s: a quarter turn - and the box standing in its way is pushed along.
+  const parts: RigidPart[] = [
+    { id: "paddle", ...box([0, -2, 0], [60, 2, 10]), dynamic: false, motor: { origin: [0, 0, 0], axis: [0, 0, 1], speed: 90 } },
+    { id: "box", ...box([30, 10, 0], [40, 20, 10]), dynamic: true },
+  ];
+  const r = simulate(parts, { floor: 0, friction: 0.3, maxTime: 1 });
+  const m = r.moves.get("paddle");
+  ok(!!m && Math.abs(m.angle - 90) < 2 && Math.abs(Math.abs(m.axis[2]) - 1) < 1e-6, `paddle turned ${m?.angle.toFixed(2)}° round Z`);
+  const bx = at(r, "box", [35, 15, 5]);
+  ok(Math.hypot(bx[0] - 35, bx[1] - 15) > 5, `the box in its way pushed to ${bx.map((v) => v.toFixed(1))}`);
 }
 
 done();
