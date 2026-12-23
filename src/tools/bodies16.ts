@@ -1,6 +1,7 @@
 // Etap 16, bodies: Bend (a body bent along an axis, through its mesh - L51), Align to a body (a face of one body put
 // flat against a face of another - L57) and Clone (a copy that follows what is done to its original later - L56).
 
+import { tr } from "../i18n";
 import type { Feature, Vec3 } from "../doc/types";
 import { stlOf, weld, type PlainMesh } from "../io/decimate";
 import type { ToolPointer } from "../view/input";
@@ -157,6 +158,9 @@ export async function bendBody(app: AppContext, body: string): Promise<void> {
     { key: "angle", label: "Angle", value: "90" },
     { key: "along", label: "Along", value: "x", options: axes },
     { key: "toward", label: "Towards", value: "z", options: [...axes, { id: "-x", label: "−X" }, { id: "-y", label: "−Y" }, { id: "-z", label: "−Z" }] },
+    // Only a stretch of it bent (mm from its start along the axis); empty: its whole length.
+    { key: "from", label: "Bent from (mm from its start; empty: start)", value: "" },
+    { key: "to", label: "Bent to (mm from its start; empty: end)", value: "" },
   ]);
   if (!v) return;
   const angle = Number(String(v.angle).replace(",", "."));
@@ -173,8 +177,16 @@ export async function bendBody(app: AppContext, body: string): Promise<void> {
     lo = Math.min(lo, t);
     hi = Math.max(hi, t);
   }
-  const fine = subdivide(welded, Math.max(0.3, (hi - lo) / 48), 150_000);
-  const bent = bendMesh(fine, { along, toward, angle });
+  const mm = (x: unknown) => (String(x ?? "").trim() === "" ? undefined : Number(String(x).replace(",", ".")));
+  const from = mm(v.from);
+  const to = mm(v.to);
+  const len = hi - lo;
+  if ((from !== undefined && !(from >= 0 && from < len)) || (to !== undefined && !(to > (from ?? 0) && to <= len + 1e-6)))
+    return void app.ui.toast(tr("The stretch has to lie within the body's length (0 to {0} mm), its end past its start").replace("{0}", String(Math.round(len * 100) / 100)), "error");
+  // (A stretch: fine enough over it - the arc there takes the bending.)
+  const stretch = (to ?? len) - (from ?? 0);
+  const fine = subdivide(welded, Math.max(0.3, Math.min(len, stretch) / 48), 150_000);
+  const bent = bendMesh(fine, { along, toward, angle, from, to });
   meshAsBody(app, body, bent, "bent");
   app.ui.toast(`Bent ${angle}° round a radius of ${Math.round(Math.abs(bent.radius) * 100) / 100} mm (as a mesh of ${bent.indices.length / 3} triangles; the original is deleted - Undo brings it back)`);
 }

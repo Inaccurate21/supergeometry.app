@@ -10142,5 +10142,8 @@
  "To the nearest point": "Do najbliższego punktu",
  "That way runs along the sketch's plane: pick another": "Ten kierunek leży w płaszczyźnie szkicu: wybierz inny",
  "Scanner images": "Obrazy ze skanera",
- "Save the image": "Zapisz obraz"
+ "Save the image": "Zapisz obraz",
+ "Bent from (mm from its start; empty: start)": "Gięte od (mm od początku; puste: początek)",
+ "Bent to (mm from its start; empty: end)": "Gięte do (mm od początku; puste: koniec)",
+ "The stretch has to lie within the body's length (0 to {0} mm), its end past its start": "Odcinek musi leżeć w długości bryły (0 do {0} mm), a jego koniec za początkiem"
 }

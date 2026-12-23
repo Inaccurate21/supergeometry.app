@@ -27,8 +27,8 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
   - [x] poz. 325 – suwaki z „%” przyjmują procenty
 
 ## Z etapu 16 – większe (przeniesione 23.12)
-- [ ] Wygięcie: wynik jako bryła dokładna (dziś siatka), gięcie tylko odcinka bryły i wokół wybranej krawędzi/osi
-      (dziś cała długość wzdłuż X/Y/Z; funkcja liczy już odcinek – brak okna do wskazania).
+- [x] Wygięcie: gięcie tylko odcinka bryły – zrobione 23.12 (etap 23: „Gięte od / do” w oknie, mm od początku bryły).
+- [ ] Wygięcie: wynik jako bryła dokładna (dziś siatka) i gięcie wokół wybranej krawędzi/osi (dziś wzdłuż X/Y/Z).
 - [x] Klon: przesunięcie klonu wpisywane w oknie – zrobione 23.12 (etap 23: okno Klon z X, Y, Z; klon przesuwa się przy wpisywaniu).
 - [x] Symulacja: obroty i przewracanie się części, zderzenia części spadających jednocześnie – zrobione 23.12 (etap 22:
       „Niech spadną” liczy części jako bryły sztywne – obracają się, przewracają, odbijają, ślizgają, spadają na siebie;

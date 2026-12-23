@@ -6,6 +6,7 @@
  * 2. A component edited in place: the rest of the model drawn faint round it (seen, not picked); finished: shown
  *    as before.
  * 3. Assemblies lists the components: a tap makes one rigid, another flexible again.
+ * 4. Bend only a stretch: a bar 80 long bent 90° from 40 mm on - its first half stays flat, the rest goes round.
  * The project is read from the page (read only); taps and typing are real. Nothing leaves the machine.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/rest23.real.mjs   (SG_ONLY=1)
@@ -252,6 +253,38 @@ await item(3, "Assemblies › Components: a tap makes the component rigid, anoth
   check(/elastyczny/.test(t0) && r1 && /sztywny/.test(t1) && !r2, `chips „${t0}” → „${t1}”, rigid ${r1} → ${r2}`);
   check(!en, `English: ${en}`);
   return `„${t0}” → „${t1}” → flexible again`;
+});
+
+await item(4, "Bend from 40 mm: the bar's first half flat, the rest round 90°", async () => {
+  const [a] = await bodyIds();
+  await box({ "Środek: wzdłuż": 40, "Szerokość": 80, "Wysokość": 4 });
+  await sleep(300);
+  const ids0 = await bodyIds();
+  const bar = ids0.find((x) => x !== a);
+  const b0 = await boundsOf(bar);
+  await create("Wygięcie");
+  await tap3((b0.lo[0] + b0.hi[0]) / 2, (b0.lo[1] + b0.hi[1]) / 2, b0.hi[2]);
+  await sleep(400);
+  check(await P().locator(".dialog:visible").count(), "no Bend window");
+  const from = P().locator(".dialog-field:visible", { hasText: /Gięte od/ }).locator(".text-field").first();
+  await from.waitFor({ timeout: 5000 }).catch(() => {});
+  check(await from.count(), `no "Gięte od" field: ${await P().locator(".dialog:visible").first().innerText()}`);
+  await click(P(), from);
+  await P().keyboard.type("40");
+  const en = await english();
+  await P().keyboard.press("Enter");
+  for (let i = 0; i < 60 && (await bodyIds()).includes(bar); i++) await sleep(1000);
+  await sleep(800);
+  const ids = await bodyIds();
+  const bent = ids.find((x) => !ids0.includes(x));
+  const bb = bent && (await boundsOf(bent));
+  check(bb, `nothing bent: ${ids}; „${await toast()}”`);
+  // 40 flat, then 40 round a quarter: radius 40 / (π/2) ≈ 25.5 - it reaches about 40 + 25.5 along X and 25.5 up.
+  const len = bb.hi[0] - bb.lo[0];
+  const h = bb.hi[2] - bb.lo[2];
+  check(Math.abs(bb.lo[0] - b0.lo[0]) < 0.05 && len > 60 && len < 72 && h > 22 && h < 32, `bent ${bstr(bb)} (was ${bstr(b0)})`);
+  check(!en, `English: ${en}`);
+  return `${bstr(b0)} bent from 40 mm: ${bstr(bb)}; „${(await toast()).trim()}”`;
 });
 
 const failed = t.finish([...(D?.errors ?? [])]);
