@@ -551,6 +551,8 @@ export interface LoftFeature extends FeatureBase {
   ruled: boolean;
   mode: BodyMode;
   target?: string;
+  /** The profiles' holes filled: lofted by their outlines alone, rings too (as an .f3d file's loft is made). */
+  filled?: boolean;
   /** Goes on from the last profile back round to the first (a ring, no ends). */
   closed?: boolean;
   /** A curve the body follows from profile to profile (its centre line). */

@@ -159,8 +159,15 @@ Zgoda właściciela 22.12: „rozpisz etapy i rób po kolei, nie przestawaj, nie
   nazwa „kondygnacja / Rodzina:Typ:id”, folder na kondygnację; pominięte (typy, opisy widoków, elementy znane
   tylko z obrysu) policzone w komunikacie. Testy: rvt20.test (21), przeglądarka rvt20 (4/4).
 
-## Etap 21 – .f3d część 5
+## Etap 21 – .f3d część 5 – ZROBIONY 23.12 (w zakresie, jaki dało się sprawdzić)
 - Pozostałe kroki osi czasu (lista w DO-ZROBIENIA, P3 część 5), sprawdzane na zbiorze plików z sieci (lokalnie).
+- Zbiór: 9 prawdziwych plików .f3d (reszta pobranych to wskaźniki LFS). Odtwarzane krok po kroku: cube20,
+  cube20_fillet, cube30, cylinder, battery_3s_18650_pack (3 bryły); dwa złożenia wymagają paczki .f3z.
+- Zrobione: loft pierścieni z pliku jest pełny (nowa opcja loftu `filled`); test f3d21 (3/3).
+- Nie zrobione, bo żaden dostępny plik tego nie ma (bez próbki nie da się sprawdzić, jak plik to zapisuje): szyki
+  w szkicu z liczbą jako zmienną, tekst po krzywej, wymiary do geometrii rzutowanej, otwory po krawędziach,
+  pogłębienie ≠ 90°, gwint na części długości, przeciągnięcie z szyną/zbieżnością. battery.f3d: oś czasu zaczyna się
+  od cięć ścian, zanim powstanie bryła – plik daje swoje dokładne bryły.
 
 ## Etap 22 – symulacja fizyczna do końca
 - Obroty i przewracanie, zderzenia części między sobą, tarcie, siły i sprężyny.

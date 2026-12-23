@@ -3169,7 +3169,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const holes = order.map((i) => holesOf(f.sections[i]));
       // A tube: every profile a ring (one hole each). Any other mix of holes (a plate's face with its screw holes
       // lofted to a plain shape) lofts by the outlines alone, as it always did.
-      const tube = holes.every((h) => h.length === 1);
+      const tube = !f.filled && holes.every((h) => h.length === 1);
       if (tube && (f.rails?.length || f.connections?.length)) throw new Error("Guide curves and connections work on profiles without holes");
       const build = (start: Wire[]): Shape3D => {
         let wires = start;

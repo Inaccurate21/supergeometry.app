@@ -447,6 +447,9 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
           sections,
           ruled: false,
           mode,
+          // (The file's loft of rings is solid: its shell opens a face across the middle of what would be the hole -
+          // lamp_cone.f3d.)
+          filled: true,
           ...(d.isClosed ? { closed: true } : {}),
           ...(centre && along[0] ? { guide: along[0] } : {}),
           ...(!centre && along.length ? { rails: along as PathRef[] } : {}),
@@ -763,3 +766,4 @@ export function sameBodies(built: { volume: number | null; box: number[] }[], ex
   }
   return true;
 }
+
