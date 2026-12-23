@@ -351,6 +351,39 @@ await step(10, "Cabinet with a partition and cup hinges: 1 typed, the hinges tur
   return `${hs.length} boards; ${(said.match(/4 zawiasy[^;\n]*/) ?? [""])[0]}`;
 });
 
+await step(11, "Cabinet straight to the cut layout: the button tapped - its 18 mm boards on a full board (2800 × 2070), the 3 mm back picked: on its own", async () => {
+  await menu(page, "Utwórz", "Szafka");
+  await sleep(800);
+  const b = page.locator("#panel button:visible, button.sn-word:visible, button.sn-verb:visible", { hasText: /Gotowe, rozłóż formatki na arkuszach/ }).first();
+  check((await b.count()) === 1, "the button");
+  await click(page, b);
+  await settle();
+  await sleep(1500);
+  check((await tool()) === "cutLayout", `the cut layout open: ${await tool()}`);
+  const f = (await features()).at(-1);
+  check(f?.kind === "cabinet", `the cabinet made first: ${f?.kind}`);
+  const t1 = await panelText();
+  // (The cabinet as last set - its boards, less the 3 mm back, on the 18 mm sheets.)
+  const boards = (await health()).filter((h) => h.id === f.id || h.id.startsWith(`${f.id}:`)).length;
+  const m1 = /(\d+) części na (\d+) arkusz/.exec(t1);
+  check(m1 && Number(m1[1]) === boards - 1 && m1[2] === "1", `18 mm (${boards - 1} boards): ${t1.slice(0, 300)}`);
+  check(/Materiał 18 mm grub/.test(t1) || /18 mm/.test(t1), `its material: ${t1.slice(0, 300)}`);
+  const words = await page.evaluate(() => [...document.querySelectorAll("button.sn-word, button.sn-choice, #panel input")].filter((x) => x.getClientRects().length).map((x) => (x.innerText ?? x.value ?? "").replace(/\s+/g, " ")).join(" / "));
+  check(/2800/.test(words) && /2070/.test(words), `the sheet a full board: ${words.slice(0, 300)}`);
+  const mat = page.locator("button.sn-word:visible, button.sn-choice:visible, #panel label:visible", { hasText: /Materiał \(każdy/ }).first();
+  check((await mat.count()) === 1, "the material's choice");
+  await click(page, mat);
+  await sleep(400);
+  await click(page, page.locator(".sn-sheet button:visible, .menu button:visible, .sn-choice-list button:visible, .sg-select-list button:visible, .sg-select-list .sg-select-row:visible", { hasText: /^\s*3 mm\s*$/ }).first());
+  await sleep(1000);
+  const t2 = await panelText();
+  const m2 = /(\d+) częś\S* na (\d+) arkusz/.exec(t2);
+  check(m2 && m2[1] === "1", `3 mm: ${t2.slice(0, 300)}`);
+  await page.keyboard.press("Escape");
+  await sleep(500);
+  return `${m1?.[0]}; then ${m2?.[0]}`;
+});
+
 const failed = t.finish(errors);
 await browser.close();
 process.exit(failed ? 1 : 0);

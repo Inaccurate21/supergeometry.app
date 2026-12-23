@@ -171,7 +171,12 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       (3 przy drzwiach > 900, 4 przy > 1600), dwa otwory Ø5 prowadnika w boku (37 i 69 od frontu); lista okuć
       (zawiasy, pary prowadnic z długością) w panelu i uwagach; testy tests/cabinet23.test.ts 18/18, cabinet 10/10,
       wood6.real nr 10).
-- Lista formatek szafki w narzędziu rozkroju (od razu jako arkusze z formatkami).
+- [x] Lista formatek szafki w rozkroju – zrobione 23.12 (etap 23: przycisk „Gotowe, rozłóż formatki na arkuszach”
+      w szafce – rozkrój otwiera się od razu z jej płytami na pełnym arkuszu 2800 × 2070 (rozmiar tylko dla tego
+      rozkroju, ustawienia lasera zostają); „Materiał (każdy na osobnych arkuszach)” – płyty 18 mm i plecy 3 mm
+      układane osobno; drzwi wycinane po zewnętrznej ścianie (puszki zawiasów nieprzelotowe); przy okazji naprawione:
+      podsumowanie rozkroju nie było tłumaczone (kilka linii w jednej notce); testy tests/cabinet23.test.ts 20/20,
+      wood6.real nr 11).
 - [x] Toczenie: wytaczanie, gwinty, rowki, promień płytki, podcięcia – zrobione (wytaczanie, gwint zewnętrzny i rowki
       z etapu 17; 23.12 etap 23: promień naroża płytki – przejście wykańczające liczone dla umownego wierzchołka, fazka
       45° o 0,586 R dalej w osi Z, naroże wewnętrzne dokładnie, zewnętrzne po łuku; gwint w otworze z głębokością ISO

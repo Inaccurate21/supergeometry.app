@@ -5,7 +5,7 @@
 // door; the mounting plate's two Ø5 holes in the side at the same heights) and the hardware list (hinges, slides).
 import opencascade from "replicad-opencascadejs";
 import { setOC } from "replicad";
-import { bodyInterference, bodyProperties, regenerate } from "../src/kernel/engine";
+import { bodyInterference, bodyProperties, query, regenerate } from "../src/kernel/engine";
 import { cabinetBoards, cabinetCutList, cabinetFault, cabinetHardware, cabinetSpec, hingesFor } from "../src/kernel/woodGen";
 import type { Feature } from "../src/doc/types";
 import { check, done, near } from "./kit";
@@ -55,5 +55,12 @@ setOC(await (opencascade as unknown as () => Promise<any>)());
   check("…the note lists the hinges", JSON.stringify(r.notes).includes("4 cup hinges Ø35"), JSON.stringify(r.notes).slice(0, 300));
   const clash = await bodyInterference(f, r.bodies.map((b: any) => b.id));
   check("…no board in another", clash.reduce((s, c) => s + c.volume, 0) < 1e-3, clash);
+  // For the cut layout: each board's outline by its biggest face - the door's outside, so the blind cups are not
+  // cut through - and how thick it is (the back 3, the rest 18).
+  const flats = (await query(f, "faceLoops", { bodies: r.bodies.map((b: any) => b.id) })) as { id: string; loops: [number, number][][]; thickness: number }[];
+  const door = flats.find((x) => x.id === idOf("Left door"))!;
+  check("cut layout: the door's outline one loop (the cups bored blind, not cut out)", door.loops.length === 1, door.loops.length);
+  const th = flats.map((x) => Math.round(x.thickness * 100) / 100);
+  check("…the boards 18 thick and the back 3", th.filter((t) => t === 18).length === flats.length - 1 && th.filter((t) => t === 3).length === 1, th);
 }
 done();

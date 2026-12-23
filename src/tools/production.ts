@@ -80,11 +80,32 @@ export class CutLayoutTool implements Tool {
   private sheet = 0;
   private preview: HTMLDivElement | null = null;
   private error = "";
+  /** Which material (thickness) is laid out, when the parts are of more than one: each its own sheets. */
+  private material: number | null = null;
+  /** A sheet size for this layout only (boards: a full board), not the laser's saved one. */
+  private own: { w: number; h: number } | null = null;
 
   constructor(
     private app: AppContext,
-    private source: { faces?: FaceRef[]; bodies?: string[]; pieces?: { step: string; body: string } },
-  ) {}
+    private source: { faces?: FaceRef[]; bodies?: string[]; pieces?: { step: string; body: string }; sheet?: { w: number; h: number } },
+  ) {
+    this.own = source.sheet ? { ...source.sheet } : null;
+  }
+
+  /** The thicknesses of the parts, the most parts first. */
+  private materials(): number[] {
+    const count = new Map<number, number>();
+    for (const f of this.flats) {
+      const t = Math.round(f.thickness * 100) / 100;
+      count.set(t, (count.get(t) ?? 0) + 1);
+    }
+    return [...count.keys()].sort((a, b) => count.get(b)! - count.get(a)! || b - a);
+  }
+
+  private setup() {
+    const s = settings.value.cutSetup;
+    return this.own ? { ...s, ...this.own } : s;
+  }
 
   enter(): void {
     this.app.ui.setTools([{ id: "exit", label: "Close Cut Layout", icon: "exit", shortcut: "Esc", run: () => this.app.setTool(null) }]);
@@ -110,20 +131,27 @@ export class CutLayoutTool implements Tool {
   }
 
   private result() {
-    const s = settings.value.cutSetup;
-    const parts: CutPart[] = this.flats.map((f, i) => ({ id: `${f.id}#${i}`, name: this.name(f.id), loops: f.loops }));
+    const s = this.setup();
+    const mats = this.materials();
+    const m = mats.length > 1 ? (this.material !== null && mats.includes(this.material) ? this.material : mats[0]) : null;
+    const parts: CutPart[] = this.flats.flatMap((f, i) => (m === null || Math.round(f.thickness * 100) / 100 === m ? [{ id: `${f.id}#${i}`, name: this.name(f.id), loops: f.loops }] : []));
     return layout(parts, s, this.copies);
   }
 
   private show(): void {
-    const s = settings.value.cutSetup;
-    const set = (k: keyof typeof s, v: number | string) => (settings.set("cutSetup", { ...settings.value.cutSetup, [k]: v }), this.show());
+    const s = this.setup();
+    const set = (k: keyof typeof s, v: number | string) => {
+      if (this.own && (k === "w" || k === "h")) this.own = { ...this.own, [k]: Number(v) };
+      else settings.set("cutSetup", { ...settings.value.cutSetup, [k]: v });
+      this.show();
+    };
     const r = this.flats.length ? this.result() : null;
     if (r && this.sheet >= r.sheets.length) this.sheet = 0;
     const paths = r?.sheets[this.sheet] ?? [];
     const lenOf = pathLength(paths);
     const minutes = s.feed > 0 ? ((lenOf.cut * Math.max(1, s.passes) + lenOf.travel / 5) / s.feed) : 0;
-    const thick = [...new Set(this.flats.map((f) => Math.round(f.thickness * 100) / 100))];
+    const mats = this.materials();
+    const thick = mats.length > 1 ? [this.material !== null && mats.includes(this.material) ? this.material : mats[0]] : mats;
     const lines = this.error
       ? this.error
       : !r
@@ -141,8 +169,12 @@ export class CutLayoutTool implements Tool {
     const num = (label: string, k: keyof typeof s, kind: "length" | "number", min = 0): PanelItem => ({ type: "number", label, value: Number(s[k]), kind, min, onInput: (v: number) => set(k, v) });
     const save = (ext: string, text: string, type: string) => saveFile(new Blob([text], { type }), `cut-${this.sheet + 1}.${ext}`);
     const items: PanelItem[] = [
-      // (What it comes to, kept in sight: the hint that said it is hidden while the guide shows.)
-      { type: "note", text: lines },
+      // (What it comes to, kept in sight: the hint that said it is hidden while the guide shows. A line a note: each
+      // translated on its own - all in one, none was.)
+      ...lines.split("\n").map((text): PanelItem => ({ type: "note", text })),
+      ...(mats.length > 1
+        ? [{ type: "choice" as const, label: "Material (each its own sheets)", options: mats.map((t) => ({ id: String(t), label: `${t} mm` })), value: String(thick[0]), onChange: (v: string) => ((this.material = Number(v)), (this.sheet = 0), this.show()) }]
+        : []),
       { type: "number", label: "Copies of each", value: this.copies, kind: "number", min: 1, onInput: (v) => ((this.copies = Math.max(1, Math.round(v))), this.show()) },
       num("Sheet width", "w", "length", 1),
       num("Sheet height", "h", "length", 1),

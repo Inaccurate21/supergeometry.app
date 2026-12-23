@@ -11,6 +11,7 @@ import { CHAINS, chainLinks, chainOf, sprocketSizes } from "../kernel/sprocket";
 import { springFault, springPlan } from "../kernel/spring";
 import { fittingEnds, fittingFault, type FittingSpec } from "../kernel/fitting";
 import { bearingFault, bearingPlan, cycloFault, lanternFault, lanternSizes, binFault, binSizes, fitBar, fitFault, fitHoles, GRID, plateFault, POCKET_H, splineFault, SPLINES } from "../kernel/printGen";
+import { CutLayoutTool } from "./production";
 import { cabinetBoards, cabinetCutList, cabinetFault, cabinetHardware, cabinetSpec, logCutList, logFault, logFrame, logSpec } from "../kernel/woodGen";
 import { CYLINDERS, cylinderPlan, isMini, MINI_CYLINDERS, PROFILES, slotArea, SLOT_SERIES } from "../kernel/catalogGen";
 import type { PanelItem } from "../ui/ui";
@@ -305,6 +306,22 @@ export class GeneratorOp extends FeatureOp<GeneratorFeature> {
         ...(f.doors || (f.drawers ?? 0) > 0 ? [this.num(f.doors ? "Gap round the doors" : "Gap round the fronts", "gap", "length", { min: 0, onInput: on })] : []),
         { type: "chips", label: "Cut list", chips: [], empty: bad ?? list.map((c) => `${c.count} × ${c.size.join(" × ")}`).join(" · ") },
         ...(hw.hinges || hw.slides ? [{ type: "chips" as const, label: "Hardware", chips: [], empty: [hw.hinges ? `${hw.hinges} cup hinges Ø35` : "", hw.slides ? `${hw.slides} pairs of drawer slides ${hw.slideLength} mm` : ""].filter(Boolean).join("; ") }] : []),
+        ...(bad
+          ? []
+          : [
+              {
+                type: "button" as const,
+                label: "Done, lay the boards out on sheets",
+                icon: "sheet" as const,
+                onClick: () => {
+                  // The boards as they come once built: the step's id, then `${id}:2`…; on full boards (2800 × 2070).
+                  const id = f.id;
+                  const ids = boards.map((_, i) => (i ? `${id}:${i + 1}` : id));
+                  this.done();
+                  this.app.setTool(new CutLayoutTool(this.app, { bodies: ids, sheet: { w: 2800, h: 2070 } }));
+                },
+              },
+            ]),
       ];
     }
     if (f.kind === "logFrame") {
