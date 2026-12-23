@@ -77,6 +77,8 @@ export interface RigidOptions {
   fps?: number;
   springs?: RigidSpring[];
   joints?: RigidJoint[];
+  /** Parts in each other where they start pushed apart first (the least way out) - else left to each other. */
+  separate?: boolean;
 }
 
 export interface RigidResult {
@@ -87,8 +89,10 @@ export interface RigidResult {
   time: number;
   /** All came to rest (else the time ran out). */
   rested: boolean;
-  /** Pairs left to each other: in each other where they started. */
+  /** Pairs left to each other: in each other where they started (and, with `separate`, could not be got apart). */
   inEachOther: [string, string][];
+  /** With `separate`: pairs that were in each other and were pushed apart before the fall. */
+  pushedApart: [string, string][];
 }
 
 // ---------------------------------------------------------------------------------------------- small vector math
@@ -147,7 +151,8 @@ class Shape {
     }
     for (let i = 0; i < T.length; i += 3) for (let k = 0; k < 3; k++) (this.lo[k] = Math.min(this.lo[k], T[i + k])), (this.hi[k] = Math.max(this.hi[k], T[i + k]));
     if (this.n) this.build(0, this.n, mid);
-    this.thin = Math.max(1e-3, Math.min(this.hi[0] - this.lo[0], this.hi[1] - this.lo[1], this.hi[2] - this.lo[2]));
+    // (Its thinnest wall, not only its box: a thin-walled box steps as finely as a thin plate.)
+    this.thin = Math.max(1e-3, Math.min(this.hi[0] - this.lo[0], this.hi[1] - this.lo[1], this.hi[2] - this.lo[2], this.n ? this.wall() : Infinity));
     let reach = 0;
     for (let i = 0; i < T.length; i += 3) reach = Math.max(reach, Math.hypot(T[i], T[i + 1], T[i + 2]));
     this.reach = reach;
@@ -180,7 +185,77 @@ class Shape {
     return node;
   }
 
-  /** Points over the surface: every corner (once), and more across big faces, about `want` in all. */
+  /**
+   * Its walls' thickness: from the middles of up to 400 of its triangles (the biggest), straight in, how far to the
+   * surface on the other side - the thinnest tenth's (one stray ray across a corner is not the wall).
+   */
+  wall(): number {
+    const T = this.T;
+    const tris = Array.from({ length: this.n }, (_, t) => t);
+    const areaOf = (t: number) => len(cross([T[t * 9 + 3] - T[t * 9], T[t * 9 + 4] - T[t * 9 + 1], T[t * 9 + 5] - T[t * 9 + 2]], [T[t * 9 + 6] - T[t * 9], T[t * 9 + 7] - T[t * 9 + 1], T[t * 9 + 8] - T[t * 9 + 2]]));
+    if (tris.length > 400) {
+      const by = tris.map((t) => [areaOf(t), t]).sort((a, b) => b[0] - a[0]);
+      tris.length = 0;
+      for (let i = 0; i < 400; i++) tris.push(by[Math.floor((i * by.length) / 400)][1]);
+    }
+    const ds: number[] = [];
+    for (const t of tris) {
+      const n = this.normalOf(t * 9);
+      if (!(len(n) > 0.5)) continue;
+      const c: Vec3 = [(T[t * 9] + T[t * 9 + 3] + T[t * 9 + 6]) / 3, (T[t * 9 + 1] + T[t * 9 + 4] + T[t * 9 + 7]) / 3, (T[t * 9 + 2] + T[t * 9 + 5] + T[t * 9 + 8]) / 3];
+      const d = this.firstHit(add(c, mul(n, -1e-6)), mul(n, -1));
+      if (Number.isFinite(d) && d > 1e-6) ds.push(d);
+    }
+    if (!ds.length) return Infinity;
+    ds.sort((a, b) => a - b);
+    return ds[Math.floor(ds.length / 10)];
+  }
+
+  /** How far along the ray from p the surface is first met (Infinity: never). */
+  private firstHit(p: Vec3, d: Vec3): number {
+    let best = Infinity;
+    const stack = [0];
+    const inv: Vec3 = [1 / d[0], 1 / d[1], 1 / d[2]];
+    const T = this.T;
+    while (stack.length) {
+      const node = stack.pop()!;
+      const bx = node * 6;
+      let t0 = 0, t1 = best;
+      for (let k = 0; k < 3; k++) {
+        let ta = (this.box[bx + k] - p[k]) * inv[k], tb = (this.box[bx + 3 + k] - p[k]) * inv[k];
+        if (ta > tb) [ta, tb] = [tb, ta];
+        t0 = Math.max(t0, ta);
+        t1 = Math.min(t1, tb);
+      }
+      if (t0 > t1) continue;
+      if (this.b[node] < 0) {
+        const first = this.a[node], count = -this.b[node] - 1;
+        for (let i = first; i < first + count; i++) {
+          const o = this.order[i] * 9;
+          const e1: Vec3 = [T[o + 3] - T[o], T[o + 4] - T[o + 1], T[o + 5] - T[o + 2]];
+          const e2: Vec3 = [T[o + 6] - T[o], T[o + 7] - T[o + 1], T[o + 8] - T[o + 2]];
+          const h = cross(d, e2);
+          const a = dot(e1, h);
+          if (Math.abs(a) < 1e-14) continue;
+          const f = 1 / a;
+          const sv: Vec3 = [p[0] - T[o], p[1] - T[o + 1], p[2] - T[o + 2]];
+          const u = f * dot(sv, h);
+          if (u < 0 || u > 1) continue;
+          const q = cross(sv, e1);
+          const v = f * dot(d, q);
+          if (v < 0 || u + v > 1) continue;
+          const t = f * dot(e2, q);
+          if (t > 1e-9 && t < best) best = t;
+        }
+      } else stack.push(this.a[node], this.b[node]);
+    }
+    return best;
+  }
+
+  /**
+   * Points over the surface: every corner (once), and more across big faces - about `want` in all, or more on a big
+   * part (one every 2 mm or so, up to 3000), so that a thin wall of it is not stepped over.
+   */
   private spread(want: number): Vec3[] {
     const T = this.T;
     const out: Vec3[] = [];
@@ -194,6 +269,7 @@ class Shape {
       const a: Vec3 = [T[t * 9], T[t * 9 + 1], T[t * 9 + 2]], b: Vec3 = [T[t * 9 + 3], T[t * 9 + 4], T[t * 9 + 5]], c: Vec3 = [T[t * 9 + 6], T[t * 9 + 7], T[t * 9 + 8]];
       area += len(cross(sub(b, a), sub(c, a))) / 2;
     }
+    want = Math.min(3000, Math.max(want, Math.round(area / 4)));
     const each = Math.max(1e-9, area / Math.max(1, want));
     for (let t = 0; t < this.n; t++) {
       const a: Vec3 = [T[t * 9], T[t * 9 + 1], T[t * 9 + 2]], b: Vec3 = [T[t * 9 + 3], T[t * 9 + 4], T[t * 9 + 5]], c: Vec3 = [T[t * 9 + 6], T[t * 9 + 7], T[t * 9 + 8]];
@@ -611,9 +687,28 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
     return [{ a, b: b ?? null, la: sub(j.at, a.start), lb: b ? sub(j.at, b.start) : j.at, axis: ax }];
   });
 
-  // Pairs in each other where they start: left to each other.
+  // Pairs in each other where they start: pushed apart (if asked), else left to each other.
   const ignored = new Set<string>();
   const inEachOther: [string, string][] = [];
+  const pushedApart: [string, string][] = [];
+  /**
+   * A (moving) out of B: each round moved the least way out of its deepest point in B (B too, if it moves, each by
+   * its share of their masses), until nothing is in deeper than a hair. Whether they came apart.
+   */
+  const apart = (a: Body, b: Body): boolean => {
+    const wa = a.invMass / (a.invMass + (b.dynamic ? b.invMass : 0));
+    for (let round = 0; round < 200; round++) {
+      const cs: Contact[] = [];
+      contactsBetween(a, b, cs, 64);
+      let worst: Contact | null = null;
+      for (const c of cs) if (c.depth > (worst?.depth ?? 2 * SLOP)) worst = c;
+      if (!worst) return true;
+      const step = worst.depth + SLOP;
+      a.x = add(a.x, mul(worst.n, step * wa));
+      if (b.dynamic) b.x = add(b.x, mul(worst.n, -step * (1 - wa)));
+    }
+    return false;
+  };
   const pairKey = (a: Body, b: Body) => (a.id < b.id ? `${a.id}\u0000${b.id}` : `${b.id}\u0000${a.id}`);
   for (let i = 0; i < bodies.length; i++)
     for (let j = i + 1; j < bodies.length; j++) {
@@ -625,14 +720,21 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
         continue;
       }
       if (!boxesMeet(a, b, 0)) continue;
+      const deep = Math.max(0.3, 0.05 * Math.min(a.shape.thin, b.shape.thin));
       const tmp: Contact[] = [];
-      if (contactsBetween(a.dynamic ? a : b, a.dynamic ? b : a, tmp, 64) > Math.max(0.3, 0.05 * Math.min(a.shape.thin, b.shape.thin))) {
-        ignored.add(pairKey(a, b));
-        inEachOther.push([a.id, b.id]);
+      if (contactsBetween(a.dynamic ? a : b, a.dynamic ? b : a, tmp, 64) <= deep) continue;
+      if (o.separate && apart(a.dynamic ? a : b, a.dynamic ? b : a)) {
+        pushedApart.push([a.id, b.id]);
+        continue;
       }
+      ignored.add(pairKey(a, b));
+      inEachOther.push([a.id, b.id]);
     }
+    // (Pushed apart: where they start is where they were moved to - their first frame shows them there.)
+    for (const b of [...moving, ...driven]) frames.set(b.id, [poseOf(b)]);
 
   const base = 1 / 240;
+  const thinnest = Math.min(Infinity, ...bodies.map((b) => b.shape.thin));
   let time = 0;
   let nextFrame = 1 / fps;
   let rested = false;
@@ -644,11 +746,12 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
   let lastDt = base;
   while (time < maxTime) {
     // A shorter step when anything moves fast against its own thinness.
+    // (Against the thinnest wall of anything it could hit too - a wall a step jumps over is not felt.)
     let dt = base;
     for (const b of moving) {
       const speed = len(b.v) + len(b.w) * b.shape.reach;
-      const room = Math.max(0.05, b.shape.thin / 4);
-      if (speed * dt > room) dt = Math.max(base / 16, room / speed);
+      const room = Math.max(0.05, Math.min(b.shape.thin, thinnest) / 4);
+      if (speed * dt > room) dt = Math.max(base / 64, room / speed);
     }
     // Gravity.
     for (const b of moving) b.v = add(b.v, [0, 0, -g * dt]);
@@ -819,7 +922,7 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
     const axis: Vec3 = s > 1e-9 ? [x / s, y / s, z / s] : [0, 0, 1];
     moves.set(b.id, { origin: b.start, axis, angle: (2 * half * 180) / Math.PI, translate: sub(b.x, b.start), matrix: poseOf(b) });
   }
-  return { frames, moves, time, rested, inEachOther };
+  return { frames, moves, time, rested, inEachOther, pushedApart };
 }
 
 function boxesMeet(a: Body, b: Body, margin: number): boolean {

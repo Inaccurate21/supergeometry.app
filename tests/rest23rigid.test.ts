@@ -97,4 +97,44 @@ const at = (r: ReturnType<typeof simulate>, id: string, p: Vec3): Vec3 => {
   ok(Math.hypot(bx[0] - 35, bx[1] - 15) > 5, `the box in its way pushed to ${bx.map((v) => v.toFixed(1))}`);
 }
 
+// ---- the contacts' limits (etap 23) ----
+/** A closed box with walls `w` thick, hollow inside (the inner box wound inward). */
+function hollow(lo: Vec3, hi: Vec3, w: number) {
+  const o = box(lo, hi);
+  const i = box([lo[0] + w, lo[1] + w, lo[2] + w], [hi[0] - w, hi[1] - w, hi[2] - w]);
+  const I: number[] = [];
+  for (let k = 0; k < i.indices.length; k += 3) I.push(i.indices[k] + 8, i.indices[k + 2] + 8, i.indices[k + 1] + 8);
+  return { positions: [...o.positions, ...i.positions], indices: [...o.indices, ...I] };
+}
+{
+  // A 6 mm cube dropped 100 mm onto a big hollow box standing still, its walls 0.4 mm: it lands on the lid, not
+  // through it (sampled finely enough, stepped finely enough for the thin wall).
+  const parts: RigidPart[] = [
+    { id: "case", ...hollow([-60, -60, 0], [60, 60, 30], 0.4), dynamic: false },
+    { id: "cube", ...box([7, 11, 130], [13, 17, 136]), dynamic: true },
+  ];
+  const r = simulate(parts, { floor: 0, bounce: 0, maxTime: 2 });
+  const bottom = z(r, "cube", [10, 14, 130]);
+  ok(Math.abs(bottom - 30) < 0.3, `cube on a 0.4 mm lid: its bottom at ${bottom.toFixed(3)} (the lid's top at 30)`);
+}
+{
+  // Two boxes in each other where they start (5 mm deep). Left to each other as before; with "push apart" they are
+  // moved apart first - the least way (up/down, 5 mm), then fall and lie one on the other.
+  const parts = (): RigidPart[] => [
+    { id: "low", ...box([-20, -20, 0], [20, 20, 10]), dynamic: true },
+    { id: "high", ...box([-10, -10, 5], [10, 10, 15]), dynamic: true },
+  ];
+  const left = simulate(parts(), { floor: 0, bounce: 0, maxTime: 1 });
+  ok(left.inEachOther.length === 1 && left.pushedApart.length === 0, `left to each other: ${JSON.stringify([left.inEachOther, left.pushedApart])}`);
+  const r = simulate(parts(), { floor: 0, bounce: 0, maxTime: 3, separate: true });
+  const hb = z(r, "high", [0, 0, 5]), lt = z(r, "low", [0, 0, 10]), lb = z(r, "low", [0, 0, 0]);
+  ok(r.inEachOther.length === 0 && r.pushedApart.length === 1 && Math.abs(lb) < 0.1 && Math.abs(hb - lt) < 0.2 && Math.abs(lt - 10) < 0.2, `pushed apart: low ${lb.toFixed(3)}–${lt.toFixed(3)}, high's bottom ${hb.toFixed(3)}; ${JSON.stringify([r.inEachOther, r.pushedApart])}`);
+}
+{
+  // The longest time given: a cube spinning on ice, never still, is played 20 s (more than the 8 s there were).
+  const parts: RigidPart[] = [{ id: "c", ...box([-5, -5, 0], [5, 5, 10]), dynamic: true, motor: undefined, force: [0.0005, 0, 0] }];
+  const r = simulate(parts, { floor: 0, friction: 0, maxTime: 20 });
+  ok(Math.abs(r.time - 20) < 0.05 && !r.rested, `played ${r.time.toFixed(2)} s`);
+}
+
 done();

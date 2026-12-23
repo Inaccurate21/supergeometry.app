@@ -10212,5 +10212,11 @@
  "spheres": "kule",
  "tori": "torusy",
  "smooth faces": "gładkie ściany",
- "other faces": "inne ściany"
+ "other faces": "inne ściany",
+ "Longest time": "Najdłuższy czas",
+ "Parts in each other at the start: push apart": "Części w sobie na starcie: rozsuń",
+ "Pushed apart before the fall": "Rozsunięte przed spadaniem",
+ "In each other and could not be got apart: left to each other": "W sobie i nie dało się ich rozsunąć: zostawione sobie",
+ "Parts in each other where they start are left to each other (the switch to push them apart moves them out first)": "Części, które na starcie są w sobie, zostawione sobie (przełącznik „Części w sobie na starcie: rozsuń” najpierw je rozsuwa)",
+ "still moving when the time ran out ({0} s)": "część wciąż się ruszała, gdy minął czas ({0} s)"
 }

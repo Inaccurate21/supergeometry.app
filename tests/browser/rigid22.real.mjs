@@ -4,7 +4,9 @@
  * Let them fall: the upper box tips off, turns a quarter and lies on the floor beside the lower one (kept as one Move
  * step that turns and shifts it); Ctrl+Z takes it back; a box set on the first's top only a quarter over its edge
  * stays there, level. 4 (Etap 23): a box raised high on a spring to a point above it (Push, spring or motor…):
- * it sinks m g / k and hangs there, off the floor; the spring's chip is on the panel. The friction slider is there; nothing in English. The project is read from the page (read
+ * it sinks m g / k and hangs there, off the floor; the spring's chip is on the panel. 5 (Etap 23): a second box made
+ * 5 mm into the first: Let them fall leaves them in each other (said, with the switch named); Ctrl+Z; the switch
+ * "Części w sobie na starcie: rozsuń" on, Let them fall: pushed apart (said), the second lies on the first. The friction slider is there; nothing in English. The project is read from the page (read
  * only); taps and typing are real. Nothing leaves the machine.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/rigid22.real.mjs
@@ -264,6 +266,44 @@ await item(4, "Pchnięcie, sprężyna lub silnik… › Sprężyna do punktu nad
   check(Math.abs(dz - sag) < Math.max(0.6, sag * 0.12) && u1.lo[2] > b0.hi[2] + 50, `sank ${dz.toFixed(2)} mm (m g / k = ${sag.toFixed(2)}): ${bstr(u1)}; „${await toast()}”`);
   check(!en0, `English: ${en0}`);
   return `the box ${bstr(u0)} on a 0.01 N/mm spring: ${bstr(u1)}, ${dz.toFixed(2)} mm lower (m g / k ${sag.toFixed(2)}); „${(await toast()).trim()}”`;
+});
+
+await item(5, "Two boxes in each other: left so (said); Części w sobie na starcie: rozsuń - pushed apart, one on the other", async () => {
+  const lower = await bodyIds();
+  const b0 = await boundsOf(lower[0]);
+  await box({ "Odsunięcie od płaszczyzny": b0.hi[2] - 5, Operacja: "Nowa bryła" });
+  const up = (await bodyIds()).find((x) => !lower.includes(x));
+  const u0 = await boundsOf(up);
+  check(Math.abs(u0.lo[2] - (b0.hi[2] - 5)) < 0.01, `the second box ${bstr(u0)}`);
+  await assemblies();
+  await click(P(), word(/Niech spadną/));
+  for (let i = 0; i < 40 && !/zostawione sobie/.test(await toast()); i++) await sleep(500);
+  const first = await toast();
+  check(/Części, które na starcie są w sobie, zostawione sobie \(przełącznik/.test(first), `said: „${first}”`);
+  await idle();
+  // (That fall taken back: the second box in the first again, as made.)
+  await P().keyboard.press("Control+z");
+  await idle();
+  await sleep(500);
+  const u0b = await boundsOf(up);
+  check(Math.abs(u0b.lo[2] - u0.lo[2]) < 0.01, `after Ctrl+Z: ${bstr(u0b)}`);
+  if (!(await word(/Niech spadną/).count())) await assemblies();
+  const sw = word(/Części w sobie na starcie: rozsuń/);
+  check(await sw.count(), `no switch: ${await words()}`);
+  await click(P(), sw);
+  await sleep(500);
+  const en0 = await english();
+  await click(P(), word(/Niech spadną/));
+  for (let i = 0; i < 40 && !/Rozsunięte przed spadaniem/.test(await toast()); i++) await sleep(500);
+  for (let i = 0; i < 20 && !/spadł|spadło|spadły|nadal/.test(await toast()); i++) await sleep(500);
+  await idle();
+  await sleep(800);
+  const said = await toast();
+  const l1 = await boundsOf(lower[0]), u1 = await boundsOf(up);
+  check(/Rozsunięte przed spadaniem/.test(said) || /Rozsunięte przed spadaniem/.test(first), `said: „${said}”`);
+  check(Math.abs(u1.lo[2] - l1.hi[2]) < 0.3 && Math.abs(l1.lo[2] - b0.lo[2]) < 0.3, `after: lower ${bstr(l1)}, upper ${bstr(u1)}`);
+  check(!en0, `English: ${en0}`);
+  return `in each other 5 mm: „${first.trim()}”; pushed apart: lower ${bstr(l1)}, upper ${bstr(u1)}`;
 });
 
 const failed = t.finish([...(D?.errors ?? [])]);

@@ -967,6 +967,12 @@ export class AssemblyTool implements Tool {
   /** Hinges and ball joints hold while the parts fall (they swing on them); off: a part with a joint stands still. */
   private jointsHold = false;
 
+  /** Parts in each other where they start: pushed apart before the fall (else left to each other). */
+  private separate = false;
+
+  /** The longest the fall is played out (s). */
+  private fallTime = 8;
+
   /** Pushes, springs and motors on the parts while they fall (kept while the tool is open). */
   private extras: FallExtra[] = [];
 
@@ -1082,7 +1088,7 @@ export class AssemblyTool implements Tool {
     setTimeout(() => {
       let r: ReturnType<typeof simulate>;
       try {
-        r = simulate(parts, { bounce: this.bounce, friction: this.friction, springs, joints });
+        r = simulate(parts, { bounce: this.bounce, friction: this.friction, springs, joints, separate: this.separate, maxTime: this.fallTime });
       } finally {
         this.app.ui.setStatus(null);
       }
@@ -1150,7 +1156,12 @@ export class AssemblyTool implements Tool {
 
   private playFall(r: ReturnType<typeof simulate>, base: Map<string, Mat4>, parts: { id: string; positions: Float32Array }[]): void {
     const I: Mat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-    if (r.inEachOther.length) this.app.ui.toast(`${tr("Parts in each other where they start are left to each other")}: ${r.inEachOther.map(([a, b]) => `${this.nameOf(a)} + ${this.nameOf(b)}`).join(", ")}`);
+    const pairs = (l: [string, string][]) => l.map(([a, b]) => `${this.nameOf(a)} + ${this.nameOf(b)}`).join(", ");
+    const said: string[] = [];
+    if (r.pushedApart.length) said.push(`${tr("Pushed apart before the fall")}: ${pairs(r.pushedApart)}`);
+    if (r.inEachOther.length) said.push(`${tr(this.separate ? "In each other and could not be got apart: left to each other" : "Parts in each other where they start are left to each other (the switch to push them apart moves them out first)")}: ${pairs(r.inEachOther)}`);
+    // (Said with what came of the fall, not before it - a later message would hide it.)
+    const note = said.length ? `. ${said.join("; ")}` : "";
     // (Moved at all: more than 0.05 mm and 2% of its size, or turned more than half a degree. The contacts are
     // sampled points, so a part something lands on is nudged by a hair's breadth: that is not a move.)
     const sizeOf = new Map(parts.map((p) => {
@@ -1159,7 +1170,7 @@ export class AssemblyTool implements Tool {
       return [p.id, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])];
     }));
     const moved = [...r.moves].filter(([id, m]) => len(m.translate) > Math.max(0.05, 0.02 * (sizeOf.get(id) ?? 0)) || m.angle > 0.5);
-    if (!moved.length) return this.app.ui.toast("The parts rest already");
+    if (!moved.length) return this.app.ui.toast(`${tr("The parts rest already")}${note}`);
     const longest = Math.max(...moved.map(([b]) => r.frames.get(b)!.length));
     const t0 = performance.now();
     const step = () => {
@@ -1172,12 +1183,12 @@ export class AssemblyTool implements Tool {
       this.app.view.setPoses(poses);
       this.app.view.requestRender?.();
       if (i < longest - 1) requestAnimationFrame(step);
-      else this.keepFalls(moved.map(([body, m]) => ({ body, ...m, tilt: (Math.acos(Math.max(-1, Math.min(1, m.matrix[10]))) * 180) / Math.PI })), r.rested);
+      else this.keepFalls(moved.map(([body, m]) => ({ body, ...m, tilt: (Math.acos(Math.max(-1, Math.min(1, m.matrix[10]))) * 180) / Math.PI })), r.rested, note);
     };
     requestAnimationFrame(step);
   }
 
-  private keepFalls(moved: { body: string; origin: Vec3; axis: Vec3; angle: number; translate: Vec3; tilt: number }[], rested: boolean): void {
+  private keepFalls(moved: { body: string; origin: Vec3; axis: Vec3; angle: number; translate: Vec3; tilt: number }[], rested: boolean, note = ""): void {
     const r3 = (v: Vec3): Vec3 => v.map((x) => Math.round(x * 1000) / 1000) as Vec3;
     const steps = moved.map((m) => {
       const turned = m.angle > 0.01;
@@ -1187,7 +1198,7 @@ export class AssemblyTool implements Tool {
     this.app.store.commit((d) => void d.features.push(...steps));
     // (Turned over: its up tilted by more than 5° - not only turned about the up, as a part landing may be a little.)
     const turned = moved.filter((m) => m.tilt > 5).length;
-    this.app.ui.toast(`${tr("{0} part(s) fell and came to rest").replace("{0}", String(moved.length))}${turned ? `, ${tr("turned over: {0}").replace("{0}", String(turned))}` : ""}${rested ? "" : ` - ${tr("still moving when the time ran out (8 s)")}`}`);
+    this.app.ui.toast(`${tr("{0} part(s) fell and came to rest").replace("{0}", String(moved.length))}${turned ? `, ${tr("turned over: {0}").replace("{0}", String(turned))}` : ""}${rested ? "" : ` - ${tr("still moving when the time ran out ({0} s)").replace("{0}", String(this.fallTime))}`}${note}`);
   }
 
   private keepDrops(moved: { body: string; d: number }[]): void {
@@ -1412,6 +1423,8 @@ export class AssemblyTool implements Tool {
     items.push({ type: "button", label: "Let them fall (bounce)", icon: "play", onClick: () => this.dropFree(true) });
     items.push({ type: "slider", label: "Bounce", value: Math.round(this.bounce * 100), min: 0, max: 90, step: 5, show: (v) => `${v}%`, onInput: (v) => (this.bounce = v / 100) });
     items.push({ type: "slider", label: "Friction", value: Math.round(this.friction * 100), min: 0, max: 100, step: 5, show: (v) => `${v}%`, onInput: (v) => (this.friction = v / 100) });
+    items.push({ type: "slider", label: "Longest time", value: this.fallTime, min: 2, max: 60, step: 1, show: (v) => `${v} s`, onInput: (v) => (this.fallTime = v) });
+    items.push({ type: "toggle", label: "Parts in each other at the start: push apart", value: this.separate, onChange: (on) => ((this.separate = on), this.render()) });
     if (joints.some((j) => j.type === "hinge" || j.type === "ball")) items.push({ type: "toggle", label: "Hinges hold while falling", value: this.jointsHold, onChange: (on) => ((this.jointsHold = on), this.render()) });
     items.push({ type: "button", label: "Push, spring or motor…", icon: "plus", onClick: () => void this.addExtra() });
     if (this.extras.length) items.push({ type: "chips", label: "While falling (tap: take off)", chips: this.extras.map((x) => ({ label: this.extraLabel(x), onClick: () => ((this.extras = this.extras.filter((y) => y !== x)), this.render()) })) });

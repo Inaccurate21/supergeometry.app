@@ -43,8 +43,10 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       w Złożeniach – stała siła w N, sprężyna N/mm do drugiej części lub punktu nad częścią, silnik °/s na zawiasie części lub
       wokół pionu; przełącznik „Zawiasy trzymają podczas spadania” – zawiasy i przeguby kulowe trzymają, część się na nich
       wychyla; masy w kg z gęstości materiału).
-- [ ] Symulacja, co jeszcze zostało: styk liczony w ~700 punktach powierzchni każdej części (bardzo cienkie ścianki poniżej ~0,5 mm
-      mogą się przenikać); części, które już na starcie w siebie wchodzą, nie odpychają się (komunikat); najwyżej 8 s.
+- [x] Symulacja, ograniczenia styku – zrobione 23.12 (etap 23: punktów styku tyle, ile trzeba – jeden co ok. 2 mm, 700–3000 na
+      część; krok liczony też wg najcieńszej ścianki (mierzonej, nie z wymiarów pudełka) – kostka nie przelatuje przez ściankę 0,4 mm;
+      przełącznik „Części w sobie na starcie: rozsuń” – rozsuwa je najkrótszą drogą przed spadaniem; suwak „Najdłuższy czas” 2–60 s).
+      Zostaje: dwie części dokładnie w tym samym miejscu (ściany na ścianach) nie są rozpoznawane jako „w sobie”.
 - [x] Komponent sztywny: blokada złączy w pozie złożenia (była od etapu 16: złącza trzymane w pozie z chwili ustawienia) i wybór na liście komponentów w Złożeniach – zrobione 23.12 (etap 23: „Komponenty” w Złożeniach, dotknięcie przełącza sztywny/elastyczny).
 - [x] Edycja w miejscu: pozostałe bryły przygaszone zamiast ukrytych – zrobione 23.12 (etap 23: blade, nie do wskazania).
 - [x] Edycja w miejscu: zapisany projekt połączony z komponentem – zrobione 23.12 (etap 23: „Zapisz jako projekt połączony” w menu komponentu: bryły zapisane jako osobny projekt i wstawione z powrotem jako komponent połączony; ⟳ przenosi zmiany z projektu; szkice zostają w tym projekcie).
