@@ -2,7 +2,7 @@
 // sample passes spread over workers (one per core but one, at most 6) and added up, the picture shown as it clears.
 
 import { Box3, Color, Matrix4, OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
-import { finishPicture, frameFov, LIGHTS, sunWay, type Lighting, type RenderOptions, type RenderPart } from "../view/render";
+import { edgesLayer, finishPicture, frameFov, LIGHTS, sunWay, type Lighting, type RenderOptions, type RenderPart } from "../view/render";
 import { acesInverse, develop, linearOf, type PTCamera, type PTMat, type PTScene, type RGB } from "./pathtrace";
 
 /** The parts as triangles in the world, each with its material. */
@@ -32,6 +32,11 @@ export function sceneTriangles(parts: RenderPart[], clay: boolean): { tris: Floa
 
 /** The camera, framed as the raster render frames it (the picture's shape, filled to the margin when fit). */
 export function framedCamera(o: RenderOptions, centre: Vector3, radius: number): PTCamera {
+  return framed(o, centre, radius).pt;
+}
+
+/** The framed camera, for the tracer and as a camera of the view's own (to draw the edges through). */
+export function framed(o: RenderOptions, centre: Vector3, radius: number): { pt: PTCamera; three: PerspectiveCamera | OrthographicCamera } {
   const cam = o.camera.clone() as PerspectiveCamera | OrthographicCamera;
   const persp = (cam as PerspectiveCamera).isPerspectiveCamera;
   const aspect = o.width / o.height;
@@ -83,13 +88,18 @@ export function framedCamera(o: RenderOptions, centre: Vector3, radius: number):
   if (persp) {
     const pc = cam as PerspectiveCamera;
     const th = Math.tan((pc.fov * Math.PI) / 360);
-    return { pos: xyz(pc.position), fwd: xyz(dir), right: xyz(right), up: xyz(up), halfW: th * aspect, halfH: th, ortho: false };
+    // Depth of field as the raster render has it: the lens's opening a share of the model's size, the sharp plane
+    // through the model's middle moved by `focus` (-1 its near side, 1 its far side).
+    const lens = Math.max(0, Math.min(1, o.aperture ?? 0)) * radius * 0.12;
+    const focusAt = centre.clone().addScaledVector(dir, Math.max(-1, Math.min(1, o.focus ?? 0)) * radius);
+    const focus = Math.max(1e-6, focusAt.sub(pc.position).dot(dir));
+    return { pt: { pos: xyz(pc.position), fwd: xyz(dir), right: xyz(right), up: xyz(up), halfW: th * aspect, halfH: th, ortho: false, ...(lens > 0 ? { lens, focus } : {}) }, three: cam };
   }
   const oc = cam as OrthographicCamera;
   // (The rays start well behind, from the plane through the camera's middle, moved to the frame's own middle.)
   const mid = new Vector3((oc.left + oc.right) / 2, (oc.top + oc.bottom) / 2, 0);
   const start = oc.position.clone().addScaledVector(right, mid.x).addScaledVector(up, mid.y).addScaledVector(dir, -radius * 20);
-  return { pos: xyz(start), fwd: xyz(dir), right: xyz(right), up: xyz(up), halfW: (oc.right - oc.left) / 2, halfH: (oc.top - oc.bottom) / 2, ortho: true };
+  return { pt: { pos: xyz(start), fwd: xyz(dir), right: xyz(right), up: xyz(up), halfW: (oc.right - oc.left) / 2, halfH: (oc.top - oc.bottom) / 2, ortho: true }, three: cam };
 }
 
 /** The backdrop's colour, or null: nothing behind (transparent, or a gradient put under afterwards). */
@@ -97,7 +107,7 @@ export const backHex = (o: RenderOptions): string | null =>
   o.backdrop === "white" ? "#ffffff" : o.backdrop === "dark" ? "#16181c" : o.backdrop === "studio" ? "#d9dce1" : o.backdrop === "colour" ? (o.background ?? "#d9dce1") : null;
 
 /** The scene for the tracer: triangles, materials, floor, backdrop, sky and sun from the render's options. */
-export function traceScene(parts: RenderPart[], o: RenderOptions): { scene: PTScene; cam: PTCamera; eps: number } {
+export function traceScene(parts: RenderPart[], o: RenderOptions): { scene: PTScene; cam: PTCamera; eps: number; three: PerspectiveCamera | OrthographicCamera } {
   const style = o.style ?? "photo";
   const clay = style === "clay" || style === "technical";
   const { tris, triMat, mats, box } = sceneTriangles(parts, clay);
@@ -105,7 +115,7 @@ export function traceScene(parts: RenderPart[], o: RenderOptions): { scene: PTSc
   const centre = box.getCenter(new Vector3());
   const radius = Math.max(box.getSize(new Vector3()).length() / 2, 1e-3);
   const light: Lighting = o.light ?? { ...LIGHTS[0].light, exposure: o.exposure ?? 1, withCamera: false, sunAzimuth: 0, sunElevation: 0 };
-  const cam = framedCamera(o, centre, radius);
+  const { pt: cam, three } = framed(o, centre, radius);
   const look = new Vector3(...cam.fwd);
   const sunDir = o.light ? sunWay(light, look) : new Vector3(...(o.sun ?? [0.45, -0.6, 1])).normalize();
   // (A gradient: traced with nothing behind and put under at the end, as the raster render does.)
@@ -134,12 +144,12 @@ export function traceScene(parts: RenderPart[], o: RenderOptions): { scene: PTSc
     sunSpread: (o.light ? Math.max(0.01, Math.min(0.8, light.softness)) : 0.1) * 0.5,
     depth: 6,
   };
-  return { scene, cam, eps: radius * 2e-5 };
+  return { scene, cam, eps: radius * 2e-5, three };
 }
 
 /** The picture, ray traced: `o.samples` samples a pixel, shown now and then as it clears; stopped by progress(). */
 export async function raytracePicture(parts: RenderPart[], o: RenderOptions): Promise<HTMLCanvasElement> {
-  const { scene, cam, eps } = traceScene(parts, o);
+  const { scene, cam, eps, three } = traceScene(parts, o);
   const w = o.width;
   const h = o.height;
   const out = document.createElement("canvas");
@@ -203,6 +213,9 @@ export async function raytracePicture(parts: RenderPart[], o: RenderOptions): Pr
     for (const wk of workers) wk.terminate();
   }
   show();
+  // The "Edges" and "Technical" styles: the edges drawn as the raster render draws them, over the traced picture.
+  const style = o.style ?? "photo";
+  if (style === "edges" || style === "technical") g.drawImage(edgesLayer(parts, o, three), 0, 0);
   const bg = backHex(o) ?? (o.backdrop === "gradient" ? (o.background2 ?? "#9aa1ab") : null);
   finishPicture(out, o, !!bg && lum(bg) < 0.3);
   return out;

@@ -601,7 +601,9 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 - L2–L5: zrobione w etapie 19 (czytniki MIT z MitCad). L7 .rvt – etap 20 (zrobione).
 - P10 obliczenia na komputerze w LAN, P13 serwer MCP w odbiorniku: wymagają nowej wersji odbiornika (wydanie do
   zatwierdzenia) i łącza odbiornik ↔ otwarta aplikacja – bez zmian, opis w „Z etapu 12”.
-- Śledzenie promieni (L124): materiały uproszczone (bez tekstur i naklejek, bez rozmycia głębi ostrości); styl
-  „z krawędziami” rysuje się bez linii krawędzi.
+- Śledzenie promieni (L124): [x] głębia ostrości (cienka soczewka: ten sam otwór i płaszczyzna ostrości co w zwykłym
+  renderze; tests/trace2.test.ts) i [x] linie krawędzi w stylach „Zdjęcie z krawędziami” / „Ilustracja techniczna”
+  (rysowane jak w zwykłym renderze na wyniku śledzenia; work18.real nr 5) – zrobione 23.12. Zostają naklejki i
+  kolory ścian (widać je w widoku, ale żaden render – zwykły ani śledzony – ich jeszcze nie pokazuje).
 - Kursy (L129): karta prowadzi i sprawdza wynik, ale nie blokuje innych stuknięć (jak samouczek ze śrubą) – celowo.
 - Testy w Node: dodana zależność deweloperska wabt (Apache-2.0) do budowania przykładowego modułu .wat → .wasm.

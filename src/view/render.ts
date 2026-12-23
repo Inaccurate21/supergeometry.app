@@ -16,6 +16,7 @@ import {
   EdgesGeometry,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   MeshPhysicalMaterial,
   OrthographicCamera,
   PCFSoftShadowMap,
@@ -507,6 +508,54 @@ export async function renderPicture(parts: RenderPart[], o: RenderOptions): Prom
   for (const d of disposables) d.dispose();
   env.dispose();
   pmrem.dispose();
+  renderer.dispose();
+  renderer.forceContextLoss();
+  return out;
+}
+
+/**
+ * The edges alone (the "Edges" and "Technical" styles), drawn as the raster render draws them - creases over 25°, a
+ * thousandth of the picture wide, hidden where the model is in front - on a clear picture, through `camera`: put over
+ * a picture made another way (ray traced).
+ */
+export function edgesLayer(parts: RenderPart[], o: RenderOptions, camera: PerspectiveCamera | OrthographicCamera): HTMLCanvasElement {
+  const style = o.style ?? "photo";
+  const canvas = document.createElement("canvas");
+  canvas.width = o.width;
+  canvas.height = o.height;
+  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(o.width, o.height, false);
+  renderer.setClearColor(0x000000, 0);
+  const scene = new Scene();
+  const disposables: { dispose(): void }[] = [];
+  // The model in the depth only (nothing drawn of it), pushed back a little so its own edges stay in front.
+  const hide = new MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: DoubleSide });
+  disposables.push(hide);
+  for (const p of parts) {
+    const m = new Mesh(p.geometry, hide);
+    m.matrixAutoUpdate = false;
+    m.matrix.copy(p.matrix);
+    scene.add(m);
+    const eg = new EdgesGeometry(p.geometry, 25);
+    const lg = new LineSegmentsGeometry().fromEdgesGeometry(eg);
+    eg.dispose();
+    const lm = new LineMaterial({ color: 0x1b1d21, linewidth: Math.max(1, Math.min(o.width, o.height) / 900), worldUnits: false, transparent: style !== "technical", opacity: style === "technical" ? 1 : 0.7 });
+    lm.resolution.set(o.width, o.height);
+    const line = new LineSegments2(lg, lm);
+    line.matrixAutoUpdate = false;
+    line.matrix.copy(p.matrix);
+    line.renderOrder = 2;
+    scene.add(line);
+    disposables.push(lg, lm);
+  }
+  scene.updateMatrixWorld(true);
+  renderer.render(scene, camera);
+  const out = document.createElement("canvas");
+  out.width = o.width;
+  out.height = o.height;
+  out.getContext("2d")!.drawImage(canvas, 0, 0);
+  for (const d of disposables) d.dispose();
   renderer.dispose();
   renderer.forceContextLoss();
   return out;

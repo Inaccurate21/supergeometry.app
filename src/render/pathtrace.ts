@@ -369,6 +369,10 @@ export interface PTCamera {
   halfW: number;
   halfH: number;
   ortho: boolean;
+  /** Depth of field (a perspective camera): the lens's opening (its radius, in the scene's units; 0 or missing: all
+   *  sharp) and how far ahead the sharp plane is, along `fwd`. */
+  lens?: number;
+  focus?: number;
 }
 
 /**
@@ -387,7 +391,20 @@ export function samplePass(s: PTScene, bvh: BVH, cam: PTCamera, width: number, h
         d = cam.fwd as V;
       } else {
         o = cam.pos as V;
-        d = norm([cam.fwd[0] + cam.right[0] * sx * cam.halfW + cam.up[0] * sy * cam.halfH, cam.fwd[1] + cam.right[1] * sx * cam.halfW + cam.up[1] * sy * cam.halfH, cam.fwd[2] + cam.right[2] * sx * cam.halfW + cam.up[2] * sy * cam.halfH]);
+        // (Not normalised yet: its length along `fwd` is 1, so `focus` times it is the point on the sharp plane.)
+        d = [cam.fwd[0] + cam.right[0] * sx * cam.halfW + cam.up[0] * sy * cam.halfH, cam.fwd[1] + cam.right[1] * sx * cam.halfW + cam.up[1] * sy * cam.halfH, cam.fwd[2] + cam.right[2] * sx * cam.halfW + cam.up[2] * sy * cam.halfH];
+        if (cam.lens && cam.focus) {
+          // A thin lens: the ray starts anywhere on the lens's opening and goes through the same point of the sharp
+          // plane - what is on that plane stays sharp, the rest spreads over a circle.
+          const f: V = [o[0] + d[0] * cam.focus, o[1] + d[1] * cam.focus, o[2] + d[2] * cam.focus];
+          const rr = Math.sqrt(r()) * cam.lens;
+          const a = 2 * Math.PI * r();
+          const ax = rr * Math.cos(a);
+          const ay = rr * Math.sin(a);
+          o = [o[0] + cam.right[0] * ax + cam.up[0] * ay, o[1] + cam.right[1] * ax + cam.up[1] * ay, o[2] + cam.right[2] * ax + cam.up[2] * ay];
+          d = [f[0] - o[0], f[1] - o[1], f[2] - o[2]];
+        }
+        d = norm(d);
       }
       const c = radiance(s, bvh, o, d, r, eps);
       const i = (y * width + x) * 4;

@@ -349,6 +349,54 @@ await item(4, "Add-ons: a WebAssembly importer; Insert › File reads a .tri fil
   return `${row}; body ${bstr(b)}; step ${f?.fileName}`;
 });
 
+
+await item(5, "Render › Ray tracing in the Technical illustration style: the edges drawn over the traced picture (clay has none)", async () => {
+  const R = ".render-studio";
+  await more("Render");
+  await sleep(800);
+  const pick = async (row, re) => {
+    await click(P(), P().locator(`${R} .rs-row`, { hasText: row }).locator("button.sg-select").first());
+    await sleep(300);
+    await click(P(), P().locator(".sg-select-list button.sg-select-row:visible", { hasText: re }).first());
+    await sleep(300);
+  };
+  await pick(/Rozmiar/, /HD 1280/);
+  await pick(/Jakość/, /Szybki podgląd/);
+  const tick = P().locator(`${R} .rs-row`, { hasText: /Śledzenie promieni/ }).locator("input").first();
+  if (!(await tick.isChecked())) await click(P(), tick);
+  await sleep(300);
+  /** Rendered and saved; how many pixels are near black (the edges' colour is #1b1d21). */
+  const shot = async () => {
+    await click(P(), P().locator(`${R} button:visible`, { hasText: /Renderuj ten widok/ }).first());
+    await sleep(1500);
+    for (let i = 0; i < 600 && (await P().locator(`${R} button:visible`, { hasText: /^\s*(Zatrzymaj|Stop)\s*$/ }).count()); i++) await sleep(1000);
+    await sleep(800);
+    const f = await download(() => click(P(), P().locator(`${R} button:visible`, { hasText: /^\s*Zapisz\s*$/ }).first()));
+    return P().evaluate(async (b64) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let black = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] < 60 && d[i + 1] < 60 && d[i + 2] < 60) black++;
+      return { w: c.width, black };
+    }, Buffer.from(f.bytes).toString("base64"));
+  };
+  await pick(/^\s*Styl/, /Glina/);
+  const clay = await shot();
+  await pick(/^\s*Styl/, /Ilustracja techniczna/);
+  const tech = await shot();
+  check(clay.w === 1280 && tech.w === 1280, `sizes: ${clay.w}, ${tech.w}`);
+  // (Lines a pixel wide: a 20 mm box's dozen edges come to several hundred near-black pixels.)
+  check(tech.black > 300 && tech.black > clay.black * 5 + 300, `near-black pixels: clay ${clay.black}, technical ${tech.black}`);
+  return `near-black pixels: clay ${clay.black}, technical ${tech.black}`;
+});
+
 const failed = t.finish([]);
 if (D) await D.browser.close();
 process.exit(failed ? 1 : 0);
