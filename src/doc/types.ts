@@ -60,6 +60,11 @@ export type SketchEntity = EntityBase &
          */
         knots?: number[];
         /**
+         * Made by Project onto a body: from which curve of the sketch, onto which bodies, which way - so it is made
+         * again when the bodies change (each time the sketch is opened, or by its own button).
+         */
+        proj?: { from: string; bodies: string[]; way: "normal" | "x" | "y" | "z" | "nearest"; far?: boolean };
+        /**
          * A curve through its points: at each point either a direction handle - the way from the point to the handle's
          * tip (so it moves with the point): where the curve heads from it, and how firmly, as a Bézier handle; the
          * piece before the point leaves it the same way - or null/missing: the curve's own way there.

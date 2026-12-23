@@ -10157,5 +10157,9 @@
  "Handle angle": "Kąt uchwytu",
  "Handle length": "Długość uchwytu",
  "Save as a linked project (changes there come back here)": "Zapisz jako projekt połączony (zmiany w nim wracają tutaj)",
- "“{0}” is a project of its own now, linked here: change it there, and ⟳ by its folder brings it here": "„{0}” jest teraz osobnym projektem, połączonym z tym: zmień go tam, a ⟳ przy jego folderze przeniesie zmiany tutaj"
+ "“{0}” is a project of its own now, linked here: change it there, and ⟳ by its folder brings it here": "„{0}” jest teraz osobnym projektem, połączonym z tym: zmień go tam, a ⟳ przy jego folderze przeniesie zmiany tutaj",
+ "Projected curves made again: the body under them changed ({0})": "Rzutowane krzywe utworzone ponownie: bryła pod nimi się zmieniła ({0})",
+ "Project again onto the body": "Rzutuj ponownie na bryłę",
+ "Projected again: it follows the body as it is now": "Rzutowano ponownie: krzywa idzie za bryłą w obecnym kształcie",
+ "It is as the body is now": "Krzywa już leży na bryle w obecnym kształcie"
 }

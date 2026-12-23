@@ -605,6 +605,69 @@ await item(10, "Szkic na XZ › linia obok walca › Rzut: Do najbliższego punk
   return `a line 15 from the axis, beside the cylinder: a spline of ${s.points.length} points on its side (within ${r2(worst)} mm of r 10); "${t.trim()}"`;
 }, { sketch: false });
 
+// Projected curves follow the body ----------------------------------------------------------------------------
+await item(13, "Rzut na bryłę › walec Ø 20 → Ø 30 (Historia › Edytuj) › szkic otwarty znów: krzywa idzie za bryłą", async () => {
+  await cylinder();
+  await sketch("XZ");
+  const pl = await planeOf();
+  const up = pl && Math.abs(pl.normal[1]) > 0.9 ? Math.sign(pl.normal[1] * pl.xDir[0]) * -1 : 1;
+  await draw(["Rysuj", "Linia"], [[25, 5 * up], [25, 25 * up]]);
+  await noTool();
+  await at(25, 15 * up, 600);
+  await click(P(), P().locator("button:visible", { hasText: /Prostopadle do szkicu/ }).first());
+  await sleep(400);
+  await click(P(), P().locator("button:visible, .menu-row:visible", { hasText: /^\s*Do najbliższego punktu\s*$/ }).last());
+  await sleep(400);
+  await clickText("Rzuć na bryłę");
+  await sleep(700);
+  const s0 = (await ents()).find((e) => e.kind === "spline" && e.z);
+  check(s0?.proj, `no projected spline that remembers where from: ${JSON.stringify(s0)?.slice(0, 200)}`);
+  const r0 = Math.max(...s0.points.map((p, i) => Math.hypot(p[0], s0.z[i])));
+  await click(P(), P().locator("button.sn-exit:visible").first());
+  await sleep(1200);
+  // The cylinder made wider: History › its step › Edytuj › the circle › Średnica 30.
+  await click(P(), P().locator("button.text-btn:visible", { hasText: /^\s*Historia\s*$/ }).first()).catch(() => {});
+  await sleep(600);
+  const cyl = P().locator(".history-item:visible", { hasText: /Walec/ }).first();
+  const bb = await cyl.boundingBox();
+  await clickAt(P(), bb.x + bb.width / 2, bb.y + bb.height / 2, { button: "right" });
+  await sleep(500);
+  await click(P(), P().locator("#ctx-menu button.ctx-row:visible", { hasText: /^\s*Edytuj/ }).first());
+  await sleep(800);
+  const dlg = P().locator(".dialog:visible label", { hasText: "Średnica" }).locator('[role="textbox"], input:not([type="checkbox"])').first();
+  if (await dlg.count()) {
+    await click(P(), dlg);
+    await P().keyboard.press("Control+a");
+    await P().keyboard.type("30");
+    await click(P(), P().locator(".dialog:visible button", { hasText: /^\s*(Utwórz|OK|Zapisz|Gotowe)\s*$/ }).first());
+  } else {
+    // (The cylinder is its sketch's circle extruded: its sketch opens, the circle tapped, its size typed.)
+    await at(10, 0, 600);
+    await val("Średnica", 30);
+  }
+  await P().evaluate(() => window.sg.idle(30000));
+  await sleep(800);
+  if (await P().locator("button.sn-exit:visible").count()) await click(P(), P().locator("button.sn-exit:visible").first());
+  await sleep(800);
+  const d = await P().evaluate(() => window.sg.app.store.doc.features.find((f) => f.type === "primitive" || /cyl/i.test(f.type))?.diameter ?? null);
+  // The sketch opened again (its History row › Edytuj): the curve on the wider cylinder.
+  const sk = P().locator(".history-item:visible", { hasText: /Szkic/ }).first();
+  const sb = await sk.boundingBox();
+  await clickAt(P(), sb.x + sb.width / 2, sb.y + sb.height / 2, { button: "right" });
+  await sleep(500);
+  await click(P(), P().locator("#ctx-menu button.ctx-row:visible", { hasText: /^\s*Edytuj/ }).first());
+  await sleep(1500);
+  const t = await toastText();
+  const s1 = (await ents()).find((e) => e.id === s0.id);
+  const r1 = s1 ? Math.max(...s1.points.map((p, i) => Math.hypot(p[0], s1.z[i]))) : 0;
+  const worst = s1 ? Math.max(...s1.points.map((p, i) => Math.abs(Math.hypot(p[0], s1.z[i]) - 15))) : 99;
+  check(s1 && worst < 0.1, `diameter ${d}; r ${r2(r0)} → ${r2(r1)} (worst off 15: ${r2(worst)}); "${t}"`);
+  check(/ponownie|znów|zmieni/i.test(t), `toast: "${t}"`);
+  const en = await english();
+  check(!en, `English: ${en}`);
+  return `on Ø 20 it lay at r ${r2(r0)}; Ø 30 made, the sketch opened again: at r ${r2(r1)} (same id); "${t.trim()}"`;
+}, { sketch: false });
+
 // L28: revolve profile -------------------------------------------------------------------------------------------
 await item(5, "Szkic na XZ › linia na osi walca › Profil obrotowy wokół tej linii", async () => {
   await cylinder();

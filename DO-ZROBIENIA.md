@@ -51,7 +51,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - [x] Bloki: lista bloków szkicu – zrobione 23.12 (etap 23: „Bloki w tym szkicu” w oknie zaznaczonej krzywej/bloku: nazwa i liczba kopii, dotknięcie wybiera blok). Nie w osobnym oknie, tylko w oknie zaznaczenia.
 - [x] Rzut na bryłę: wzdłuż wybranego kierunku i na najbliższy punkt – zrobione 23.12 (etap 23: „Rzut”: prostopadle
       do szkicu / wzdłuż X, Y, Z / do najbliższego punktu).
-- [ ] Rzut na bryłę: krzywa idąca za bryłą przy jej zmianie (dziś liczona raz).
+- [x] Rzut na bryłę: krzywa idąca za bryłą przy jej zmianie – zrobione 23.12 (etap 23: krzywa pamięta, skąd jest; po otwarciu szkicu liczona od nowa, gdy bryła się zmieniła, pod tym samym id; przycisk „Rzutuj ponownie na bryłę”).
 - [x] Komponenty z jednego szkicu: osobna grubość dla każdego kształtu w oknie – zrobione 23.12 (etap 23: „Grubość, kształt N (pole)”, puste = wspólna).
 
 ## Z etapu 14 – większe (przeniesione 22.12)

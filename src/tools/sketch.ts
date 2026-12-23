@@ -1163,23 +1163,69 @@ export class SketchTool implements Tool {
    * The curves picked, carried along the sketch's normal onto the bodies shown (curved faces too): new splines through
    * space on their surface; the curves themselves become construction (they stay, to change and project again).
    */
+  /** Curves projected onto bodies as they are now (null: a way along the plane). Each result remembers where from. */
+  private projectNow(src: SketchEntity[], bodies: string[], way: typeof this.projWay, far: boolean): { curves: SketchEntity[]; missed: number } | null {
+    const plane = this.plane;
+    const view = this.app.view;
+    if (!plane) return null;
+    const meshes = bodies.flatMap((id) => {
+      const b = view.body(id);
+      return b ? [{ positions: b.positions, indices: b.indices }] : [];
+    });
+    const along: Vec3 | undefined = way === "x" ? [1, 0, 0] : way === "y" ? [0, 1, 0] : way === "z" ? [0, 0, 1] : undefined;
+    const out: SketchEntity[] = [];
+    let missed = 0;
+    try {
+      for (const e of src) {
+        const r = projectOnto([e], plane, meshes, { top: !far, step: 0.5, newId: uid, along, nearest: way === "nearest" });
+        missed += r.missed;
+        for (const c of r.curves) out.push(c.kind === "spline" ? { ...c, proj: { from: e.id, bodies, way, ...(far ? { far } : {}) } } : c);
+      }
+    } catch {
+      return null;
+    }
+    return { curves: out, missed };
+  }
+
+  /**
+   * Curves projected onto bodies made again from their curves and the bodies as they are now - a body changed, they
+   * follow it. Only where every body they were projected onto is there, and something lands on it (a body rolled
+   * back out of sight leaves them as they were). `only`: these curves' own (from its button); else all. Returns how
+   * many sets were made again.
+   */
+  private followProjections(only?: string[]): number {
+    const sets = new Map<string, Extract<SketchEntity, { kind: "spline" }>[]>();
+    for (const e of this.entities) if (e.kind === "spline" && e.proj && (!only || only.includes(e.id))) sets.set(e.proj.from, [...(sets.get(e.proj.from) ?? []), e]);
+    if (only) for (const e of this.entities) if (e.kind === "spline" && e.proj && sets.has(e.proj.from) && !sets.get(e.proj.from)!.includes(e)) sets.get(e.proj.from)!.push(e);
+    let next = this.entities;
+    let n = 0;
+    for (const [from, olds] of sets) {
+      const src = this.entities.find((e) => e.id === from);
+      const p = olds[0].proj!;
+      if (!src || !p.bodies.every((b) => this.app.view.body(b))) continue;
+      const r = this.projectNow([src], p.bodies, p.way, !!p.far);
+      if (!r || !r.curves.length) continue;
+      // The same where nothing changed: left as it is (no step made).
+      const same = r.curves.length === olds.length && r.curves.every((c, i) => c.kind === "spline" && c.points.length === olds[i].points.length && c.points.every((q, k) => Math.abs(q[0] - olds[i].points[k][0]) < 1e-6 && Math.abs(q[1] - olds[i].points[k][1]) < 1e-6 && Math.abs((c.z?.[k] ?? 0) - (olds[i].z?.[k] ?? 0)) < 1e-6));
+      if (same) continue;
+      // (Under the ids they had, as far as they go: what is built on them keeps them.)
+      const made = r.curves.map((c, i) => (olds[i] ? { ...c, id: olds[i].id, ...(olds[i].construction ? { construction: true } : {}) } : c));
+      const gone = new Set(olds.map((o) => o.id));
+      const at = next.findIndex((e) => gone.has(e.id));
+      const rest = next.filter((e) => !gone.has(e.id));
+      next = [...rest.slice(0, at), ...made, ...rest.slice(at)];
+      n++;
+    }
+    if (n) this.commit(next);
+    return n;
+  }
+
   private projectOntoBody(): void {
     const plane = this.plane;
     if (!plane) return;
     const picked = this.entities.filter((e) => this.selected.has(e.id));
-    const view = this.app.view;
-    const meshes = view.shownBodies.flatMap((id) => {
-      const b = view.body(id);
-      return b ? [{ positions: b.positions, indices: b.indices }] : [];
-    });
-    const w = this.projWay;
-    const along: Vec3 | undefined = w === "x" ? [1, 0, 0] : w === "y" ? [0, 1, 0] : w === "z" ? [0, 0, 1] : undefined;
-    let r: ReturnType<typeof projectOnto>;
-    try {
-      r = projectOnto(picked, plane, meshes, { top: !this.projFar, step: 0.5, newId: uid, along, nearest: w === "nearest" });
-    } catch {
-      return this.app.ui.toast("That way runs along the sketch's plane: pick another");
-    }
+    const r = this.projectNow(picked, [...this.app.view.shownBodies], this.projWay, this.projFar);
+    if (!r) return this.app.ui.toast("That way runs along the sketch's plane: pick another");
     if (!r.curves.length) return this.app.ui.toast("Nothing under them: the curves miss every body shown");
     const ids = new Set(picked.map((e) => e.id));
     this.commit([...this.entities.map((e) => (ids.has(e.id) ? { ...e, construction: true } : e)), ...r.curves]);
@@ -2272,6 +2318,11 @@ export class SketchTool implements Tool {
     const focus = this.focusBox(p);
     if (focus) this.app.view.cam.fit(focus, true, this.app.view.coveredInsets(), true);
     this.fetchOutline();
+    // An open sketch's curves projected onto bodies: made again from the bodies as they are now (one changed since).
+    if (this.sketchId && this.entities.some((e) => e.kind === "spline" && e.proj)) {
+      const n = this.followProjections();
+      if (n) this.app.ui.toast(tr("Projected curves made again: the body under them changed ({0})").replace("{0}", String(n)));
+    }
   }
 
   /**
@@ -10801,6 +10852,10 @@ export class SketchTool implements Tool {
             { type: "button", label: "Reverse direction", icon: "mirror", onClick: () => this.reverseSpline(id) } as PanelItem,
             ...(e.mode === "fit" ? [{ type: "toggle", label: "Direction handles", icon: "spline", value: !!e.handles?.some((h) => h), onChange: () => this.toggleHandles(id) } as PanelItem] : []),
             ...(e.mode === "control" ? [{ type: "toggle", label: "Degree 5 (smoother)", icon: "spline", value: e.degree === 5, onChange: () => this.toggleDegree(id) } as PanelItem] : []),
+            ...(e.proj ? [{ type: "button", label: "Project again onto the body", icon: "spline", onClick: () => {
+              const n = this.followProjections([id]);
+              this.app.ui.toast(n ? "Projected again: it follows the body as it is now" : "It is as the body is now");
+            } } as PanelItem] : []),
             ...(e.mode === "control" && e.degree === 5 && !e.closed && e.points.length > 6 ? [{ type: "button", label: e.knots ? "Knots (set by hand)…" : "Knots…", icon: "spline", onClick: () => void this.editKnots(id) } as PanelItem] : []),
             ...(e.mode === "fit" && e.points.length > 3
               ? [
