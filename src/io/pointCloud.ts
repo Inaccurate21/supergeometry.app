@@ -11,8 +11,13 @@ export type P3 = [number, number, number];
 export function parsePointCloud(name: string, bytes: Uint8Array, most = 200000): Float64Array {
   const lower = name.toLowerCase();
   const all = lower.endsWith(".ply") ? readPly(bytes) : lower.endsWith(".e57") ? joinScans(bytes) : readXyz(new TextDecoder().decode(bytes));
+  if (!all.length) throw new Error("no points in it");
+  return thinPoints(all, most);
+}
+
+/** Up to `most` of these points (flat x, y, z), evenly spread through them; all of them when there are no more. */
+export function thinPoints(all: Float64Array, most: number): Float64Array {
   const n = all.length / 3;
-  if (!n) throw new Error("no points in it");
   if (n <= most) return all;
   const out = new Float64Array(most * 3);
   for (let i = 0; i < most; i++) {

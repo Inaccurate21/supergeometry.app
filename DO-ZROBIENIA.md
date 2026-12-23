@@ -90,7 +90,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - L2–L5 – zrobione w etapie 19 (patrz niżej „Z etapu 19”).
 - L7 .rvt – zrobione w etapie 20 (patrz niżej „Z etapu 20”).
 - [x] L8 płytki .kicad_pcb / Gerber jako bryła 3D – zrobione (src/io/kicad.ts, gerber.ts; etap 23 – modele elementów, fasolki).
-- [x] L9 czytnik .e57 – zrobiony (src/io/e57.ts). Zostało: duże chmury powyżej 200 tys. punktów (teraz przerzedzane).
+- [x] L9 czytnik .e57 – zrobiony (src/io/e57.ts). Duże chmury – zrobione 23.12: czytane są wszystkie punkty, w oknie chmury „Pokazane punkty”: 200 000 / 1 000 000 / 5 000 000 / Wszystkie (wybór zapamiętany; dopasowanie do brył zostaje po zmianie liczby). Testy: tests/files14.test.ts, files14.real krok 8 (300 000 punktów).
 - [x] L10 MJCF i SDF obok URDF; L11 FBX – zrobione (src/io/robotFormats.ts, fbx.ts; etap 23 – normalne i hierarchia).
 - [x] .f3d część 5 – zrobione w etapie 21.
 

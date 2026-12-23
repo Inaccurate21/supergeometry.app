@@ -4,7 +4,7 @@ import { mjcf, sdf } from "../src/io/robotFormats";
 import { fbx, readFbx, type FbxNode } from "../src/io/fbx";
 import { checkProject, fingerprint, newKeys, signProject } from "../src/io/signing";
 import { parseXml, readE57, writeE57 } from "../src/io/e57";
-import { parsePointCloud } from "../src/io/pointCloud";
+import { parsePointCloud, thinPoints } from "../src/io/pointCloud";
 import { boardEntities, parseSexpr, readKicad } from "../src/io/kicad";
 import { arrangement, materialRegions } from "../src/sketch/regions";
 import { loadRhino, readRhino } from "../src/io/rhino";
@@ -223,4 +223,13 @@ const pin: Joint = { id: "j3", name: "Pin", type: "pinSlot", a: "a", b: "d", ori
   check("3DM: not a model said in words", err.includes("not a .3dm"), err);
 }
 
+// Thinning (Etap 23: how many points are shown is chosen): evenly through them, all when there are no more.
+{
+  const all = new Float64Array(30).map((_, i) => i);
+  const t3 = thinPoints(all, 3);
+  check("thinned: 3 of 10, evenly", t3.length === 9 && t3[0] === 0 && t3[3] === 9 && t3[6] === 18);
+  check("thinned: no more than there are - the same points", thinPoints(all, 10) === all && thinPoints(all, Infinity) === all);
+  check("read with no limit: all of them", parsePointCloud("a.xyz", new TextEncoder().encode(Array.from({ length: 250001 }, (_, i) => `${i} 0 0`).join("\n")), Infinity).length === 250001 * 3);
+  check("read as before: 200 000 at most", parsePointCloud("a.xyz", new TextEncoder().encode(Array.from({ length: 250001 }, (_, i) => `${i} 0 0`).join("\n"))).length === 200000 * 3);
+}
 done();

@@ -10328,5 +10328,7 @@
  "A pack (.zip) of yours written again with this device's signature - whoever installs it sees who signed it, and a pack changed afterwards is refused": "Twoja paczka (.zip) zapisana ponownie z podpisem tego urządzenia – kto ją instaluje, widzi, kto ją podpisał, a paczka zmieniona później jest odrzucana",
  "Not signed": "Bez podpisu",
  "Sign a pack": "Podpisz paczkę",
- "the pack was changed after it was signed": "paczka została zmieniona po podpisaniu"
+ "the pack was changed after it was signed": "paczka została zmieniona po podpisaniu",
+ "Points shown": "Pokazane punkty",
+ "All of them": "Wszystkie"
 }

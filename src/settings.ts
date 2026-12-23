@@ -201,6 +201,8 @@ export interface Settings {
   printProfile: string;
   /** The name put on signed project files (File › Sign and save…). */
   signName?: string;
+  /** Points of a scan shown at most (Insert › Point cloud; huge: all of them). */
+  cloudPoints?: number;
   /** Scripts kept on this device (More → Scripts): each a name and its code. */
   scripts: { name: string; code: string }[];
   /** Laser / Cut Layout's last settings: sheet, gaps, kerf, machine. */

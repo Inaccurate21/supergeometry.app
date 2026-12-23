@@ -5,9 +5,10 @@
 
 import { BufferAttribute, BufferGeometry, Points, PointsMaterial } from "three";
 import { readE57Images, type E57Image } from "../io/e57";
-import { alignToSurfaces, applyRigid, deviationCsv, deviations, parsePointCloud, TriangleGrid, type Deviation } from "../io/pointCloud";
+import { alignToSurfaces, applyRigid, deviationCsv, deviations, parsePointCloud, thinPoints, TriangleGrid, type Deviation } from "../io/pointCloud";
 import type { AppContext } from "../tools/tool";
 import { fmtLen } from "../units";
+import { settings } from "../settings";
 import { tr } from "../i18n";
 import { el } from "./ui";
 
@@ -45,11 +46,12 @@ export async function openPointCloud(h: CloudHost, chosen?: File): Promise<void>
   const { app } = h;
   const file = chosen ?? (await h.pick(".xyz,.txt,.csv,.pts,.ply,.e57"));
   if (!file) return;
-  let pts: Float64Array;
+  let all: Float64Array;
   let pictures: E57Image[] = [];
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    pts = parsePointCloud(file.name, bytes);
+    // (All of them read; how many are shown is chosen below - a large scan starts thinned out.)
+    all = parsePointCloud(file.name, bytes, Infinity);
     // A scan's own pictures (an .e57 holds the scanner's photos too): shown below, each to save.
     if (file.name.toLowerCase().endsWith(".e57")) pictures = (() => { try { return readE57Images(bytes); } catch { return []; } })();
   } catch (e) {
@@ -60,6 +62,11 @@ export async function openPointCloud(h: CloudHost, chosen?: File): Promise<void>
   const grid = meshes.length ? new TriangleGrid(meshes) : null;
   let tol = 0.5;
   let dev: Deviation | null = null;
+  const total = all.length / 3;
+  let shown = Math.min(total, settings.value.cloudPoints ?? 200000);
+  // The turns and moves made (Lay on the bodies), made again on a different number of points shown.
+  const moves: Parameters<typeof applyRigid>[0][] = [];
+  const pts = thinPoints(all, shown);
 
   const g = new BufferGeometry();
   g.setAttribute("position", new BufferAttribute(new Float32Array(pts), 3));
@@ -104,6 +111,38 @@ export async function openPointCloud(h: CloudHost, chosen?: File): Promise<void>
     app.view.requestRender?.();
   };
 
+  // How many points are shown: a scan of millions starts with 200 000 of them (all of them can be slow on a phone).
+  const counts = [200000, 1000000, 5000000].filter((c) => c < total);
+  if (counts.length) {
+    const row = el("div", "inspect-row cloud-count");
+    row.append(el("span", "inspect-label", tr("Points shown")));
+    const opts = el("div", "cloud-count-opts");
+    const choices = [...counts, total];
+    const mark = () => opts.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", choices[i] === shown));
+    for (const c of choices) {
+      const b = el("button", "text-btn cloud-count-opt", c === total ? `${tr("All of them")} (${total.toLocaleString()})` : c.toLocaleString());
+      b.addEventListener("click", () => {
+        if (c === shown) return;
+        shown = c;
+        settings.set("cloudPoints", c === total ? 1e12 : c);
+        const next = new Float32Array(thinPoints(all, c));
+        for (const m of moves) {
+          const src = Float32Array.from(next);
+          for (let i = 0; i < next.length; i += 3) next.set(applyRigid(m, src, i), i);
+        }
+        g.setAttribute("position", new BufferAttribute(next, 3));
+        g.setAttribute("color", new BufferAttribute(new Float32Array(next.length).fill(0.8), 3));
+        g.computeBoundingSphere();
+        mark();
+        paint();
+      });
+      opts.append(b);
+    }
+    row.append(opts);
+    win.append(row);
+    mark();
+  }
+
   const tolRow = el("label", "inspect-row cloud-tol");
   tolRow.append(el("span", "inspect-label", tr("Tolerance (mm)")));
   const tolIn = el("input", "prim-num") as HTMLInputElement;
@@ -134,6 +173,7 @@ export async function openPointCloud(h: CloudHost, chosen?: File): Promise<void>
     for (const m of meshes)
       for (let i = 0; i < m.positions.length; i += 3) for (let k = 0; k < 3; k++) ((lo[k] = Math.min(lo[k], m.positions[i + k])), (hi[k] = Math.max(hi[k], m.positions[i + k])));
     const m = alignToSurfaces(arr, grid, [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]);
+    moves.push(m);
     for (let i = 0; i < pos.count; i++) pos.setXYZ(i, ...applyRigid(m, arr, i * 3));
     pos.needsUpdate = true;
     g.computeBoundingSphere();

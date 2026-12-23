@@ -345,4 +345,42 @@ await step(7, "KiCad board: 3D models of the parts from a .wrl; Gerber copper an
   return `U1 ${u1.size.join("×")} at (${mid(u1)}), U2 ${u2.size.join("×")} at (${mid(u2)}) below; decal ${px.size.join("×")} px: track ${px.track}, bare ${px.bare}, silk ${px.silk}; „${said.split(" | ").slice(-2).join(" | ")}”`;
 });
 
+await step(8, "A large point cloud (.xyz, 300 000 points, all round the box): 200 000 shown at first, All shows every one, laid on the box it stays laid (Etap 23)", async () => {
+  await desk();
+  const { lo, hi } = await boxOf();
+  // Points all over the box's faces, moved 3 mm along X and 2 mm up: 300 000 of them in a plain text file.
+  const n = 300000;
+  const lines = [];
+  const at = (x, y, z) => lines.push(`${(x + 3).toFixed(3)} ${y.toFixed(3)} ${(z + 2).toFixed(3)}`);
+  for (let i = 0; lines.length < n; i++) {
+    const u = (i % 250) / 249, v = Math.floor(i / 250) % 200 / 199, face = Math.floor(i / 50000) % 6;
+    const x = lo[0] + (hi[0] - lo[0]) * u, y = lo[1] + (hi[1] - lo[1]) * v, z = lo[2] + (hi[2] - lo[2]) * v, y2 = lo[1] + (hi[1] - lo[1]) * u;
+    if (face === 0) at(x, y, hi[2]);
+    else if (face === 1) at(x, y, lo[2]);
+    else if (face === 2) at(x, lo[1], z);
+    else if (face === 3) at(x, hi[1], z);
+    else if (face === 4) at(lo[0], y2, z);
+    else at(hi[0], y2, z);
+  }
+  await give(() => more("Wstaw", "Chmura punktów"), "duzy.xyz", Buffer.from(lines.join("\n")));
+  const win = P().locator(".cloud-win").first();
+  await win.waitFor({ state: "visible", timeout: 30000 });
+  const points = async () => Number((await win.locator(".inspect-row", { hasText: /^\s*Punkty\s*\d/ }).first().locator(".inspect-value").innerText()).replace(/\D/g, ""));
+  const within = async () => Number((await win.locator(".inspect-row", { hasText: "W tolerancji" }).locator(".inspect-value").innerText()).replace("%", "").replace(",", "."));
+  const first = await points();
+  const opts = await win.locator(".cloud-count-opt").allInnerTexts();
+  await click(P(), win.locator("button", { hasText: "Dopasuj do brył" }));
+  await sleep(2500);
+  const laid = await within();
+  await click(P(), win.locator(".cloud-count-opt", { hasText: /Wszystkie/ }));
+  await sleep(3000);
+  const all = await points();
+  const stillLaid = await within();
+  const drawn = await P().evaluate(() => window.sg.app.view.overlay.children.filter((o) => o.isPoints).map((o) => o.geometry.getAttribute("position").count));
+  await P().screenshot({ path: join(SHOTS, "files14-bigcloud.png") });
+  check(first === 200000 && all === n && drawn.includes(n), `points shown ${first} → ${all}; drawn ${JSON.stringify(drawn)}; choices ${JSON.stringify(opts)}`);
+  check(laid > 99 && stillLaid > 99, `within the tolerance: laid ${laid}%, all shown ${stillLaid}%`);
+  return `${first} → ${all} points; within ${laid}% → ${stillLaid}%; choices ${opts.join(" / ")}`;
+});
+
 t.finish([]);

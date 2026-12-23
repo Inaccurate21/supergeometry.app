@@ -14297,3 +14297,5 @@ body.d2-on #toast {
 .cloud-images { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-start; margin: 6px 0; }
 .cloud-images > .inspect-label { flex-basis: 100%; }
 .cloud-image { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; background: none; border: 1px solid var(--line, #ccc); border-radius: 6px; cursor: pointer; font-size: 11px; }
+.cloud-count-opts { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.cloud-count-opt.on { outline: 1px solid var(--accent, #4a8cff); }
