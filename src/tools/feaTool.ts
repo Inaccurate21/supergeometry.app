@@ -9,6 +9,7 @@ import type { AppContext, Sel, Tool } from "./tool";
 import { overTime, parseProfile, type OverTime } from "./feaTime";
 import { pickFile } from "../io/insert";
 import { tr } from "../i18n";
+import { resultCard } from "../ui/resultCard";
 
 type Dir = "in" | "out" | "+x" | "-x" | "+y" | "-y" | "+z" | "-z";
 
@@ -146,7 +147,12 @@ export class FeaTool implements Tool {
         `${this.showing === "stress" ? `${tr("Blue 0 → red")} ${r.stress99.toFixed(1)} MPa` : `${tr("Blue 0 → red")} ${r.maxDisplacement.toPrecision(3)} mm`} · ${r.cells} ${tr("bricks")}${r.converged ? "" : ` · ${tr("not fully converged")}`}${r.loose ? ` · ${r.loose} ${tr("loose bricks left out")}` : ""}`,
       ];
       this.app.ui.setHint(lines.join("\n"));
-    } else this.app.ui.setHint(this.picking === "fixed" ? "Tap the faces that are held still (bolted, clamped, standing on)." : "Tap the faces the force acts on, then set the force and Solve.");
+      // (The hint line shows only warnings now: the numbers in a window of their own.)
+      resultCard("fea", "Stress Analysis", lines);
+    } else {
+      resultCard("fea", "Stress Analysis", null);
+      this.app.ui.setHint(this.picking === "fixed" ? "Tap the faces that are held still (bolted, clamped, standing on)." : "Tap the faces the force acts on, then set the force and Solve.");
+    }
     this.app.ui.showPanel({ title: "Stress Analysis", beta: true, items, onDone: () => this.app.setTool(null) });
   }
 
@@ -263,6 +269,7 @@ export class FeaTool implements Tool {
     this.app.light(null);
     this.app.view.setResultMesh(null);
     this.app.view.setGhost(false);
+    resultCard("fea", "Stress Analysis", null);
     this.app.ui.showPanel(null);
     this.app.ui.setHint(null);
   }

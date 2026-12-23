@@ -29,6 +29,7 @@ import { CombTool } from "./combTool";
 import { addPmi, type PmiKind } from "./pmi";
 import { CompareTool } from "./compareTool";
 import { FeaTool } from "./feaTool";
+import { AirflowTool } from "./airflowTool";
 import { FlangeOp, flatPatternOf, MoldOp } from "./sheetOps";
 import { CutLayoutTool, PrintOrientTool, PrintSplitOp } from "./production";
 import { editedStep } from "../doc/freeformEdits";
@@ -1399,6 +1400,8 @@ export class SelectTool implements Tool {
       // An open surface (a freeform sheet): filled down to a plane to make it a solid.
       { id: "moldBody", label: "Mould", icon: "split", sub: "core and cavity round it", disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new MoldOp(app, bodies[0])) },
       // How it bends and where it is stressed under a force, held at some faces.
+      // Moving air round the bodies picked: pressure on them, lines the air follows, drag.
+      { id: "airflow", label: "Airflow", icon: "measure", sub: "a wind tunnel: drag and pressure", beta: true, run: () => app.setTool(new AirflowTool(app, [...bodies])) },
       { id: "fea", label: "Stress Analysis", icon: "measure", sub: "held, loaded: stress and bending", beta: true, disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new FeaTool(app, bodies[0])) },
       // Against another body, or itself at an earlier step: what each has that the other hasn't.
       { id: "compare", label: "Compare", icon: "isolate", sub: "with a body or an earlier version", disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new CompareTool(app, bodies[0])) },

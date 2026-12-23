@@ -84,7 +84,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - [x] P14 dalej: podpis paczki – zrobione 23.12: Więcej › Dodatki › „Podpisz paczkę…” zapisuje paczkę (.zip) z plikiem pack.sig (ECDSA P-256 kluczem tego urządzenia, ten sam co przy podpisie projektu; podpis obejmuje skrót SHA-256 każdego pliku paczki); przy instalacji podpis jest sprawdzany – na liście „✔ Podpisane: kto · klucz”, paczka bez podpisu „Bez podpisu” (z ostrzeżeniem), paczka zmieniona po podpisaniu (plik zmieniony, dodany, inne nazwisko) nie jest instalowana. Testy: tests/addons.test.ts 21/21, tests/browser/addons12.real.mjs krok 5.
 - [x] L119 dalej: katalog paczek z adresu – zrobione 23.12: Więcej › Dodatki › „Paczki z katalogu…”: wpisany adres listy JSON ({name, packs:[{name, version, author, about, file, sha256?}]}) czytany dopiero wtedy; plik paczki względny do adresu katalogu lub pełny https; paczka pobierana dopiero po wybraniu i zgodzie („Pobierz i zainstaluj”), sprawdzana SHA-256 z katalogu i podpisem paczki; adresy zapamiętane. Uwaga: w wersji przeglądarkowej (nagłówek CSP na Netlify) da się czytać tylko z raw.githubusercontent.com i własnego adresu – szerzej wymagałoby zmiany CSP (do decyzji). Testy: tests/addons.test.ts 26/26, addons12.real krok 6.
 - P4 dodatek do programu źródłowego plików .f3d (eksport biblioteki) – wymaga tego programu do prób.
-- Analiza przepływu powietrza (pomysł właściciela).
+- [x] Analiza przepływu powietrza (pomysł właściciela) – zrobione 23.12, opis niżej.
 
 ## Z etapu 11 – większe (przeniesione 22.12)
 - L2–L5 – zrobione w etapie 19 (patrz niżej „Z etapu 19”).
@@ -542,6 +542,17 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 ## Pomysł właściciela na później (22.12.2026): analiza przepływu powietrza (aerodynamika)
 - Obok analizy nacisku (siła na powierzchnię) dodać analizę strumienia powietrza opływającego bryłę: linie prądu, ciśnienie na ścianach kolorami, opór i siła nośna (np. dla profilu skrzydła z L26, śmigła, obudowy z wentylatorem).
 - Na później – nie wdrażać przed małymi pozycjami z listy i plikami .f3d. Przed startem: rozpoznać otwarte solvery na licencji zgodnej z naszą (bez patentów), sprawdzić, co da się policzyć w przeglądarce i na telefonie.
+- [x] **Zrobione 23.12 (etap 23): „Przepływ powietrza” (BETA)** – bryła › Więcej › Przepływ (i szukanie po celu: „opór powietrza”, „tunel”, „wiatr”).
+  Własny solver siatkowy Boltzmanna D3Q19 (BGK + Smagorinsky, bez cudzego kodu) w osobnym wątku: kierunek wiatru (±X/±Y/±Z),
+  prędkość w m/s, siatka zgrubna/średnia/dokładna. Wynik: współczynnik oporu Cd i siła oporu w N, siły w poprzek (nośna),
+  pole czołowe, liczba Reynoldsa; ciśnienie na bryłach kolorami (czerwony naciska, niebieski ssie) i linie prądu powietrza.
+  Wyniki w małym oknie z boku (pasek podpowiedzi pokazuje dziś tylko ostrzeżenia – przy okazji to samo okno dostała
+  analiza naprężeń, której liczby wcześniej nie były widoczne). Testy: `tests/airflow.test.ts` (sześcian Cd ≈ 1,85,
+  płyta w poprzek vs wzdłuż, płyta pod kątem dociskana w dół, linie prądu), `tests/browser/airflow23.real.mjs` 3/3.
+  - Świadome uproszczenia: to przybliżenie – zgrubna siatka (do 104×52×52), mała liczba Reynoldsa (setki, a nie
+    dziesiątki tysięcy jak w realnym wietrze), boki tunelu okresowe, bryła jako sześcianiki siatki (schodki). Dobre do
+    porównywania kształtów między sobą, nie do liczb na certyfikat. Do zrobienia kiedyś: siatka zagęszczana przy bryle,
+    model turbulencji dla dużych Re, obracające się śmigło/wentylator.
 
 ## Z etapu 17 (23.12.2026) – świadome uproszczenia
 - [x] Zagnij ponownie (L78): wynik jako bryła dokładna – zrobione 23.12 (etap 23: płyta cięta wzdłuż linii pasa gięcia,

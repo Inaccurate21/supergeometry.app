@@ -101,6 +101,11 @@ export const PURPOSES: Purpose[] = [
     tools: ["Stress Analysis", "Rib|stiffen it", "Fillet|soften corners that crack", "Thicken"],
   },
   {
+    name: "Air flowing round it",
+    words: ["powietrz", "aerodyn", "tunel", "wiatr", "opor", "oplyw", "przeplyw", "air", "wind", "drag", "flow", "lift", "nosn"],
+    tools: ["Airflow"],
+  },
+  {
     name: "Gears and belts",
     words: ["zeb", "kol", "gear", "przekladn", "pulley", "pas", "belt", "naped", "drive", "zebat", "lancuch", "chain", "sprocket", "slimak", "worm", "stozk", "bevel", "skosn", "helical"],
     not: ["kolor", "kolumn", "kolek", "kolk", "pasow", "pask", "kolan", "lancuch wym"],
