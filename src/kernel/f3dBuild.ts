@@ -446,6 +446,8 @@ export interface F3dBody {
   design?: string;
   /** A component's body: its components' names, then its own ("Arm / Body1"). */
   path?: string;
+  /** Hidden in the file (its light bulb off, or a component's it is in): it comes in hidden, where it stands. */
+  hidden?: boolean;
 }
 
 /** A row-major 4 x 4 (mm) applied to a shape: a moved copy (the identity: the shape itself; null: it would not stretch). */
@@ -554,7 +556,7 @@ function stretchedCopy(shape: unknown, m: number[]): unknown {
  * the display meshes' (where the file has them; they are in each component's own space, so this checks the bodies,
  * not where they stand). `missing`: occurrences of designs that are not in the file (left out).
  */
-export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ bodies: F3dBody[]; notes: string[]; hidden: number; missing: number; check: { shown: number; matched: number }; sketches: unknown[]; parameters: unknown; steps: unknown[]; atHome: boolean }> {
+export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ bodies: F3dBody[]; notes: string[]; hidden: number; hiddenIn: number; missing: number; check: { shown: number; matched: number }; sketches: unknown[]; parameters: unknown; steps: unknown[]; atHome: boolean }> {
   const { readF3dBodies } = await import("../io/f3dRead");
   const { measureVolume } = await import("replicad");
   const got = await readF3dBodies(bytes, wasm);
@@ -567,19 +569,22 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
   });
   // (A row with no body: an occurrence of a design that is not in the file.)
   const missing = got.placed.filter((p) => p.body >= got.bodies.length).length;
-  let made = got.placed.filter((p) => p.body < got.bodies.length).map((p) => {
+  const place = (p: { body: number; path: string; matrix: number[] }, hidden: boolean) => {
     const b = built[p.body];
     // (An occurrence's placement is a turn and a move: never null here.)
     const shape = cast((placedCopy(b.shape, p.matrix) ?? b.shape) as never) as unknown as { boundingBox: { bounds: [number[], number[]] }; serialize(): string };
     const [lo, hi] = shape.boundingBox.bounds;
     // (Only a component's body: the design's own are named after the file.)
     const path = p.path.includes("/") ? p.path.split("/").filter(Boolean).join(" / ") : "";
-    return { shape, solid: b.solid, box: [...lo, ...hi], design: b.design, path };
-  });
+    return { shape, solid: b.solid, box: [...lo, ...hi], design: b.design, path, hidden };
+  };
+  let made = got.placed.filter((p) => p.body < got.bodies.length).map((p) => place(p, false));
+  // The bodies the file hides: made too, where they stand, to come in hidden (the whole design there to show).
+  const hiddenMade = (got.hiddenPlaced ?? []).filter((p) => p.body < got.bodies.length).map((p) => place(p, true));
   // Every occurrence where its component was made (not moved) and each body seen once: the timeline's steps, built
   // where they were drawn, give the bodies where they stand (io/insert.ts builds them then).
   const identity = (m: number[]) => m.every((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) < 1e-9);
-  const atHome = got.placed.every((p) => identity(p.matrix)) && new Set(got.placed.map((p) => p.body)).size === got.placed.length;
+  const atHome = !hiddenMade.length && got.placed.every((p) => identity(p.matrix)) && new Set(got.placed.map((p) => p.body)).size === got.placed.length;
   const sketched = got.sketches.length > 0;
   if (!made.length && missing && !sketched) throw new F3dRefused("its components are other designs, not in the file - save it as an .f3z package with them");
   if (!made.length && !sketched) throw new F3dRefused("it has no bodies in it that can be read");
@@ -602,9 +607,10 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
   }
   const check = { shown: got.shown.length, matched: got.shown.length ? matching(made).size : 0 };
   return {
-    bodies: made.map((m) => ({ brep: m.shape.serialize(), solid: m.solid, box: m.box, volume: m.solid ? measureVolume(m.shape as never) : 0, ...(m.design ? { design: m.design } : {}), ...(m.path ? { path: m.path } : {}) })),
+    bodies: [...made, ...hiddenMade].map((m) => ({ brep: m.shape.serialize(), solid: m.solid, box: m.box, volume: m.solid ? measureVolume(m.shape as never) : 0, ...(m.design ? { design: m.design } : {}), ...(m.path ? { path: m.path } : {}), ...(m.hidden ? { hidden: true } : {}) })),
     notes,
     hidden: all - made.length,
+    hiddenIn: hiddenMade.length,
     missing,
     check,
     sketches: got.sketches,

@@ -68,6 +68,18 @@ check("…Pin moved 30 mm along x: x 20..40", pins.some((p) => near(p, [20, -10,
 check("…Pin turned and moved 40 mm along y: y 30..50", pins.some((p) => near(p, [-10, 30, 0, 10, 50, 20])), JSON.stringify(pins));
 check("…each copy keeps its volume (π r² h)", asm.bodies.filter((b) => b.path === "Pin").every((b) => Math.abs(vol(b.brep) - Math.PI * 2000) < 1e-6));
 
+// A file whose bodies are in plain blobs (.smb), with no history blobs (some larger assemblies are kept so): its
+// components still stand where their occurrences put them (they all came in where they were made, copies on top of
+// one another), and an occurrence the file hides comes in hidden - where it stands - not left out, nor shown.
+const plain = await readF3d(readFileSync("tests/fixtures/f3d/assembly-smb.f3d"), wasm);
+const pinsP = plain.bodies.filter((b) => b.path === "Pin");
+check("plain blobs: the cube, and Pin twice - by name", plain.bodies.length === 3 && pinsP.length === 2 && !plain.bodies[0].path, JSON.stringify(plain.bodies.map((b) => [b.path ?? "", !!b.hidden])));
+const shownPin = pinsP.find((b) => !b.hidden);
+const hiddenPin = pinsP.find((b) => b.hidden);
+check("…the shown Pin moved 30 mm along x", !!shownPin && near(boxOf(shownPin.brep), [20, -10, 0, 40, 10, 20]), shownPin && boxOf(shownPin.brep));
+check("…the hidden one comes in hidden, turned and moved 40 mm along y", !!hiddenPin && near(boxOf(hiddenPin.brep), [-10, 30, 0, 10, 50, 20]) && plain.hiddenIn === 1, JSON.stringify([hiddenPin && boxOf(hiddenPin.brep), plain.hiddenIn]));
+check("…the cube shown, where it is", !plain.bodies[0].hidden && JSON.stringify(boxOf(plain.bodies[0].brep)) === JSON.stringify([0, 0, 0, 10, 10, 10]));
+
 let said = "";
 try {
   await readF3d(new TextEncoder().encode("not a zip at all"), wasm);

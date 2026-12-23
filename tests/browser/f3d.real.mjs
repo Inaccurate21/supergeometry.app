@@ -111,6 +111,23 @@ await t.step(6, "File → Insert file, an .f3d with a sketch: the sketch comes i
   return `${sk.name} on (10, 20, 30), length = ${dim.expr}; width = 40 mm`;
 });
 
+await t.step(7, "File → Insert file, an .f3d with plain blobs and a hidden occurrence: Pin where its occurrences put it, the hidden one hidden (its step in the hidden list), said", async () => {
+  const before = JSON.parse(await page.evaluate(() => window.sg.save())).features.length;
+  await insert(join(ROOT, "tests", "fixtures", "f3d", "assembly-smb.f3d"));
+  await page.waitForFunction((n) => JSON.parse(window.sg.save()).features.length >= n + 3, before, { timeout: 90000, polling: 500 });
+  await idle(page);
+  const doc = JSON.parse(await page.evaluate(() => window.sg.save()));
+  const mine = doc.features.slice(before);
+  const hidden = mine.filter((f) => doc.hidden.includes(f.id));
+  check(mine.length === 3 && hidden.length === 1 && /^Pin/.test(hidden[0].name), `steps: ${JSON.stringify(mine.map((f) => [f.name, doc.hidden.includes(f.id)]))}`);
+  const shown = await page.evaluate(async () => (await window.sg.health()).map((b) => ({ name: b.name, box: b.box.flat().map((v) => Math.round(v)) })));
+  const pinShown = shown.filter((b) => /^Pin/.test(b.name) && b.box.join() === [20, -10, 0, 40, 10, 20].join());
+  check(pinShown.length >= 1, `Pin moved 30 mm along x not there: ${JSON.stringify(shown)}`);
+  const said = await page.evaluate(() => (window.sg.state().toasts ?? []).map((x) => x.text ?? String(x)).join(" | "));
+  check(/(ukryte w pliku wczytane jako ukryte|hidden in the file came in hidden): 1/.test(said), `said: ${said.slice(-600)}`);
+  return `${mine.map((f) => f.name + (doc.hidden.includes(f.id) ? " (ukryta)" : "")).join(", ")}`;
+});
+
 const failed = t.finish(errors);
 await browser.close();
 process.exit(failed ? 1 : 0);

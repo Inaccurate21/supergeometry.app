@@ -30,7 +30,8 @@ fn main() {
     p.add("cube.f3d", &cube, Method::Stored).unwrap();
     p.add("shapes.f3d", &shapes, Method::Stored).unwrap();
     std::fs::write(dir_out.join("shapes.f3z"), p.finish().unwrap()).unwrap();
-    std::fs::write(dir_out.join("assembly.f3d"), assembly()).unwrap();
+    std::fs::write(dir_out.join("assembly.f3d"), assembly(false)).unwrap();
+    std::fs::write(dir_out.join("assembly-smb.f3d"), assembly(true)).unwrap();
     std::fs::write(dir_out.join("sketch.f3d"), sketched()).unwrap();
     println!("{}", dir_out.display());
 }
@@ -55,7 +56,9 @@ fn f64s(v: &[f64]) -> Vec<u8> {
 /// r 10 h 20 mm, placed twice: moved 30 mm along x, and turned 90 degrees about z and moved 40 mm along y. Its design
 /// segment is written by the reader's own synthetic writer (crates/f3d-decode/src/writer.rs) with the layouts its
 /// tests use (components, occurrences, the body holders); the body map records name each history blob.
-fn assembly() -> Vec<u8> {
+/// `plain`: assembly-smb.f3d - the same, its bodies in plain blobs (.smb, as some files keep them, with no history
+/// blobs) and its second occurrence of Pin hidden (its light bulb off).
+fn assembly(plain: bool) -> Vec<u8> {
     const ROOT: &str = "98542EB9-A4F2-4137-A808-DBB5B3CD6159";
     const FEATURE_MANAGER: &str = "C3423E04-7E85-4B44-8E31-A5FA9C100052";
     const COMPONENT: &str = "E03784ED-5E19-4E14-B9F2-3B07017018CD";
@@ -63,11 +66,14 @@ fn assembly() -> Vec<u8> {
     const OCCURRENCE_CONTAINER: &str = "904F885E-D859-4755-A7EF-6EBED8732FAD";
     const BLOB_HOLDER: &str = "CD57BC48-50EC-47DC-975A-FB6DEA72F4DA";
     const BODY_MAP: &str = "74CA4562-59F8-4C97-8AD1-F8297C21F9AA";
-    let cube = "BREP.00000000-0000-4000-8000-0000000000a1.smbh";
-    let pin = "BREP.00000000-0000-4000-8000-0000000000a2.smbh";
+    const HIDDEN_OCCURRENCE: &str = "2BB3BB69-B0FD-4D56-B4CD-DEBD30847BE3";
+    let ext = if plain { "smb" } else { "smbh" };
+    let cube = format!("BREP.00000000-0000-4000-8000-0000000000a1.{ext}");
+    let pin = format!("BREP.00000000-0000-4000-8000-0000000000a2.{ext}");
+    let (cube, pin) = (cube.as_str(), pin.as_str());
     let mut d = DesignWriter::default();
     d.class(ROOT, "", 0);
-    for g in [FEATURE_MANAGER, COMPONENT, OCCURRENCE, OCCURRENCE_CONTAINER, BLOB_HOLDER, BODY_MAP] {
+    for g in [FEATURE_MANAGER, COMPONENT, OCCURRENCE, OCCURRENCE_CONTAINER, BLOB_HOLDER, BODY_MAP, HIDDEN_OCCURRENCE] {
         d.class(g, ROOT, 1);
     }
     let z = |parts: &[&[u8]]| -> Vec<u8> { [&[0u8, 0][..]].iter().copied().chain(parts.iter().copied()).collect::<Vec<&[u8]>>().concat() };
@@ -88,6 +94,8 @@ fn assembly() -> Vec<u8> {
     d.obj(91, BODY_MAP, z(&[&0u32.to_le_bytes(), &r(90), &s16(cube)]));
     d.obj(92, BLOB_HOLDER, z(&[&r(93), &r(5)]));
     d.obj(93, BODY_MAP, z(&[&0u32.to_le_bytes(), &r(92), &s16(pin)]));
+    // (The second occurrence of Pin hidden: a hidden-occurrence object naming its path, one level.)
+    if plain { d.obj(95, HIDDEN_OCCURRENCE, z(&[&1u32.to_le_bytes(), &r(82)])); }
     let (meta, bulk) = d.streams();
     let mut z = Writer::new();
     let a = "FusionAssetName[Active]";
