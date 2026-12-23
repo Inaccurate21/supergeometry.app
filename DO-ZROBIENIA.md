@@ -119,9 +119,11 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       Gdy obrysu nie da się przenieść – komunikat i cała ściana. Testy: tests/retrim23.test.ts 10/10 (otwór po
       wygładzeniu 571,72 z 571,73 mm², otwór po dopasowaniu dalej 6 mm w rzucie, ściana w kształcie L 500 zamiast 600),
       surface8.real krok 6.
-- Wybieranie: krzywe szkicu wygrywają z krawędziami brył nawet gdy leżą za bryłą (szkic prostopadłościanu na jego
-  spodzie łapał kliknięcia w górne krawędzie). Dla płaszczyzn i punktów konstrukcyjnych jest już obejście (krawędź
-  pod krzywą, gdy krzywa się nie nadaje); ogólnie – brać głębokość pod uwagę.
+- [x] Wybieranie z głębią – zrobione 23.12: w samym wybieraniu widoku (dla wszystkich narzędzi, nie tylko Zaznacz)
+      punkt lub krzywa szkicu za ścianą bryły nie jest brana, a krawędź bryły bliżej niż krzywa wygrywa (także gdy
+      promień biegnie dokładnie wzdłuż krawędzi i nie trafia w żadną ścianę). Szkic edytowany i „Zaznaczaj na wylot”
+      – jak dawniej. Test: tests/browser/pick23.real.mjs 2/2 (krok 2 – Środek obrotu – przed poprawką brał linię za
+      bryłą, z = 0).
 - Test mutacji (mutate.test.ts, „valve”): sprawdzone 23.12 – wartości null dają już komunikat (TypeError widać tylko
   w konsoli); zostało jedno zgłoszenie „SLOW”: krok Zastąp ścianę starszej wersji z odwróconym kierunkiem ściany bierze
   górną ścianę i przesuwa ją przez dno – jądro liczy to ~30 s i odmawia. Szybka odmowa („za daleko, przez drugą stronę”)

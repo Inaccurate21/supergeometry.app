@@ -2256,15 +2256,30 @@ export class Viewport {
       let bestPt: { d: number; q: { sketch: string; entity: string; p: string; pos: Vector3 } } | null = null;
       const proj = this.projector();
       const s = new Float64Array(2);
+      // A sketch's points and curves behind a body's face (seen through it) aren't picked there: the body in front
+      // is. (A box's sketch on its bottom took taps on the top edges.) The sketch being edited, or on the face
+      // itself, still is; so is any with Select Through on.
+      const behind = this.behindFace(faceDist);
       for (const q of this.sketchPoints) {
         if (only && q.sketch !== only) continue;
         if (!proj(q.pos.x, q.pos.y, q.pos.z, s)) continue;
         const d = Math.hypot(s[0] - x, s[1] - y);
-        if (d < edgeTolPx && (!bestPt || d < bestPt.d)) bestPt = { d, q };
+        if (d < edgeTolPx && (!bestPt || d < bestPt.d) && !behind(q.sketch, q.pos)) bestPt = { d, q };
       }
-      if (bestPt) return { kind: "point", sketch: bestPt.q.sketch, entity: bestPt.q.entity, p: bestPt.q.p, point: bestPt.q.pos.toArray() as Vec3 };
-      const c = this.pickCurve(x, y, edgeTolPx, only);
-      if (c) return c;
+      // A body's edge under the pointer nearer than the sketch's point or curve wins too (a ray right along an edge
+      // seen edge-on can miss both faces beside it, so there is no face to be behind).
+      const edgeFirst = (sketch: string, at: Vector3): PickHit | null => {
+        if (!bodies || !edges || sketch === this.activeSketch || this.selectThrough) return null;
+        const e = this.pickEdge(x, y, faceHit ? Math.max(5, edgeTolPx * 0.6) : edgeTolPx, faceDist);
+        if (!e) return null;
+        const o = this.raycaster.ray.origin;
+        const d = this.raycaster.ray.direction;
+        const depth = (p: Vector3) => (p.x - o.x) * d.x + (p.y - o.y) * d.y + (p.z - o.z) * d.z;
+        return depth(new Vector3(...e.point)) < depth(at) - (this.cam.worldPerPixel(this.height) * 3 + this.cam.distance * 1e-3) ? e : null;
+      };
+      if (bestPt) return edgeFirst(bestPt.q.sketch, bestPt.q.pos) ?? { kind: "point", sketch: bestPt.q.sketch, entity: bestPt.q.entity, p: bestPt.q.p, point: bestPt.q.pos.toArray() as Vec3 };
+      const c = this.pickCurve(x, y, edgeTolPx, only, behind);
+      if (c?.kind === "curve") return edgeFirst(c.sketch, new Vector3(...c.point)) ?? c;
     }
     if (profiles) {
       // A fresh sketch (drawn on top) is found behind a face too.
@@ -2394,7 +2409,17 @@ export class Viewport {
     return null;
   }
 
-  private pickCurve(x: number, y: number, tol: number, onlySketch?: string): PickHit | null {
+  /** Whether a sketch's point lies behind the face the pointer's ray meets first (`faceDist` along it), by more than a
+   *  couple of pixels: not for the sketch being edited. */
+  private behindFace(faceDist: number): (sketch: string, p: Vector3) => boolean {
+    if (!Number.isFinite(faceDist)) return () => false;
+    const slack = this.cam.worldPerPixel(this.height) * 3 + this.cam.distance * 1e-3;
+    const from = this.raycaster.ray.origin;
+    const dir = this.raycaster.ray.direction;
+    return (sketch, p) => sketch !== this.activeSketch && (p.x - from.x) * dir.x + (p.y - from.y) * dir.y + (p.z - from.z) * dir.z > faceDist + slack;
+  }
+
+  private pickCurve(x: number, y: number, tol: number, onlySketch?: string, behind?: (sketch: string, p: Vector3) => boolean): PickHit | null {
     let best: { d: number; c: { sketch: string; entity: string; pts: Vector3[] }; p: Vector3 } | null = null;
     const proj = this.projector();
     const S = new Float64Array(2);
@@ -2416,7 +2441,7 @@ export class Viewport {
           // (Nearest the pointer's own line of sight: right in perspective too, however long the piece.)
           const at = new Vector3();
           this.raycaster.ray.distanceSqToSegment(A, B, undefined, at);
-          best = { d, c, p: at };
+          if (!behind?.(c.sketch, at)) best = { d, c, p: at };
         }
       }
     }
