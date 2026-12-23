@@ -115,7 +115,7 @@ async function handle(e: MessageEvent<Envelope<Request>>): Promise<void> {
         rebuildBegins(id);
         let built: Awaited<ReturnType<typeof regenerate>>;
         try {
-          built = await withFreshKernel(load, () => regenerate(msg.features, msg.saved, msg.refuse, msg.stuck));
+          built = await withFreshKernel(load, () => regenerate(msg.features, msg.saved, msg.refuse, msg.stuck, msg.hidden));
         } finally {
           rebuildEnds(id);
         }
@@ -124,7 +124,7 @@ async function handle(e: MessageEvent<Envelope<Request>>): Promise<void> {
         // before, and the page took that for the project's own size - no spare engine was got ready after it.
         const { fromNothing, ...result } = built;
         const first = builds++ === 0;
-        const bodies = result.bodies.map((b) => (sent.has(b.key) ? ({ id: b.id, name: b.name, key: b.key, same: true } as unknown as BodyMesh) : b));
+        const bodies = result.bodies.map((b) => (sent.has(b.key) && !b.lazy ? ({ id: b.id, name: b.name, key: b.key, same: true } as unknown as BodyMesh) : b));
         sent = new Set(result.bodies.map((b) => b.key));
         reply({ type: "regenerated", result: { ...result, bodies, ...(fromNothing && first ? { fromNothing: true } : {}), memoryMB: (oc.wasmMemory?.buffer.byteLength ?? 0) / 2 ** 20, kernelStackKB: kernelStackTakenKB() } });
         break;

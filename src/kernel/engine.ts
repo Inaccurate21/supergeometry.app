@@ -913,6 +913,12 @@ export async function query(features: Feature[], kind: string, args: unknown): P
   const { ctx } = await run(features);
   const a = (args ?? {}) as Record<string, unknown>;
   switch (kind) {
+    case "meshes": {
+      // {ids}: hidden bodies shown now - drawn (see BodyMesh.lazy). A body not there: left out.
+      const ids = (a.ids as string[]).filter((id) => ctx.bodies.has(id));
+      const names = bodyNames(features, [...ctx.bodies.keys()], new Map());
+      return ids.map((id) => meshBody(id, names.get(id) ?? id, ctx.bodies.get(id)!));
+    }
     case "unroll": {
       const ref = a.face as FaceRef;
       const body = ctx.bodies.get(ref.body);
@@ -1907,15 +1913,22 @@ function printMeshesOf(list: Shape3D[]): FaceMesh[] {
   return list.map((s, k) => (keep.has(k) ? ms[k] : printMesh(s, Math.max(1000, Math.floor((left * count(ms[k])) / rest)))));
 }
 
-export async function regenerate(features: Feature[], saved = false, refuse: string[] = [], stuck: string[] = []): Promise<RegenResult> {
+export async function regenerate(features: Feature[], saved = false, refuse: string[] = [], stuck: string[] = [], hidden: string[] = []): Promise<RegenResult> {
   const t0 = performance.now();
   refusedIds = new Set(refuse);
   stuckIds = new Set(stuck);
   const { ctx, errors, numbers, notes, whole, pieces } = await run(features, saved);
   const names = bodyNames(features, [...ctx.bodies.keys()], numbers);
   const meshes: BodyMesh[] = [];
+  // Hidden bodies not drawn before: no triangles made now (asked for when shown - query "meshes"). A larger file's
+  // hidden parts - 126 of 130 - took minutes to draw, for nothing on screen.
+  const off = new Set(hidden);
   for (const [id, shape] of ctx.bodies) {
     try {
+      if ((off.has(id) || off.has(baseId(id))) && !meshCache.has(shape)) {
+        meshes.push(notDrawnMesh(id, names.get(id)!));
+        continue;
+      }
       meshes.push(meshBody(id, names.get(id)!, shape));
     } catch (err) {
       if (isFault(err)) {
@@ -15437,6 +15450,11 @@ function drawingMesh(id: string, shape: Shape3D): BodyMesh {
   };
   drawMeshes.set(shape, mesh);
   return mesh;
+}
+
+/** A hidden body's place in the list, its triangles not made (see BodyMesh.lazy). */
+function notDrawnMesh(id: string, name: string): BodyMesh {
+  return { id, name, key: meshKey++, positions: new Float32Array(0), normals: new Float32Array(0), indices: new Uint32Array(0), faceGroups: [], edgePositions: new Float32Array(0), edgeGroups: [], faces: [], edges: [], openEdges: [], lazy: true };
 }
 
 function meshBody(id: string, name: string, shape: Shape3D): BodyMesh {

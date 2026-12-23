@@ -65,6 +65,8 @@ interface Row {
   remove(): void;
   extra?: string;
   isBody?: boolean;
+  /** A name of its own (given, or a file's part's): shown as it is, not translated. */
+  own?: boolean;
 }
 
 export class ItemsPanel {
@@ -169,7 +171,7 @@ export class ItemsPanel {
     const feats = this.store.doc.features;
     const of = <T extends Feature["type"]>(t: T) => feats.filter((f) => f.type === t);
     const rows: Record<string, Row[]> = {
-      Bodies: bodies.map((b) => ({ id: b.id, name: names[b.id] ?? b.name, icon: "body" as IconName, open: () => this.h.selectBody(b.id), remove: () => this.h.deleteBody(b.id), extra: iso && !iso.includes(b.id) ? " isolated-out" : "", isBody: true })),
+      Bodies: bodies.map((b) => ({ id: b.id, name: names[b.id] ?? b.name, own: !!names[b.id], icon: "body" as IconName, open: () => this.h.selectBody(b.id), remove: () => this.h.deleteBody(b.id), extra: iso && !iso.includes(b.id) ? " isolated-out" : "", isBody: true })),
       // Greyed while something else is isolated (they're hidden until Isolate is off).
       Sketches: of("sketch").map((s) => ({ id: s.id, name: s.name, icon: "sketch" as IconName, open: () => this.h.editSketch(s.id), remove: () => this.h.deleteFeature(s.id), extra: iso && !iso.includes(s.id) ? " isolated-out" : "" })),
       "Construction geometry": [...of("plane"), ...of("axis"), ...of("cpoint")].map((c) => ({ id: c.id, name: c.name, icon: (c.type === "plane" ? PLANE_ICON[(c as { kind?: string }).kind ?? "offset"] ?? "plane" : c.type === "cpoint" ? "point" : AXIS_ICON[(c as { kind?: string }).kind ?? ""] ?? "axis") as IconName, open: () => this.h.selectPlane(c.id), remove: () => this.h.deleteFeature(c.id), extra: iso && !iso.includes(c.id) ? " isolated-out" : "" })),
@@ -415,7 +417,8 @@ export class ItemsPanel {
     });
     const label = el("button", "items-name");
     label.innerHTML = icons[r.icon];
-    label.append(r.name);
+    // (A name of its own - a file's part's "Pin", "Frame" - is not translated: it is the part's name.)
+    label.append(r.own ? el("span", "no-tr", r.name) : r.name);
     // Ctrl/Cmd/Shift+click ticks the row for grouping; a plain click opens it.
     label.addEventListener("click", (e) => (e.ctrlKey || e.metaKey || e.shiftKey || this.picking ? this.check(r.id, !this.checked.has(r.id)) : r.open()));
     const ren = el("button", "icon-btn");

@@ -2237,7 +2237,8 @@ export class UI {
         else if (mine.usedBy.includes(f.id)) li.classList.add("dep-usedby");
         else if (further.has(f.id)) li.classList.add("dep-later");
       }
-      const name = el("button", "history-name", f.name);
+      // (A file's step is named after the file's part: its name as it is, not translated.)
+      const name = el("button", `history-name${f.type === "import" ? " no-tr" : ""}`, f.name);
       if (BETA_TYPES.has(f.type)) name.append(betaTag());
       name.title = err ? err.message : "Edit";
       // A step that works but leaves something to look at (e.g. a body that isn't closed).

@@ -242,7 +242,7 @@ export class KernelClient {
       const got = new Map<number, BodyMesh>();
       const regen = async (fs: Feature[], asSaved: boolean) => {
         const refuse = this.refuseFor(fs);
-        const r = await ask({ type: "regenerate", features: lean(fs), saved: asSaved, refuse, stuck: refuse?.filter((id) => this.stuck.has(id)) });
+        const r = await ask({ type: "regenerate", features: lean(fs), saved: asSaved, refuse, stuck: refuse?.filter((id) => this.stuck.has(id)), hidden: this.notDrawn?.() });
         if (r.type !== "regenerated") throw new Error("regenerate");
         spare.mb = r.result.memoryMB;
         spare.stackKB = r.result.kernelStackKB;
@@ -377,6 +377,9 @@ export class KernelClient {
     });
   }
 
+  /** The bodies hidden (the page's list): built, but not drawn until shown (see BodyMesh.lazy). */
+  notDrawn: (() => string[]) | null = null;
+
   /** Nothing being built and nothing waiting to be: a build asked for now is not in the way of another. */
   get idle(): boolean {
     return !this.regenRunning && !this.regenQueued;
@@ -434,7 +437,7 @@ export class KernelClient {
     }, 2000);
     const refuse = this.refuseFor(features);
     const keep = { swapMB: KernelClient.RECYCLE_MB + this.freshMB, capMB: KernelClient.KEEP_MB };
-    const r = await this.call({ type: "regenerate", features: lean(features), saved, refuse, stuck: refuse?.filter((id) => this.stuck.has(id)), keep });
+    const r = await this.call({ type: "regenerate", features: lean(features), saved, refuse, stuck: refuse?.filter((id) => this.stuck.has(id)), keep, hidden: this.notDrawn?.() });
     clearInterval(watch);
     // (Built again on the new engine, that step refused.)
     if (gaveUp) return this.runRegen(features, saved, resolve);

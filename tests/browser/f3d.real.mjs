@@ -128,6 +128,44 @@ await t.step(7, "File → Insert file, an .f3d with plain blobs and a hidden occ
   return `${mine.map((f) => f.name + (doc.hidden.includes(f.id) ? " (ukryta)" : "")).join(", ")}`;
 });
 
+await t.step(8, "The hidden part is not drawn until shown; its eye in Items shows it, drawn where it stands", async () => {
+  // (A browser of its own: the same Pin drawn by step 5 is drawn already - its triangles kept, rightly - and a page
+  // reloaded brings the project back.)
+  const own = await open();
+  const p = own.page;
+  try {
+    await start(p);
+    await click(p, p.locator("button.text-btn", { hasText: "Plik" }).first());
+    await sleep(300);
+    const [chooser] = await Promise.all([p.waitForEvent("filechooser", { timeout: 15000 }), click(p, "#m-import")]);
+    await chooser.setFiles(join(ROOT, "tests", "fixtures", "f3d", "assembly-smb.f3d"));
+    await p.waitForFunction(() => window.sg.bodies().length >= 3, null, { timeout: 90000, polling: 500 });
+    await idle(p);
+    const before = (await p.evaluate(() => window.sg.bodies())).filter((b) => b.hidden);
+    check(before.length === 1 && /^Pin/.test(before[0].name) && before[0].faces === 0, `hidden before: ${JSON.stringify(before)}`);
+    // (Its folder opened, if it is folded away, then its row's eye.)
+    const row = p.locator("li.items-row.hidden-item:not(.folder-row)").first();
+    if (!(await row.isVisible().catch(() => false))) {
+      const fold = p.locator("li", { hasText: "assembly-smb" }).locator("button").first();
+      if (await fold.isVisible().catch(() => false)) await click(p, fold);
+      await sleep(300);
+    }
+    // (The part's own name, as the file has it: not translated - "Pin" is not "Kołek".)
+    const named = (await row.innerText()).trim();
+    check(/^Pin 2/.test(named), `its row says: ${named}`);
+    await click(p, row.locator("button.icon-btn").first());
+    const id = before[0].id;
+    await p.waitForFunction((id) => window.sg.bodies().some((b) => b.id === id && !b.hidden && b.faces > 0), id, { timeout: 60000, polling: 300 });
+    const after = (await p.evaluate(() => window.sg.bodies())).filter((b) => b.id === id);
+    check(after.length === 1 && after[0].faces === 3, `after: ${JSON.stringify(after)}`);
+    const st = await p.evaluate(() => window.sg.state());
+    check(!st.errors.length && !own.errors.length, `errors: ${JSON.stringify([st.errors, own.errors])}`);
+    return `${before[0].name}: ${before[0].faces} faces drawn while hidden, ${after[0].faces} once shown`;
+  } finally {
+    await own.browser.close();
+  }
+});
+
 const failed = t.finish(errors);
 await browser.close();
 process.exit(failed ? 1 : 0);

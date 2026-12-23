@@ -43,7 +43,7 @@ import { VariableTags } from "./tools/variableTags";
 import { VariablesTool } from "./tools/variablesTool";
 import { freeformBodies } from "./doc/freeformCopies";
 import { KernelClient } from "./kernel/client";
-import type { ExportFormat, RegenResult } from "./kernel/protocol";
+import type { BodyMesh, ExportFormat, RegenResult } from "./kernel/protocol";
 import { settings } from "./settings";
 import { dimRefusals, dimVariables, PinLayer } from "./tools/annotate";
 import { asPinned, found, gonePin, marked, MeasureTool, remeasured } from "./tools/measure";
@@ -252,6 +252,8 @@ export class App implements AppContext {
     };
     // The wheel pressed twice: the view fitted, as F does.
     this.input.middleDouble = () => this.fit();
+    // Hidden bodies: built, but drawn only when shown (a larger file's hidden parts took minutes to draw).
+    this.kernel.notDrawn = () => this.store.doc.hidden;
     this.selectTool = new SelectTool(this);
     this.tool = this.selectTool;
     this.input.handler = this.tool;
@@ -1376,6 +1378,35 @@ export class App implements AppContext {
     if (this.isolated) for (const b of this.result?.bodies ?? []) if (!this.isolated.includes(b.id)) hidden.add(b.id);
     this.view.setHidden(hidden);
     this.showPins();
+    // Hidden bodies not drawn when built (see BodyMesh.lazy), shown now: drawn.
+    const lazy = (this.result?.bodies ?? []).filter((b) => b.lazy && !hidden.has(b.id)).map((b) => b.id);
+    if (lazy.length) void this.drawLazy(lazy);
+  }
+
+  /** Hidden bodies' triangles made, when they are shown (asked once per body per build). */
+  private drawingLazy = new Set<string>();
+  private async drawLazy(ids: string[]): Promise<void> {
+    const r = this.result;
+    const ask = ids.filter((id) => !this.drawingLazy.has(id));
+    if (!r || !ask.length) return;
+    for (const id of ask) this.drawingLazy.add(id);
+    let got: BodyMesh[] = [];
+    try {
+      got = await this.kernel.query<BodyMesh[]>([...(this.shownSteps ?? this.store.doc.features)], "meshes", { ids: ask });
+    } catch (e) {
+      console.warn("Could not draw a body shown again", e);
+    } finally {
+      for (const id of ask) this.drawingLazy.delete(id);
+    }
+    // (Built again meanwhile: that build's own list is drawn - its hidden bodies asked for again by it.)
+    if (this.result !== r || !got.length) return;
+    const by = new Map(got.map((m) => [m.id, m]));
+    const bodies = r.bodies.map((b) => (b.lazy && by.has(b.id) ? { ...by.get(b.id)!, name: b.name } : b));
+    this.result = { ...r, bodies };
+    if (this.made === r) this.made = this.result;
+    this.view.setBodies(bodies);
+    this.showFaceLooks();
+    this.applyVisibility();
   }
 
   sketchPlane(id: string): PlaneDef | undefined {

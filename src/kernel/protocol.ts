@@ -68,6 +68,11 @@ export interface BodyMesh {
   edges: EdgeInfo[];
   /** Edges with fewer than two faces: the body isn't closed there (not watertight). */
   openEdges: number[];
+  /**
+   * Hidden, and not drawn yet: no triangles made for it (a large file's hidden parts took minutes). Asked for when it
+   * is shown (query "meshes").
+   */
+  lazy?: true;
 }
 
 /** A construction plane or axis (for an axis, plane.normal is its direction). */
@@ -260,7 +265,7 @@ export type Request =
   // (`stuck`: those of them refused for never coming back - see the engine's STUCK_TEXT.)
   // (`keep`: the room the engine's kept versions have - see the engine's pastVersions.ts: where the page puts a
   // fresh engine in its place (MB), and the most they may hold, a phone's less.)
-  | { type: "regenerate"; features: Feature[]; saved?: boolean; refuse?: string[]; stuck?: string[]; keep?: { swapMB: number; capMB: number } }
+  | { type: "regenerate"; features: Feature[]; saved?: boolean; refuse?: string[]; stuck?: string[]; keep?: { swapMB: number; capMB: number }; hidden?: string[] }
   | { type: "export"; features: Feature[]; format: ExportFormat; bodies?: string[]; colors?: Record<string, string>; names?: Record<string, string> }
   | { type: "properties"; features: Feature[] }
   | { type: "interference"; features: Feature[]; bodies?: string[] }
