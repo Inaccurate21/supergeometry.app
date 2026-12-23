@@ -397,6 +397,126 @@ await item(5, "Render › Ray tracing in the Technical illustration style: the e
   return `near-black pixels: clay ${clay.black}, technical ${tech.black}`;
 });
 
+
+await item(6, "A face painted red from its menu, then a half-clear decal on it: both in the rendered picture, ray traced and plain alike", async () => {
+  const R = ".render-studio";
+  const pick = async (row, re) => {
+    await click(P(), P().locator(`${R} .rs-row`, { hasText: row }).locator("button.sg-select").first());
+    await sleep(300);
+    await click(P(), P().locator(".sg-select-list button.sg-select-row:visible", { hasText: re }).first());
+    await sleep(300);
+  };
+  /** Rendered (traced or not) and saved; how many pixels are clearly red. */
+  const shot = async (traced) => {
+    await more("Render");
+    await sleep(800);
+    await pick(/Rozmiar/, /HD 1280/);
+    await pick(/Jakość/, /Szybki podgląd/);
+    await pick(/^\s*Styl/, /Zdjęcie(?! z)/);
+    const tick = P().locator(`${R} .rs-row`, { hasText: /Śledzenie promieni/ }).locator("input").first();
+    if ((await tick.isChecked()) !== traced) await click(P(), tick);
+    await sleep(300);
+    await click(P(), P().locator(`${R} button:visible`, { hasText: /Renderuj ten widok/ }).first());
+    await sleep(1500);
+    for (let i = 0; i < 600 && (await P().locator(`${R} button:visible`, { hasText: /^\s*(Zatrzymaj|Stop)\s*$/ }).count()); i++) await sleep(1000);
+    await sleep(800);
+    const f = await download(() => click(P(), P().locator(`${R} button:visible`, { hasText: /^\s*Zapisz\s*$/ }).first()));
+    await P().keyboard.press("Escape");
+    await sleep(600);
+    return P().evaluate(async (b64) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let red = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] > d[i + 1] + 30 && d[i] > d[i + 2] + 30) red++;
+      return red;
+    }, Buffer.from(f.bytes).toString("base64"));
+  };
+  const before = await shot(true);
+  // The box's top face, from its right-click menu: Face Appearance › its first colour (red).
+  const [sx, sy] = await w2s(0, 0, 20);
+  await clickAt(P(), sx, sy, { button: "right" });
+  await sleep(700);
+  const menuText = async () => P().evaluate(() => document.querySelector("#ctx-menu")?.innerText.replace(/\s+/g, " ") ?? "(no menu)");
+  for (const g of ["Więcej", "Modyfikuj", "Utwórz", "Przekształć"]) {
+    if (/Wygląd ściany/.test(await menuText())) break;
+    const row = P().locator("#ctx-menu button.ctx-row:visible", { hasText: new RegExp(`^\\s*${g}`) }).first();
+    if (await row.count()) {
+      await click(P(), row);
+      await sleep(400);
+    }
+  }
+  await click(P(), P().locator("#ctx-menu button:visible", { hasText: /Wygląd ściany/ }).first());
+  await sleep(800);
+  const looks = await P().evaluate(() => JSON.parse(JSON.stringify(window.sg.app.store.doc.faceLooks ?? [])));
+  check(looks.length === 1 && looks[0].color, `the face's look: ${JSON.stringify(looks)}`);
+  await P().keyboard.press("Escape");
+  await sleep(400);
+  const traced = await shot(true);
+  const plain = await shot(false);
+  check(before < 200 && traced > 20000 && plain > 20000, `red pixels: before ${before}, ray traced ${traced}, plain ${plain}`);
+  // A decal on the same face: a picture, red all over, its right half clear (the body under it shows there).
+  const png = await P().evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 64;
+    const g = c.getContext("2d");
+    g.fillStyle = "#e01010";
+    g.fillRect(0, 0, 32, 64);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  // (Its tools as the line at the bottom has them, the face picked: Face Appearance opens its list - the colours,
+  // the decal, as the body.)
+  const faceLook = async () => {
+    await P().keyboard.press("Escape");
+    await sleep(300);
+    await clickAt(P(), sx, sy);
+    await sleep(700);
+    // (The pick's own tools - Delete, Colour, its look - are under More, the button at the line's end.)
+    await click(P(), P().locator("button.sn-end-btn:visible", { hasText: /^\s*Więcej\s*$/ }).first());
+    await sleep(500);
+    const btn = P().locator("button:visible", { hasText: /^\s*Wygląd ściany/ }).first();
+    check(await btn.count(), `Face Appearance among: ${(await words()).slice(-900)}`);
+    await click(P(), btn);
+    await sleep(500);
+  };
+  const flyRow = (re) => P().locator("button:visible", { hasText: re }).last();
+  await faceLook();
+  // (Back to the body's own colour first: only the decal then makes red.)
+  await click(P(), flyRow(/Jak bryła/));
+  await sleep(600);
+  await faceLook();
+  const fc = P().waitForEvent("filechooser", { timeout: 15000 });
+  await click(P(), flyRow(/Naklejka/));
+  await (await fc).setFiles([{ name: "pol.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") }]);
+  await sleep(800);
+  await P().locator(".dialog:visible .text-field").first().waitFor({ timeout: 10000 });
+  // As wide as the face (20), its middle at the face's middle.
+  const wf = P().locator(".dialog:visible .text-field").first();
+  await click(P(), wf);
+  await P().keyboard.press("Control+a");
+  await P().keyboard.type("20");
+  await click(P(), P().locator(".dialog:visible button", { hasText: /^\s*OK/ }).first());
+  await sleep(1500);
+  const decals = await P().evaluate(() => (window.sg.app.store.doc.faceLooks ?? []).filter((l) => l.decal && !l.color).length);
+  check(decals === 1, `decals on the face: ${decals}`);
+  await P().keyboard.press("Escape");
+  await sleep(300);
+  await P().keyboard.press("Escape");
+  await sleep(400);
+  const half = await shot(true);
+  // Half the face red now (the clear half: the body's own colour, not black or a hole).
+  const halfPlain = await shot(false);
+  check(half > traced * 0.3 && half < traced * 0.7 && halfPlain > plain * 0.3 && halfPlain < plain * 0.7, `red pixels with the half-clear decal: ray traced ${half}, plain ${halfPlain} (the whole face ${traced}, ${plain})`);
+  return `red pixels: before ${before}, ray traced ${traced}, plain ${plain} (the face ${looks[0]?.color}); the half-clear decal ${half}, ${halfPlain}`;
+});
+
 const failed = t.finish([]);
 if (D) await D.browser.close();
 process.exit(failed ? 1 : 0);

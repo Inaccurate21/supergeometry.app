@@ -646,12 +646,21 @@ export class RenderTool implements Tool {
   private parts(): RenderPart[] {
     const doc = this.app.store.doc;
     const looks = looksOf(doc);
-    return this.app.view.renderables().map((r) => {
+    const shown = this.app.view.renderables();
+    const parts: RenderPart[] = shown.map((r) => {
       const l = looks[r.id];
       const named = l && l.look !== "auto" ? namedLook(l.look, r.color, r.opacity, l.color) : null;
       const base = lookOf(r.color, r.opacity, materialOf(doc, r.id), this.p.finish);
       return { geometry: r.geometry, matrix: r.matrix, look: named ?? (l?.color ? { ...base, color: l.color } : base) };
     });
+    // Faces with a look of their own: their colour, or a decal's picture, on the body's surface (its shine kept).
+    const byId = new Map(shown.map((r, i) => [r.id, parts[i]]));
+    for (const f of this.app.view.renderLooks()) {
+      const body = byId.get(f.body);
+      if (!body) continue;
+      parts.push({ geometry: f.geometry, matrix: f.matrix, look: { ...body.look, color: f.color ?? "#ffffff", transmission: 0, opacity: 1 }, overlay: { image: f.image } });
+    }
+    return parts;
   }
 
   private viewAspect(): number {

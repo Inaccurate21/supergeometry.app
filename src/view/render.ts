@@ -10,6 +10,7 @@ import {
   ACESFilmicToneMapping,
   Box3,
   BufferGeometry,
+  CanvasTexture,
   Color,
   DirectionalLight,
   DoubleSide,
@@ -138,6 +139,9 @@ export interface RenderPart {
   geometry: BufferGeometry;
   matrix: Matrix4;
   look: Look;
+  /** A face's own look laid on its body (drawn just over it, casting no shadow of its own): a decal's picture, by
+   *  the geometry's uv (where it is clear, the body shows through). */
+  overlay?: { image: HTMLCanvasElement | null };
 }
 
 export interface RenderOptions {
@@ -263,6 +267,8 @@ export async function renderPicture(parts: RenderPart[], o: RenderOptions): Prom
   const reflect = Math.max(0, Math.min(1, o.reflection ?? 0));
   const meshes: Mesh[] = [];
   for (const p of parts) {
+    // (Clay is the shape alone: no face colours, no decals.)
+    if (clay && p.overlay) continue;
     const l: Look = clay ? { color: "#eceae5", metalness: 0, roughness: 0.62, transmission: 0, opacity: 1, clearcoat: 0 } : p.look;
     const mat = new MeshPhysicalMaterial({
       color: new Color(l.color),
@@ -282,13 +288,29 @@ export async function renderPicture(parts: RenderPart[], o: RenderOptions): Prom
       opacity: l.opacity,
     });
     disposables.push(mat);
+    if (p.overlay) {
+      // Over its body: pulled toward the camera, nothing of it hidden by the face it lies on.
+      mat.polygonOffset = true;
+      mat.polygonOffsetFactor = -1;
+      mat.polygonOffsetUnits = -2;
+      if (p.overlay.image) {
+        const tex = new CanvasTexture(p.overlay.image);
+        tex.colorSpace = SRGBColorSpace;
+        disposables.push(tex);
+        mat.map = tex;
+        mat.transparent = true;
+        mat.depthWrite = false;
+      }
+    }
     const m = new Mesh(p.geometry, mat);
     m.matrixAutoUpdate = false;
     m.matrix.copy(p.matrix);
-    m.castShadow = true;
+    m.castShadow = !p.overlay;
     m.receiveShadow = true;
     scene.add(m);
     m.updateMatrixWorld(true);
+    // (A face's look is not a shape of its own: no edges, no mirrored copy, no part in the framing.)
+    if (p.overlay) continue;
     box.expandByObject(m);
     meshes.push(m);
   }
@@ -533,6 +555,7 @@ export function edgesLayer(parts: RenderPart[], o: RenderOptions, camera: Perspe
   const hide = new MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: DoubleSide });
   disposables.push(hide);
   for (const p of parts) {
+    if (p.overlay) continue;
     const m = new Mesh(p.geometry, hide);
     m.matrixAutoUpdate = false;
     m.matrix.copy(p.matrix);

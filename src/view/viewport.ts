@@ -1371,6 +1371,21 @@ export class Viewport {
     });
   }
 
+  /** Faces with a look of their own on the bodies shown (a colour, a decal's picture), for a render to put on. */
+  renderLooks(): { body: string; geometry: BufferGeometry; matrix: Matrix4; color: string | null; image: HTMLCanvasElement | null }[] {
+    const shown = new Set(this.visibleBodies().map((b) => b.data.id));
+    return this.lookMeshes
+      .filter((l) => shown.has(l.body))
+      .map((l) => {
+        const m = l.mesh.material as MeshStandardMaterial;
+        l.mesh.updateWorldMatrix(true, false);
+        const image = (m.map?.image as HTMLCanvasElement | undefined) ?? null;
+        // (A decal still loading - its 2 × 2 clear picture - is left out.)
+        return { body: l.body, geometry: l.mesh.geometry, matrix: l.mesh.matrixWorld.clone(), color: m.map ? null : `#${m.color.getHexString()}`, image: image && image.width > 2 ? image : null };
+      })
+      .filter((l) => l.color || l.image);
+  }
+
   bounds(): Box3 {
     const box = new Box3();
     // Each part on its own, so one broken piece (NaN) can't spoil the whole fit.

@@ -603,7 +603,9 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   zatwierdzenia) i łącza odbiornik ↔ otwarta aplikacja – bez zmian, opis w „Z etapu 12”.
 - Śledzenie promieni (L124): [x] głębia ostrości (cienka soczewka: ten sam otwór i płaszczyzna ostrości co w zwykłym
   renderze; tests/trace2.test.ts) i [x] linie krawędzi w stylach „Zdjęcie z krawędziami” / „Ilustracja techniczna”
-  (rysowane jak w zwykłym renderze na wyniku śledzenia; work18.real nr 5) – zrobione 23.12. Zostają naklejki i
-  kolory ścian (widać je w widoku, ale żaden render – zwykły ani śledzony – ich jeszcze nie pokazuje).
+  (rysowane jak w zwykłym renderze na wyniku śledzenia; work18.real nr 5) – zrobione 23.12. [x] Kolory ścian i
+  naklejki w obu renderach (zwykłym i śledzonym): naklejka ma przezroczystość z obrazka, połysk bryły pod nią i nie
+  rzuca własnego cienia (work18.real nr 6, tests/trace2.test.ts) – zrobione 23.12. Zostaje: tekstury materiałów
+  (drewno, słoje) w śledzeniu promieni nadal jako jednolity kolor.
 - Kursy (L129): karta prowadzi i sprawdza wynik, ale nie blokuje innych stuknięć (jak samouczek ze śrubą) – celowo.
 - Testy w Node: dodana zależność deweloperska wabt (Apache-2.0) do budowania przykładowego modułu .wat → .wasm.

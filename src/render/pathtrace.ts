@@ -18,6 +18,18 @@ export interface PTMat {
   glow: number;
   /** A clear varnish on top (0-1): a little sharp reflection over the colour. */
   coat: number;
+  /** A face's own look laid over its body (a colour, a decal): casts no shadow of its own. */
+  overlay?: boolean;
+  /** Its picture (index into the scene's `texs`), by the triangles' `uvs`: its colour times `color`; where the
+   *  picture is clear, rays go on through to the body under it. */
+  tex?: number;
+}
+
+/** A picture for a material: RGBA bytes, rows from the top (the picture's top is v = 1). */
+export interface PTTex {
+  w: number;
+  h: number;
+  data: Uint8ClampedArray;
 }
 
 export interface PTScene {
@@ -41,6 +53,32 @@ export interface PTScene {
   sunSpread: number;
   /** Bounces at most. */
   depth: number;
+  /** Pictures, and 6 numbers a triangle (u, v at each corner; read only for triangles whose material has one). */
+  texs?: PTTex[];
+  uvs?: Float32Array;
+}
+
+/** Linear light of each byte value (sRGB), worked out once. */
+const SRGB_LIN = Float32Array.from({ length: 256 }, (_, i) => {
+  const v = i / 255;
+  return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+});
+
+/** A material's picture where the ray met the triangle (u, v: the hit's barycentric weights): linear RGB and alpha. */
+function texel(s: PTScene, m: PTMat, tri: number, u: number, v: number): [number, number, number, number] | null {
+  const t = m.tex === undefined ? undefined : s.texs?.[m.tex];
+  const uv = s.uvs;
+  if (!t || !uv) return null;
+  const q = tri * 6;
+  const w0 = 1 - u - v;
+  const tu = w0 * uv[q] + u * uv[q + 2] + v * uv[q + 4];
+  const tv = w0 * uv[q + 1] + u * uv[q + 3] + v * uv[q + 5];
+  // (Past its edge: clear, as the view's decals are.)
+  if (tu < 0 || tu > 1 || tv < 0 || tv > 1) return [0, 0, 0, 0];
+  const x = Math.min(t.w - 1, Math.floor(tu * t.w));
+  const y = Math.min(t.h - 1, Math.floor((1 - tv) * t.h));
+  const i = (y * t.w + x) * 4;
+  return [SRGB_LIN[t.data[i]], SRGB_LIN[t.data[i + 1]], SRGB_LIN[t.data[i + 2]], t.data[i + 3] / 255];
 }
 
 export interface BVH {
@@ -258,6 +296,11 @@ function sunSeen(s: PTScene, bvh: BVH, p: V, r: () => number, eps: number): numb
     const h = intersect(bvh, s.tris, o[0], o[1], o[2], d[0], d[1], d[2], Infinity, false);
     if (!h) return through;
     const m = s.mats[s.triMat[h.tri]];
+    // (A face's look lies on its body: the body itself is what shades.)
+    if (m.overlay) {
+      o = [o[0] + d[0] * (h.t + eps), o[1] + d[1] * (h.t + eps), o[2] + d[2] * (h.t + eps)];
+      continue;
+    }
     if (m.trans <= 0) return 0;
     through *= m.trans * 0.9;
     o = [o[0] + d[0] * (h.t + eps), o[1] + d[1] * (h.t + eps), o[2] + d[2] * (h.t + eps)];
@@ -274,6 +317,8 @@ export function radiance(s: PTScene, bvh: BVH, o: V, d: V, r: () => number, eps:
   let T: RGB = [1, 1, 1];
   let origin = o;
   let dir = norm(d);
+  // (Rays gone through the clear part of a decal: not bounces, but not for ever either.)
+  let through = 0;
   for (let bounce = 0; bounce <= s.depth; bounce++) {
     const h = intersect(bvh, s.tris, origin[0], origin[1], origin[2], dir[0], dir[1], dir[2], Infinity);
     // The floor: met before the model (or with nothing in the way) going down.
@@ -298,8 +343,19 @@ export function radiance(s: PTScene, bvh: BVH, o: V, d: V, r: () => number, eps:
       const e = skyLight(s, dir);
       return [L[0] + T[0] * e[0], L[1] + T[1] * e[1], L[2] + T[2] * e[2], 1];
     }
-    const m = s.mats[s.triMat[h.tri]];
+    let m = s.mats[s.triMat[h.tri]];
     const p: V = [origin[0] + dir[0] * h.t, origin[1] + dir[1] * h.t, origin[2] + dir[2] * h.t];
+    if (m.tex !== undefined) {
+      const c = texel(s, m, h.tri, h.u, h.v);
+      // Clear there (as much as it is clear): on to what is under it, this not counted as a bounce.
+      if (c && r() >= c[3] && through < 8) {
+        through++;
+        bounce--;
+        origin = [p[0] + dir[0] * eps, p[1] + dir[1] * eps, p[2] + dir[2] * eps];
+        continue;
+      }
+      if (c) m = { ...m, color: [m.color[0] * c[0], m.color[1] * c[1], m.color[2] * c[2]] };
+    }
     let n = normalOf(s.tris, h.tri);
     const entering = dot(n, dir) < 0;
     if (!entering) n = [-n[0], -n[1], -n[2]];

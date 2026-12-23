@@ -3,31 +3,75 @@
 
 import { Box3, Color, Matrix4, OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
 import { edgesLayer, finishPicture, frameFov, LIGHTS, sunWay, type Lighting, type RenderOptions, type RenderPart } from "../view/render";
-import { acesInverse, develop, linearOf, type PTCamera, type PTMat, type PTScene, type RGB } from "./pathtrace";
+import { acesInverse, develop, linearOf, type PTCamera, type PTMat, type PTScene, type PTTex, type RGB } from "./pathtrace";
 
-/** The parts as triangles in the world, each with its material. */
-export function sceneTriangles(parts: RenderPart[], clay: boolean): { tris: Float32Array; triMat: Uint16Array; mats: PTMat[]; box: Box3 } {
+/** A decal's picture as bytes for the tracer (no bigger than 1024 across: it is copied to every worker). */
+function texOf(image: HTMLCanvasElement): PTTex {
+  const k = Math.min(1, 1024 / Math.max(image.width, image.height));
+  const w = Math.max(1, Math.round(image.width * k));
+  const h = Math.max(1, Math.round(image.height * k));
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d")!;
+  g.drawImage(image, 0, 0, w, h);
+  return { w, h, data: g.getImageData(0, 0, w, h).data };
+}
+
+/** The parts as triangles in the world, each with its material; faces' own looks lifted a hair off their bodies. */
+export function sceneTriangles(parts: RenderPart[], clay: boolean): { tris: Float32Array; triMat: Uint16Array; mats: PTMat[]; box: Box3; texs: PTTex[]; uvs: Float32Array | null } {
   const all: number[] = [];
   const which: number[] = [];
   const mats: PTMat[] = [];
+  const texs: PTTex[] = [];
+  const uvAll: number[] = [];
   const box = new Box3();
   const v = new Vector3();
-  parts.forEach((p, k) => {
+  // (The model's size first: how far a face's look is lifted off its face goes by it.)
+  const solid = parts.filter((p) => !p.overlay);
+  for (const p of solid) {
+    const g = p.geometry.clone().applyMatrix4(p.matrix);
+    g.computeBoundingBox();
+    if (g.boundingBox) box.union(g.boundingBox);
+    g.dispose();
+  }
+  const lift = box.isEmpty() ? 1e-4 : box.getSize(new Vector3()).length() * 2e-4;
+  const use = clay ? solid : parts;
+  let anyTex = false;
+  use.forEach((p, k) => {
     const l = clay ? { color: "#eceae5", metalness: 0, roughness: 0.62, transmission: 0, clearcoat: 0, glow: 0 } : p.look;
-    mats.push({ color: linearOf(l.color), metal: l.metalness, rough: l.roughness, trans: l.transmission, glow: l.glow ?? 0, coat: l.clearcoat });
+    const mat: PTMat = { color: linearOf(l.color), metal: l.metalness, rough: l.roughness, trans: l.transmission, glow: l.glow ?? 0, coat: l.clearcoat };
     const pos = p.geometry.getAttribute("position");
+    const uv = p.geometry.getAttribute("uv");
+    if (p.overlay) {
+      mat.overlay = true;
+      if (p.overlay.image && uv) {
+        mat.tex = texs.length;
+        texs.push(texOf(p.overlay.image));
+        anyTex = true;
+      }
+    }
+    mats.push(mat);
     const idx = p.geometry.getIndex();
     const m = new Matrix4().copy(p.matrix);
     const count = idx ? idx.count : pos.count;
+    const tri: Vector3[] = [];
     for (let i = 0; i < count; i++) {
       const j = idx ? idx.getX(i) : i;
-      v.fromBufferAttribute(pos, j).applyMatrix4(m);
-      all.push(v.x, v.y, v.z);
-      box.expandByPoint(v);
-      if (i % 3 === 2) which.push(k);
+      tri.push(v.fromBufferAttribute(pos, j).applyMatrix4(m).clone());
+      uvAll.push(mat.tex !== undefined ? uv.getX(j) : 0, mat.tex !== undefined ? uv.getY(j) : 0);
+      if (i % 3 !== 2) continue;
+      if (p.overlay) {
+        // Lifted along its own normal: met before the face it lies on.
+        const n = new Vector3().subVectors(tri[1], tri[0]).cross(new Vector3().subVectors(tri[2], tri[0])).normalize().multiplyScalar(lift);
+        for (const t of tri) t.add(n);
+      } else for (const t of tri) box.expandByPoint(t);
+      for (const t of tri) all.push(t.x, t.y, t.z);
+      which.push(k);
+      tri.length = 0;
     }
   });
-  return { tris: new Float32Array(all), triMat: Uint16Array.from(which), mats, box };
+  return { tris: new Float32Array(all), triMat: Uint16Array.from(which), mats, box, texs, uvs: anyTex ? new Float32Array(uvAll) : null };
 }
 
 /** The camera, framed as the raster render frames it (the picture's shape, filled to the margin when fit). */
@@ -110,7 +154,7 @@ export const backHex = (o: RenderOptions): string | null =>
 export function traceScene(parts: RenderPart[], o: RenderOptions): { scene: PTScene; cam: PTCamera; eps: number; three: PerspectiveCamera | OrthographicCamera } {
   const style = o.style ?? "photo";
   const clay = style === "clay" || style === "technical";
-  const { tris, triMat, mats, box } = sceneTriangles(parts, clay);
+  const { tris, triMat, mats, box, texs, uvs } = sceneTriangles(parts, clay);
   if (box.isEmpty()) box.set(new Vector3(-1, -1, -1), new Vector3(1, 1, 1));
   const centre = box.getCenter(new Vector3());
   const radius = Math.max(box.getSize(new Vector3()).length() / 2, 1e-3);
@@ -133,6 +177,7 @@ export function traceScene(parts: RenderPart[], o: RenderOptions): { scene: PTSc
     tris,
     triMat,
     mats,
+    ...(uvs ? { texs, uvs } : {}),
     floorZ: o.floor ? box.min.z - radius * 1e-3 : null,
     shadow: bgHex && parseInt(bgHex.slice(1, 3), 16) < 80 ? 0.6 : 0.42,
     // (Lit as the raster render's backdrop: shown as its colour, not darkened by the tone curve.)
