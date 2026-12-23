@@ -97,6 +97,13 @@ const near = (a: number, b: number, e: number) => Math.abs(a - b) <= e;
   check("…the lower one stays on the floor, not pushed through it", near(at(r, "low", [15, 15, 0])[2], 0, 0.15), JSON.stringify(at(r, "low", [15, 15, 0])));
 }
 
+// A box resting off-centre on another, both free: they stay as they are (no creeping), and rest.
+{
+  const r = simulate([part("low", box([-10, -10, 0], [10, 10, 20])), part("high", box([-5, -10, 20.3], [15, 10, 40.3]))], { bounce: 0.4, friction: 0.5, floor: 0 });
+  const lo = at(r, "low", [0, 0, 0]), hi = at(r, "high", [5, 0, 20.3]);
+  check("a box set off-centre on another: lands on it and both stay put (under 0.1 mm sideways), at rest", r.rested && Math.hypot(lo[0], lo[1]) < 0.1 && Math.hypot(hi[0] - 5, hi[1]) < 0.1 && near(hi[2], 20, 0.15), JSON.stringify({ lo, hi, rested: r.rested, t: r.time }));
+}
+
 // A cup (hollow) and a box dropped into it: the box ends inside, on the cup's floor - not on its rim.
 {
   const cup = merge(box([0, 0, 0], [40, 40, 4]), box([0, 0, 4], [4, 40, 30]), box([36, 0, 4], [40, 40, 30]), box([4, 0, 4], [36, 4, 30]), box([4, 36, 4], [36, 40, 30]));

@@ -221,8 +221,14 @@ class Shape {
 
   /** The nearest point of the surface to `p`. */
   nearest(p: Vec3): Vec3 {
+    return this.nearestOn(p).at;
+  }
+
+  /** The nearest point of the surface to `p`, and the triangle it is on (its offset in T). */
+  nearestOn(p: Vec3): { at: Vec3; tri: number } {
     let best = Infinity;
     let at: Vec3 = p;
+    let tri = -1;
     const stack = [0];
     while (stack.length) {
       const node = stack.pop()!;
@@ -238,11 +244,21 @@ class Shape {
         for (let i = first; i < first + count; i++) {
           const q = closestOnTriangle(this.T, this.order[i] * 9, p);
           const e = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2;
-          if (e < best) (best = e), (at = q);
+          if (e < best) (best = e), (at = q), (tri = this.order[i] * 9);
         }
       } else stack.push(this.a[node], this.b[node]);
     }
-    return at;
+    return { at, tri };
+  }
+
+  /** A triangle's normal, of unit length (as wound: outward on a closed mesh). */
+  normalOf(tri: number): Vec3 {
+    const T = this.T;
+    const u: Vec3 = [T[tri + 3] - T[tri], T[tri + 4] - T[tri + 1], T[tri + 5] - T[tri + 2]];
+    const v: Vec3 = [T[tri + 6] - T[tri], T[tri + 7] - T[tri + 1], T[tri + 8] - T[tri + 2]];
+    const n = cross(u, v);
+    const l = len(n);
+    return l > 1e-12 ? mul(n, 1 / l) : [0, 0, 0];
   }
 }
 
@@ -347,6 +363,8 @@ interface Contact {
   j1: number;
   j2: number;
   target: number;
+  /** Which sample point of which part against what: the same contact from one step to the next. */
+  key: string;
 }
 
 const SAMPLES = 700;
@@ -385,21 +403,33 @@ function contactsBetween(a: Body, b: Body, out: Contact[], most: number): number
   let deepest = 0;
   const found: Contact[] = [];
   const one = (from: Body, into: Body, flip: boolean) => {
+    const m = MARGIN;
     const lo = into.shape.lo, hi = into.shape.hi;
-    for (const s of from.shape.points) {
-      const p = toWorld(from, s);
+    const pts = from.shape.points;
+    for (let i = 0; i < pts.length; i++) {
+      const p = toWorld(from, pts[i]);
       const l = toLocal(into, p);
-      if (l[0] < lo[0] || l[1] < lo[1] || l[2] < lo[2] || l[0] > hi[0] || l[1] > hi[1] || l[2] > hi[2]) continue;
-      if (!into.shape.inside(l)) continue;
-      const q = into.shape.nearest(l);
-      const out3 = sub(q, l);
-      const depth = len(out3);
-      if (depth < 1e-9) continue;
-      // (The way out of `into`, in the world: `from` goes that way; the contact pushes a out of b.)
-      let n = mul(mv(into.R, out3), 1 / depth);
+      if (l[0] < lo[0] - m || l[1] < lo[1] - m || l[2] < lo[2] - m || l[0] > hi[0] + m || l[1] > hi[1] + m || l[2] > hi[2] + m) continue;
+      const inside = into.shape.inside(l);
+      const { at: q, tri } = into.shape.nearestOn(l);
+      const away = sub(q, l);
+      const dist = len(away);
+      if (dist < 1e-9 || tri < 0) continue;
+      // A point inside: pushed out the nearest way, as deep as it is. A point a hair outside: a contact about to be
+      // made (negative depth), so parts resting on each other keep their contacts step after step and stay still -
+      // only over a face (one beside an edge is not about to touch it, it is going past it).
+      if (!inside && dist > m) continue;
+      // (The way out: the face's own outward normal, not the slant to an edge or corner, which would push parts
+      // resting on each other sideways.)
+      let f = into.shape.normalOf(tri);
+      if (dot(f, away) * (inside ? 1 : -1) < 0) f = mul(f, -1);
+      const square = Math.abs(dot(f, away)) / dist;
+      if (!inside && square < 0.999) continue;
+      let n = mv(into.R, f);
+      const depth = inside ? dist : -dist;
       if (flip) n = mul(n, -1);
-      deepest = Math.max(deepest, depth);
-      found.push(newContact(a, b, flip ? add(p, mul(n, -depth)) : p, n, depth));
+      if (inside) deepest = Math.max(deepest, depth);
+      found.push(newContact(a, b, p, n, depth, `${from.id}\u0000${into.id}\u0000${i}`));
     }
   };
   one(a, b, false);
@@ -408,14 +438,21 @@ function contactsBetween(a: Body, b: Body, out: Contact[], most: number): number
   return deepest;
 }
 
-function newContact(a: Body, b: Body | null, p: Vec3, n: Vec3, depth: number): Contact {
-  return { a, b, p, n, depth, ra: [0, 0, 0], rb: [0, 0, 0], kn: 0, t1: [0, 0, 0], t2: [0, 0, 0], k1: 0, k2: 0, jn: 0, j1: 0, j2: 0, target: 0 };
+function newContact(a: Body, b: Body | null, p: Vec3, n: Vec3, depth: number, key: string): Contact {
+  return { a, b, p, n, depth, ra: [0, 0, 0], rb: [0, 0, 0], kn: 0, t1: [0, 0, 0], t2: [0, 0, 0], k1: 0, k2: 0, jn: 0, j1: 0, j2: 0, target: 0, key };
 }
 
-/** At most `most` contacts: the deepest, then each the farthest from those kept (so they span what touches). */
+/**
+ * At most `most` contacts: the deepest (or, where nothing is in deeper than a hair, the first sample point), then
+ * each the farthest from those kept (so they span what touches) - chosen the same way step after step while the
+ * parts rest, so the impulses carried over from the last step still fit.
+ */
 function thin(cs: Contact[], most: number): Contact[] {
   if (cs.length <= most) return cs;
-  cs.sort((x, y) => y.depth - x.depth);
+  let first = 0;
+  for (let i = 1; i < cs.length; i++) if (cs[i].depth > cs[first].depth) first = i;
+  if (cs[first].depth < 3 * SLOP) first = 0;
+  [cs[0], cs[first]] = [cs[first], cs[0]];
   const kept = [cs[0]];
   const far = cs.map((c) => len(sub(c.p, cs[0].p)));
   while (kept.length < most) {
@@ -431,11 +468,12 @@ function thin(cs: Contact[], most: number): Contact[] {
 function floorContacts(a: Body, floor: number, out: Contact[], most: number): void {
   if (a.x[2] - a.shape.reach > floor) return;
   const found: Contact[] = [];
-  for (const s of a.shape.points) {
-    const p = toWorld(a, s);
+  const pts = a.shape.points;
+  for (let i = 0; i < pts.length; i++) {
+    const p = toWorld(a, pts[i]);
     // (A point a hair over the floor counts too, as a contact not yet made: it lets the part come down onto it but
     // no further, so a part resting on the floor holds the same contacts step after step and stays still.)
-    if (p[2] < floor + MARGIN) found.push(newContact(a, null, p, [0, 0, 1], floor - p[2]));
+    if (p[2] < floor + MARGIN) found.push(newContact(a, null, p, [0, 0, 1], floor - p[2], `${a.id}\u0000\u0000${i}`));
   }
   out.push(...thin(found, most));
 }
@@ -507,6 +545,10 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
   let rested = false;
   const STILL_V = 4; // mm/s
   const STILL_W = 0.06; // rad/s
+  // The impulses each contact needed the step before (and that step's length): a resting stack starts each step
+  // from them rather than from nothing, and settles instead of jittering.
+  let carried = new Map<string, [number, number, number]>();
+  let lastDt = base;
   while (time < maxTime) {
     // A shorter step when anything moves fast against its own thinness.
     let dt = base;
@@ -542,6 +584,14 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
       // (Still apart: it may close the gap this step, no more.)
       const bias = c.depth < 0 ? c.depth / dt : Math.min(300, (0.2 / dt) * Math.max(0, c.depth - SLOP));
       c.target = c.depth < 0 ? bias : Math.max(vn < -bounceFrom ? -e * vn : 0, bias);
+      const was = carried.get(c.key);
+      if (was && vn >= -bounceFrom) {
+        const k = dt / lastDt;
+        (c.jn = was[0] * k), (c.j1 = was[1] * k), (c.j2 = was[2] * k);
+        const j = add(mul(c.n, c.jn), add(mul(c.t1, c.j1), mul(c.t2, c.j2)));
+        applyImpulse(c.a, c.ra, j);
+        applyImpulse(c.b, c.rb, mul(j, -1));
+      }
     }
     for (let it = 0; it < 16; it++)
       for (const c of cs) {
@@ -566,6 +616,8 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
           if (d) (applyImpulse(c.a, c.ra, mul(t, d)), applyImpulse(c.b, c.rb, mul(t, -d)));
         }
       }
+    carried = new Map(cs.map((c) => [c.key, [c.jn, c.j1, c.j2]]));
+    lastDt = dt;
     // Step on.
     for (const b of moving) {
       // (A little air and rolling drag, so a part rocking on a point comes to rest.)

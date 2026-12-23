@@ -19,7 +19,8 @@ import { duration, firstContact, motionCsv, nextAt, playTime, sorted, valuesAt, 
 import { saveFile } from "../io/save";
 import { across, apply, camTable, driverOf, effective, EXTRA, faceOfRef, turnsFirst, JOINT_NAMES, mirroredSince, mirrorsOf, newJointName, poseWithout, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 import { tr } from "../i18n";
-import { fall, traceChart, rigidComponents, type ChartOf } from "./assembly16";
+import { traceChart, rigidComponents, type ChartOf } from "./assembly16";
+import { simulate } from "./rigid";
 import { dropDistance, findLimits, momentsOf, rackRatio, rigidJoints, traceCsv, tracePath, type Trace } from "./assembly9";
 
 interface Pick {
@@ -956,17 +957,20 @@ export class AssemblyTool implements Tool {
   /** Bounce: how much of its speed a part keeps when it lands (0: it stops dead). */
   private bounce = 0.4;
 
+  /** Friction between parts, and with the floor (0: ice; 100%: rubber). */
+  private friction = 0.5;
+
   private dropFree(bouncing = false): void {
     const held = new Set(this.liveJoints().flatMap((j) => [j.a, j.b]));
     const shown = this.bodies.filter((b) => !this.app.view.isHidden(b));
     const loose = shown.filter((b) => !held.has(b) && b !== this.app.store.doc.ground);
     if (!loose.length) return this.app.ui.toast("Every part is held by a joint: nothing to drop", "error");
+    if (bouncing) return this.letFall(shown, new Set(loose));
     const lows = new Map(shown.map((b) => [b, this.solid(b)?.lo[2] ?? 0]));
     const moved: { body: string; d: number }[] = [];
     // Lowest first: what rests at the bottom is under what falls onto it.
     const order = [...loose].sort((a, b) => (lows.get(a) ?? 0) - (lows.get(b) ?? 0));
     const placed = new Map<string, number>();
-    const falls = new Map<string, number[]>();
     for (const body of order) {
       const me = this.solid(body);
       if (!me) continue;
@@ -982,42 +986,89 @@ export class AssemblyTool implements Tool {
           return penetrates(me, so, m, CONTACT_TOL);
         });
       const lowest = Math.min(floor, me.lo[2]);
-      let d: number;
-      if (bouncing) {
-        const f = fall(hits, me.lo[2] - lowest, { bounce: this.bounce });
-        falls.set(body, f.frames);
-        d = f.rest;
-      } else d = dropDistance(hits, me.lo[2], lowest, Math.max(0.5, size / 20), 0.01);
+      const d0 = dropDistance(hits, me.lo[2], lowest, Math.max(0.5, size / 20), 0.01);
+      let d = d0;
       // (Stopped by a part: it counts as in it only past the contact tolerance - taken back, it sits on it.)
       if (d < me.lo[2] - lowest - 1e-6) d = Math.max(0, d - CONTACT_TOL);
       placed.set(body, d);
       if (d > 1e-6) moved.push({ body, d });
     }
     if (!moved.length) return this.app.ui.toast("The parts rest already");
-    if (bouncing && falls.size) return void this.playFalls(falls, () => this.keepDrops(moved));
     this.keepDrops(moved);
   }
 
-  /** The falls shown as they happen (120 steps a second, played at that speed), then `done`. */
-  private playFalls(falls: Map<string, number[]>, done: () => void): void {
+  /**
+   * Gravity played out on the parts as solid bodies (Etap 22): the loose ones fall, turn, tip over, bounce and slide
+   * on the floor and on each other - those held by joints, and the part that stands still, stay where they are and
+   * are landed on. Shown as it happens, then kept as one Move step per part that moved (turned and shifted).
+   */
+  private letFall(shown: string[], loose: Set<string>): void {
     const base = this.poses();
-    const longest = Math.max(...[...falls.values()].map((f) => f.length));
+    const I: Mat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const parts = shown.flatMap((id) => {
+      const b = this.app.view.body(id);
+      if (!b) return [];
+      const m = base.get(id) ?? I;
+      const P = new Float32Array(b.positions.length);
+      for (let i = 0; i < P.length; i += 3) {
+        const q = apply(m, [b.positions[i], b.positions[i + 1], b.positions[i + 2]]);
+        (P[i] = q[0]), (P[i + 1] = q[1]), (P[i + 2] = q[2]);
+      }
+      return [{ id, positions: P, indices: b.indices, dynamic: loose.has(id) }];
+    });
+    this.app.ui.setStatus("Working out how the parts fall…");
+    // (A moment for the status to show before the work holds the page.)
+    setTimeout(() => {
+      let r: ReturnType<typeof simulate>;
+      try {
+        r = simulate(parts, { bounce: this.bounce, friction: this.friction });
+      } finally {
+        this.app.ui.setStatus(null);
+      }
+      this.playFall(r, base, parts);
+    }, 30);
+  }
+
+  private playFall(r: ReturnType<typeof simulate>, base: Map<string, Mat4>, parts: { id: string; positions: Float32Array }[]): void {
+    const I: Mat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    if (r.inEachOther.length) this.app.ui.toast(`${tr("Parts in each other where they start are left to each other")}: ${r.inEachOther.map(([a, b]) => `${this.nameOf(a)} + ${this.nameOf(b)}`).join(", ")}`);
+    // (Moved at all: more than 0.05 mm and 2% of its size, or turned more than half a degree. The contacts are
+    // sampled points, so a part something lands on is nudged by a hair's breadth: that is not a move.)
+    const sizeOf = new Map(parts.map((p) => {
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < p.positions.length; i += 3) for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k], p.positions[i + k])), (hi[k] = Math.max(hi[k], p.positions[i + k]));
+      return [p.id, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])];
+    }));
+    const moved = [...r.moves].filter(([id, m]) => len(m.translate) > Math.max(0.05, 0.02 * (sizeOf.get(id) ?? 0)) || m.angle > 0.5);
+    if (!moved.length) return this.app.ui.toast("The parts rest already");
+    const longest = Math.max(...moved.map(([b]) => r.frames.get(b)!.length));
     const t0 = performance.now();
     const step = () => {
       const i = Math.min(longest - 1, Math.floor(((performance.now() - t0) / 1000) * 120));
       const poses = new Map(base);
-      for (const [b, f] of falls) {
-        const d = f[Math.min(i, f.length - 1)];
-        const m = (base.get(b) ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]).slice();
-        m[14] -= d;
-        poses.set(b, m);
+      for (const [b] of moved) {
+        const f = r.frames.get(b)!;
+        poses.set(b, mul(f[Math.min(i, f.length - 1)], base.get(b) ?? I));
       }
       this.app.view.setPoses(poses);
       this.app.view.requestRender?.();
       if (i < longest - 1) requestAnimationFrame(step);
-      else done();
+      else this.keepFalls(moved.map(([body, m]) => ({ body, ...m, tilt: (Math.acos(Math.max(-1, Math.min(1, m.matrix[10]))) * 180) / Math.PI })), r.rested);
     };
     requestAnimationFrame(step);
+  }
+
+  private keepFalls(moved: { body: string; origin: Vec3; axis: Vec3; angle: number; translate: Vec3; tilt: number }[], rested: boolean): void {
+    const r3 = (v: Vec3): Vec3 => v.map((x) => Math.round(x * 1000) / 1000) as Vec3;
+    const steps = moved.map((m) => {
+      const turned = m.angle > 0.01;
+      return { ...this.app.store.newIdentity("transform", "Dropped"), type: "transform", bodies: [m.body], copy: false, op: { kind: "move", translate: r3(m.translate), ...(turned ? { rotate: { origin: r3(m.origin), axis: m.axis.map((x) => Math.round(x * 1e6) / 1e6) as Vec3, angle: Math.round(m.angle * 1000) / 1000 } } : {}) } } as TransformFeature;
+    });
+    steps.forEach((f, i) => (f.name = `${f.name.replace(/\d+$/, "")}${String(Number(f.name.match(/\d+$/)?.[0] ?? 1) + i).padStart(2, "0")}`));
+    this.app.store.commit((d) => void d.features.push(...steps));
+    // (Turned over: its up tilted by more than 5° - not only turned about the up, as a part landing may be a little.)
+    const turned = moved.filter((m) => m.tilt > 5).length;
+    this.app.ui.toast(`${tr("{0} part(s) fell and came to rest").replace("{0}", String(moved.length))}${turned ? `, ${tr("turned over: {0}").replace("{0}", String(turned))}` : ""}${rested ? "" : ` - ${tr("still moving when the time ran out (8 s)")}`}`);
   }
 
   private keepDrops(moved: { body: string; d: number }[]): void {
@@ -1225,6 +1276,7 @@ export class AssemblyTool implements Tool {
     // Gravity played out: they fall, bounce and come to rest (Etap 16).
     items.push({ type: "button", label: "Let them fall (bounce)", icon: "play", onClick: () => this.dropFree(true) });
     items.push({ type: "slider", label: "Bounce", value: Math.round(this.bounce * 100), min: 0, max: 90, step: 5, show: (v) => `${v}%`, onInput: (v) => (this.bounce = v / 100) });
+    items.push({ type: "slider", label: "Friction", value: Math.round(this.friction * 100), min: 0, max: 100, step: 5, show: (v) => `${v}%`, onInput: (v) => (this.friction = v / 100) });
     if (joints.length) {
       items.push({ type: "slider", label: "Explode", value: Math.round(this.exploded * 100), min: 0, max: 100, step: 1, show: (v) => `${v}%`, onInput: (v) => ((this.exploded = v / 100), this.show()) });
       if (held.length > 1) items.push({ type: "choice", label: "Stands still", list: true, options: held.map((b) => ({ id: b, label: this.nameOf(b) })), value: ground, onChange: (id) => (this.app.store.commit((d) => void (d.ground = id)), this.show(), this.render()) });

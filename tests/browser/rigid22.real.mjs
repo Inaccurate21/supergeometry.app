@@ -1,0 +1,218 @@
+/**
+ * Etap 22: parts falling as solid bodies, as a hand does it - two boxes made by Create › Basic solids › Box, the
+ * second set on the first's top hanging three quarters past its edge (its centre past the edge); Assemblies ›
+ * Let them fall: the upper box tips off, turns a quarter and lies on the floor beside the lower one (kept as one Move
+ * step that turns and shifts it); Ctrl+Z takes it back; a box set on the first's top only a quarter over its edge
+ * stays there, level. The friction slider is there; nothing in English. The project is read from the page (read
+ * only); taps and typing are real. Nothing leaves the machine.
+ *
+ *   npm run build && npx vite preview --port 5179 &   node tests/browser/rigid22.real.mjs
+ */
+import { open, start, suite, click, clickAt, sleep, check } from "./lib.mjs";
+
+const ONLY = (process.env.SG_ONLY ?? "").split(",").filter(Boolean).map(Number);
+const t = suite("rigid22");
+let D = null;
+const blocked = [];
+async function desk(o = {}) {
+  if (D) await D.browser.close();
+  D = await open({ url: "about:blank", init: () => { delete window.showSaveFilePicker; delete Window.prototype.showSaveFilePicker; } });
+  await D.context.route((u) => !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(u.href) && !/^(data|blob|about):/.test(u.href), (r) => (blocked.push(r.request().url()), r.abort()));
+  // (The app's own look for a newer version on GitHub: answered here with nothing new, so nothing leaves.)
+  await D.context.route(/raw\.githubusercontent\.com\/.*latest\.json/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+  await D.page.goto((await import("./lib.mjs")).URL, { waitUntil: "load" });
+  await D.page.waitForFunction(() => !document.getElementById("sg-splash"), null, { timeout: 15000 });
+  await start(D.page);
+  t.use(D.page);
+  if (o.box !== false) await box();
+}
+const P = () => D.page;
+const idle = () => P().evaluate(() => window.sg.idle(30000)).catch(() => false);
+const word = (re) => P().locator("button.sn-word:visible, button.sn-verb:visible", { hasText: re }).first();
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A box from Create › Basic solids › Box (its sizes, where it stands and its operation typed or picked), the view fitted. */
+async function box(o = {}) {
+  await click(P(), word(/^\s*Utwórz/));
+  await sleep(300);
+  await click(P(), word(/^\s*Bryły podstawowe/));
+  await sleep(300);
+  await click(P(), word(/^\s*Prostopadłościan/));
+  await sleep(500);
+  for (const [label, v] of Object.entries(o)) {
+    const row = P().locator(".dialog:visible label.prim-row", { hasText: label });
+    if (typeof v === "string" && !/^[\d.,-]+$/.test(v)) {
+      await click(P(), row.locator("button.sg-select").first());
+      await sleep(300);
+      await click(P(), P().locator(".sg-select-list button:visible", { hasText: new RegExp(esc(v)) }).first());
+      await sleep(300);
+      continue;
+    }
+    const f = row.locator("input.prim-num").first();
+    await click(P(), f);
+    await P().keyboard.press("Control+a");
+    await P().keyboard.type(String(v));
+  }
+  await click(P(), P().locator(".dialog button:visible", { hasText: /^\s*(Utwórz|OK)\s*$/ }).first());
+  await idle();
+  await click(P(), P().locator("button.right-btn:visible", { hasText: "Dopasuj" }).first());
+  await sleep(700);
+}
+/** Create › a tool of its list (by its Polish name). */
+async function create(name) {
+  await click(P(), word(/^\s*Utwórz/));
+  await sleep(300);
+  await click(P(), word(new RegExp(`^\\s*${esc(name)}`)));
+  await sleep(600);
+}
+async function more(...path) {
+  await click(P(), P().locator("button.sn-end-btn:visible", { hasText: /^\s*Więcej\s*$/ }).first());
+  await sleep(300);
+  for (const p of path) {
+    await click(P(), word(new RegExp(`^\\s*${esc(p)}`)));
+    await sleep(400);
+  }
+  await sleep(500);
+}
+const w2s = (x, y, z) =>
+  P().evaluate(([x, y, z]) => {
+    const cm = window.sg.app.view.cam;
+    const cam = cm.ortho ? cm.orthoCam : cm.persp;
+    cam.updateMatrixWorld();
+    const p = cam.position.clone().set(x, y, z).project(cam);
+    const r = document.querySelector("canvas#view").getBoundingClientRect();
+    return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height];
+  }, [x, y, z]);
+async function tap3(x, y, z) {
+  const [sx, sy] = await w2s(x, y, z);
+  await clickAt(P(), sx, sy);
+  await sleep(600);
+}
+const sw = (re) => P().locator("button.sn-word:visible", { hasText: re }).first();
+async function choose(re, option) {
+  await click(P(), sw(re));
+  await sleep(400);
+  await click(P(), P().locator(".sn-sheet button:visible, .sn-choice:visible", { hasText: new RegExp(`^\\s*${option}\\s*$`) }).first());
+  await sleep(700);
+}
+async function typeValue(re, v) {
+  await click(P(), sw(re));
+  await sleep(300);
+  await P().keyboard.press("Control+a");
+  await P().keyboard.type(String(v));
+  await P().keyboard.press("Enter");
+  await sleep(700);
+}
+const words = () => P().evaluate(() => [...document.querySelectorAll("button.sn-word, button.sn-verb")].filter((b) => b.getClientRects().length).map((b) => b.innerText.replace(/\s+/g, " ").trim()).join(" / "));
+const doc = () => P().evaluate(() => JSON.parse(JSON.stringify({ joints: window.sg.app.store.doc.joints ?? [], pose: window.sg.app.store.doc.pose ?? {}, features: window.sg.app.store.doc.features, folders: window.sg.app.store.doc.folders ?? [], infills: window.sg.app.store.doc.infills ?? {} })));
+const bodyIds = () => P().evaluate(() => window.sg.app.view.bodyList.map((b) => b.id));
+/** A body's box, read off its mesh as shown. */
+const boundsOf = (id) =>
+  P().evaluate((id) => {
+    const b = window.sg.app.view.body(id);
+    if (!b) return null;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < b.positions.length; i += 3) for (let k = 0; k < 3; k++) ((lo[k] = Math.min(lo[k], b.positions[i + k])), (hi[k] = Math.max(hi[k], b.positions[i + k])));
+    return { lo, hi };
+  }, id);
+const shownPoses = () => P().evaluate(() => Object.fromEntries([...(window.sg.app.view.poses ?? new Map())].map(([k, m]) => [k, [...m]])));
+const toast = () => P().evaluate(() => document.querySelector("#toast")?.innerText ?? "");
+async function assemblies() {
+  await more("BIM", "Złożenia");
+  await sleep(500);
+}
+async function addJoint(a, b) {
+  await click(P(), word(/Dodaj złącze/));
+  await sleep(600);
+  await tap3(...a);
+  await tap3(...b);
+  await sleep(500);
+}
+const back = async () => {
+  await click(P(), P().locator("button.sn-end-btn:visible[title='Gotowe']").first());
+  await sleep(700);
+};
+const r2 = (v) => Math.round(v * 100) / 100;
+const bstr = (b) => (b ? `[${b.lo.map(r2)}]–[${b.hi.map(r2)}]` : "none");
+/** English words in what shows (the panel, a dialog, the message, a menu, the Browser's rows). */
+const EN = /(?<!\p{L})(the|and|with|from|of|its|it|is|or|clone|bend|align|towards|along|rigid|flexible|edit|place|project|chart|speed|bounce|fall|rods|diagonals|time|faces?|body)(?!\p{L})/iu;
+async function english(sel = "#panel, .dialog, #toast, #ctx-menu, .motion-chart-win, button.sn-word, .sg-select-list") {
+  const text = await P().evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length).map((e) => `${e.innerText} ${e.title ?? ""}`).join(" | ").replace(/\s+/g, " "), sel);
+  const s = text.replace(/\bmm\/s\b|\bmm\b|\bX\b|\bY\b|\bZ\b|\d+([.,]\d+)?/g, " ");
+  const m = EN.exec(s);
+  return m ? `"${m[0]}" in …${s.slice(Math.max(0, m.index - 60), m.index + 40)}…` : "";
+}
+
+async function item(n, name, fn) {
+  if (ONLY.length && !ONLY.includes(n)) return;
+  await desk();
+  await t.step(n, name, fn);
+}
+const falls = async () => {
+  await assemblies();
+  await click(P(), word(/Niech spadną/));
+  await sleep(4000);
+  await idle();
+};
+
+await item(1, "A box hanging three quarters past the edge of another: tips off and lies on the floor beside it", async () => {
+  const lower = await bodyIds();
+  const b0 = await boundsOf(lower[0]);
+  const w = b0.hi[0] - b0.lo[0], h = b0.hi[2] - b0.lo[2];
+  const cx = (b0.lo[0] + b0.hi[0]) / 2;
+  await box({ "Odsunięcie od płaszczyzny": b0.hi[2] + 0.01, "Środek: w poprzek": cx + 0.75 * w });
+  const ids = await bodyIds();
+  const up = ids.find((x) => !lower.includes(x));
+  const u0 = await boundsOf(up);
+  const n0 = (await doc()).features.length;
+  await falls();
+  const en = await english();
+  check(/TARCIE \d+%/i.test(await words()), `no friction slider: ${await words()}`);
+  // (The lower box may be nudged by the one falling off it: the step that moves the upper one.)
+  const f = (await doc()).features.slice(n0).filter((x) => x.bodies?.[0] === up);
+  const u1 = await boundsOf(up);
+  const turn = f[0]?.op?.rotate;
+  check(f.length === 1 && f[0].type === "transform", `steps ${JSON.stringify(f).slice(0, 400)}`);
+  check(turn && Math.abs(turn.angle - 90) < 5, `turned: ${JSON.stringify(turn)}`);
+  check(Math.abs(u1.lo[2] - b0.lo[2]) < 0.3 && u1.lo[0] > b0.hi[0] - 0.3, `lies on the floor beside it: ${bstr(u1)} (lower ${bstr(b0)}, was ${bstr(u0)})`);
+  check(Math.abs((u1.hi[2] - u1.lo[2]) - h) < 0.3, `a quarter turn of a cube is a cube: ${bstr(u1)}`);
+  check(/przewróconych: 1/.test(await toast()), `said: ${await toast()}`);
+  check(!en, `English: ${en}`);
+  return `${JSON.stringify(turn)} | ${bstr(u1)} | „${await toast()}”`;
+});
+
+await item(2, "Ctrl+Z: the fallen box is back on top, hanging over", async () => {
+  const lower = await bodyIds();
+  const b0 = await boundsOf(lower[0]);
+  const w = b0.hi[0] - b0.lo[0];
+  await box({ "Odsunięcie od płaszczyzny": b0.hi[2] + 0.01, "Środek: w poprzek": (b0.lo[0] + b0.hi[0]) / 2 + 0.75 * w });
+  const up = (await bodyIds()).find((x) => !lower.includes(x));
+  const u0 = await boundsOf(up);
+  await falls();
+  await click(P(), "canvas");
+  await P().keyboard.press("Control+z");
+  await sleep(1500);
+  await idle();
+  const u1 = await boundsOf(up);
+  check(u0.lo.every((v, k) => Math.abs(v - u1.lo[k]) < 0.01), `back: ${bstr(u1)} (was ${bstr(u0)})`);
+  return bstr(u1);
+});
+
+await item(3, "A box a quarter over the edge (centre over the lower one): stays on top, level", async () => {
+  const lower = await bodyIds();
+  const b0 = await boundsOf(lower[0]);
+  const w = b0.hi[0] - b0.lo[0];
+  await box({ "Odsunięcie od płaszczyzny": b0.hi[2] + 0.5, "Środek: w poprzek": (b0.lo[0] + b0.hi[0]) / 2 + 0.25 * w });
+  const up = (await bodyIds()).find((x) => !lower.includes(x));
+  const n0 = (await doc()).features.length;
+  await falls();
+  const f = (await doc()).features.slice(n0);
+  const u1 = await boundsOf(up);
+  check(Math.abs(u1.lo[2] - b0.hi[2]) < 0.2 && Math.abs(u1.lo[0] - (b0.lo[0] + 0.25 * (b0.hi[0] - b0.lo[0]))) < 0.2, `on top, where it was set: ${bstr(u1)} (lower ${bstr(b0)})`);
+  check(!f[0]?.op?.rotate || f[0].op.rotate.angle < 1, `level: ${JSON.stringify(f[0]?.op)}`);
+  return `${bstr(u1)} | ${JSON.stringify(f[0]?.op)}`;
+});
+
+const failed = t.finish([...(D?.errors ?? [])]);
+if (blocked.length) console.log("blocked:", blocked);
+await D?.browser.close();
+process.exit(failed || blocked.length ? 1 : 0);

@@ -30,8 +30,13 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - [ ] Wygięcie: wynik jako bryła dokładna (dziś siatka), gięcie tylko odcinka bryły i wokół wybranej krawędzi/osi
       (dziś cała długość wzdłuż X/Y/Z; funkcja liczy już odcinek – brak okna do wskazania).
 - [ ] Klon: przesunięcie klonu wpisywane w oknie (dziś szerokość bryły + 10 mm wzdłuż X; potem Przesuń).
-- [ ] Symulacja: obroty i przewracanie się części, zderzenia części spadających jednocześnie (dziś pionowo, po kolei
-      od najniższej), siły i sprężyny.
+- [x] Symulacja: obroty i przewracanie się części, zderzenia części spadających jednocześnie – zrobione 23.12 (etap 22:
+      „Niech spadną” liczy części jako bryły sztywne – obracają się, przewracają, odbijają, ślizgają, spadają na siebie;
+      suwaki Odbicie i Tarcie).
+- [ ] Symulacja, co jeszcze zostało: siły i sprężyny, silnik; złącza w trakcie spadania (dziś część trzymana złączem
+      stoi w miejscu, a inne mogą na nią spaść); gęstość materiału (dziś każda część jednorodna – liczy się kształt,
+      nie materiał); styk liczony w ~700 punktach powierzchni każdej części (bardzo cienkie ścianki poniżej ~0,5 mm
+      mogą się przenikać); części, które już na starcie w siebie wchodzą, nie odpychają się (komunikat); najwyżej 8 s.
 - [ ] Komponent sztywny: blokada złączy w pozie złożenia, wybór na liście komponentów w Złożeniach.
 - [ ] Edycja w miejscu: pozostałe bryły przygaszone zamiast ukrytych; zapisany projekt połączony z komponentem.
 
@@ -81,8 +86,8 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 
 ## Z etapu 9 – większe (przeniesione 22.12)
 - L84 wykres ruchu na ekranie (położenie i prędkość w czasie) – teraz jest ślad punktu na modelu i CSV.
-- L86 / P7 prawdziwa symulacja fizyczna (siły, tarcie, odbicia, przechylanie) – teraz tylko spadanie w dół aż do
-  oparcia („Upuść luźne części”).
+- ~~L86 / P7 prawdziwa symulacja fizyczna (tarcie, odbicia, przechylanie)~~ – zrobione 23.12 (etap 22, „Niech spadną”);
+  siły i sprężyny – w liście wyżej.
 - L87 elastyczne podzespoły (ten sam komponent w różnych pozach w kilku miejscach).
 - L88 edycja komponentu w miejscu i wyodrębnienie do osobnego pliku.
 
@@ -337,7 +342,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - [ ] **P4** Własny dodatek do Fusiona (dla mających Fusiona): masowy eksport biblioteki z chmury i osi czasu do naszego formatu.
 - [x] **P5** Wiele stołów drukarki zapisanych w projekcie, pakowanie 0/45/90°, kolory → sloty filamentu w 3MF (etap 1, 22.12 – opis w „Wdrożone” niżej).
 - [x] **P6** „Wyślij do slicera” (Android: udostępnij plik 3MF do aplikacji slicera; komputer: pobranie z otwarciem) (etap 1, 22.12 – opis w „Wdrożone” niżej).
-- [ ] **P7** Symulacja fizyczna „na próbę” (ciała sztywne, silnik, guma, zderzenia).
+- [x] **P7** Symulacja fizyczna „na próbę”: ciała sztywne, zderzenia, tarcie, odbicia (etap 22, 23.12). Silnik i guma – jeszcze nie.
 - [x] **P8** Zaokrąglenie/fazka wierzchołka (narożnika) z uchwytami odsunięcia. Zrobione 22.12 (etap 2, Narożnik).
 - [x] **P9** Okno porównania drugiego pliku obok modelu, z pomiarem (etap 11, 22.12: Plik › Porównaj z plikiem…).
 - [ ] **P10** Obliczenia ciężkie na komputerze w sieci LAN (telefon/tablet rysuje, komputer liczy).

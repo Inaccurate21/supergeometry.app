@@ -72,7 +72,7 @@ Są **dwie drogi** i obie są opisane w otwartym kodzie.
 | Eksport URDF (robotyka) | SolidCraft | ✗ | niska/średnia |
 | „Wyślij do slicera” jednym kliknięciem (otwiera Bambu/Orca/Prusa/Cura z plikiem) | SolidCraft, MitCad | ✗ (jest eksport 3MF z kolorami) | **wysoka** dla druku; w przeglądarce trudne, na Androidzie przez „udostępnij” |
 | Wiele stołów drukarki zapisanych w projekcie, pakowanie 0/45/90°, kolory → sloty filamentu w 3MF | Kerno | ~ (mamy jeden stół, orientację, nesting do lasera) | wysoka |
-| Symulacja fizyczna „na próbę” (ciała sztywne: upuść części, potrząśnij, silnik RPM, guma/TPU, naprężenie na czerwono, dźwięk zderzeń) | Kerno (Rapier3D) | ✗ (mamy animację ruchu i kolizje) | średnia, efektowna |
+| Symulacja fizyczna „na próbę” (ciała sztywne: upuść części, potrząśnij, silnik RPM, guma/TPU, naprężenie na czerwono, dźwięk zderzeń) | Kerno (Rapier3D) | ~ (23.12: bryły sztywne spadają, obracają się, zderzają, tarcie i odbicia; bez potrząsania, silnika, gumy, dźwięku) | średnia, efektowna |
 | Zaokrąglenie/fazka **wierzchołka** (narożnika) z uchwytami odsunięcia | Kerno | ✗ (mamy „Corner setback” przy krawędziach) | średnia |
 | Przełączanie Zaokrąglenie ↔ Fazka w trakcie bez utraty wyboru | Kerno | do sprawdzenia | niska, wygoda |
 | Okno porównania: drugi plik (STEP/IGES/STL/inny projekt) obok, z pomiarem | Kerno | ~ (mamy analizę „Porównaj”) | średnia |
@@ -216,7 +216,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L83 | Znajdź granice przegubu (do kolizji) | SC | **✓** | zrobione 22.12: jedno złącze albo wszystkie naraz |
 | L84 | Wykres ruchu (położenie/prędkość w czasie) i ślad punktu | SC | **✓** | 22.12 ślad punktu i CSV; 23.12 Wykres ruchu na ekranie: szybkość albo X, Y, Z w czasie |
 | L85 | Zestawy kontaktów (które części mogą się stykać) | SC, MC | **✓** | zrobione 22.12 |
-| L86 | Symulacja fizyczna | KE, SC | **✓** | 22.12 Upuść luźne części; 23.12 „Niech spadną (odbicia)” – grawitacja z odbiciami pokazana w ruchu, suwak odbicia, części spoczywają (pionowo, bez obrotów) |
+| L86 | Symulacja fizyczna | KE, SC | **✓** | 22.12 Upuść luźne części; 23.12 „Niech spadną (odbicia)” – bryły sztywne: obroty, przewracanie, zderzenia części między sobą, tarcie i odbicia (suwaki), ruch na żywo, wynik jako kroki Przesuń (etap 22). Bez sił i sprężyn |
 | L87 | Elastyczne podzespoły, pozy złożenia | MC | **✓** | 22.12 pozy z nazwą; 23.12 komponent sztywny (rusza się w całości, jego złącza trzymane) albo elastyczny – z menu komponentu |
 | L88 | Edycja komponentu w miejscu, wyodrębnij do pliku | SC | **✓** | zrobione 23.12: menu komponentu (⋯) – Edytuj w miejscu (tylko on widoczny, nowe rzeczy trafiają do niego), Zapisz jako osobny projekt |
 | L89 | Znajdź identyczne kopie | SC | **✓** | zrobione 22.12 |

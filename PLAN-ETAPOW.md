@@ -169,8 +169,18 @@ Zgoda właściciela 22.12: „rozpisz etapy i rób po kolei, nie przestawaj, nie
   pogłębienie ≠ 90°, gwint na części długości, przeciągnięcie z szyną/zbieżnością. battery.f3d: oś czasu zaczyna się
   od cięć ścian, zanim powstanie bryła – plik daje swoje dokładne bryły.
 
-## Etap 22 – symulacja fizyczna do końca
-- Obroty i przewracanie, zderzenia części między sobą, tarcie, siły i sprężyny.
+## Etap 22 – symulacja fizyczna do końca – ZROBIONY 23.12
+- Złożenia › „Niech spadną (odbicia)”: każda luźna część to bryła sztywna z własnej siatki (dziury i wnęki też, nie
+  otoczka) – masa, środek masy i bezwładność z objętości; obraca się, przewraca, odbija, ślizga, spada na inne części
+  i na podłogę. Części trzymane złączem i część nieruchoma stoją, ale inne na nie spadają. Suwaki Odbicie i Tarcie.
+  Ruch pokazany na żywo, potem jeden krok Przesuń (z obrotem) na każdą część, która się ruszyła; Cofnij wraca.
+- Silnik: impulsy sekwencyjne z przeniesieniem z kroku na krok (stos się uspokaja), krok 1/240 s (krótszy przy
+  szybkim ruchu), styk w ~700 punktach powierzchni każdej części, normalna ściany (nie skos do krawędzi).
+- Testy: tests/rigid22.test.ts (18: masa, płaski upadek, sześcian za krawędzią spada i leży, ćwierć za krawędzią
+  zostaje, deska przechylona w obie strony, stos, pudełko do kubka, tarcie na pochylni, wysokość odbić, części
+  w sobie, klocek na klocku bez pełzania), tests/browser/rigid22.real.mjs (3: przewrócenie z obrotem 90°, Cofnij,
+  klocek zostaje na górze), bodies16 krok 5 dalej przechodzi.
+- Nie zrobione (w DO-ZROBIENIA): siły i sprężyny, silnik, złącza w trakcie spadania, gęstość z materiału.
 
 ## Etap 23 i dalej – reszta DO-ZROBIENIA, po kolei
 
