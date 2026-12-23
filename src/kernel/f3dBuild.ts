@@ -227,7 +227,12 @@ export function buildF3dBody(body: FlatBody): BuiltBody {
         // (No extrusion surface of its own in this kernel's build: the curve's edge swept, and its face's surface.)
         const d = r.xyz();
         const c = curve(r, r.int());
-        const e = k(new oc.BRepBuilderAPI_MakeEdge(c, -size * 4, size * 4)).Edge();
+        // (A bounded curve - a spline - edged over its own span: OCCT refuses one past its ends, and the face then
+        // came in filled, slowly and not exact. An endless one - a line, a circle - over a span past the body.)
+        const g = c.get ? c.get() : c;
+        const [c0, c1] = [g.FirstParameter(), g.LastParameter()];
+        const own = Number.isFinite(c0) && Number.isFinite(c1) && Math.abs(c0) < 1e50 && Math.abs(c1) < 1e50 && !g.IsPeriodic();
+        const e = k(own ? new oc.BRepBuilderAPI_MakeEdge(c, c0, c1) : new oc.BRepBuilderAPI_MakeEdge(c, -size * 4, size * 4)).Edge();
         const moved = k(new oc.BRepBuilderAPI_Transform(e, (() => {
           const t = k(new oc.gp_Trsf());
           t.SetTranslation(k(new oc.gp_Vec(-d[0] * size * 4, -d[1] * size * 4, -d[2] * size * 4)));
