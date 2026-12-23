@@ -15,6 +15,13 @@ export interface FromSketch {
  * Components from a sketch: one extrude of `distance` per closed shape (biggest first), named `name 1`, `name 2`...;
  * `distances`: a thickness for some of them (by place in that order). `newId` names the steps and folders.
  */
+/** The sketch's closed shapes' areas, biggest first (the order its components are made in). */
+export function shapeAreas(doc: Pick<ProjectDoc, "features">, sketchId: string): number[] {
+  const sk = doc.features.find((f) => f.id === sketchId) as SketchFeature | undefined;
+  if (!sk || sk.type !== "sketch") return [];
+  return materialRegions(arrangement(sk.entities)).map((r) => Math.abs(r.area)).sort((a, b) => b - a);
+}
+
 export function componentsFromSketch(doc: Pick<ProjectDoc, "features">, sketchId: string, opts: { distance: number; name: string; distances?: number[]; newId: (kind: string) => string }): FromSketch {
   const sk = doc.features.find((f) => f.id === sketchId) as SketchFeature | undefined;
   if (!sk || sk.type !== "sketch") throw new Error("no such sketch");

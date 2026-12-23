@@ -48,7 +48,7 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - [ ] Bloki: lista bloków szkicu w osobnym oknie.
 - [ ] Rzut na bryłę: wzdłuż wybranego kierunku i na najbliższy punkt (dziś wzdłuż normalnej szkicu, strona bliższa
       lub dalsza); krzywa idąca za bryłą przy jej zmianie (dziś liczona raz).
-- [ ] Komponenty z jednego szkicu: osobna grubość dla każdego kształtu w oknie (dziś jedna dla wszystkich).
+- [x] Komponenty z jednego szkicu: osobna grubość dla każdego kształtu w oknie – zrobione 23.12 (etap 23: „Grubość, kształt N (pole)”, puste = wspólna).
 
 ## Z etapu 14 – większe (przeniesione 22.12)
 - [x] .3dm z dokładnymi powierzchniami – zrobione w etapie 19 (czytnik MIT z MitCad w WebAssembly; plik z samymi

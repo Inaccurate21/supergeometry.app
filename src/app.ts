@@ -4496,18 +4496,32 @@ export class App implements AppContext {
    * the sketch, so a change to it (a size, a variable) goes to every one of them.
    */
   async componentsFromSketch(sketchId: string): Promise<void> {
+    const { componentsFromSketch, shapeAreas } = await import("./doc/masterSketch");
+    // Each shape's own thickness too (left empty: the one above), biggest shape first - at most 20 listed.
+    const areas = shapeAreas(this.store.doc, sketchId).slice(0, 20);
     const v = await this.ui.dialog("Components from this sketch", [
       { key: "name", label: "Name", value: tr("Part") },
       { key: "distance", label: "Thickness", value: "5" },
+      ...(areas.length > 1 ? areas.map((a, i) => ({ key: `d${i}`, label: `${tr("Thickness, shape")} ${i + 1} (${Math.round(a * 10) / 10} mm²)`, value: "" })) : []),
     ]);
     if (!v) return;
     const distance = evaluate(v.distance, "length");
     if (distance === null || !(Math.abs(distance) > 0)) return this.ui.toast("The thickness has to be a length other than 0");
-    const { componentsFromSketch } = await import("./doc/masterSketch");
+    const distances: number[] = [];
+    for (let i = 0; i < areas.length; i++) {
+      const t = String(v[`d${i}`] ?? "").trim();
+      if (!t) {
+        distances.push(distance);
+        continue;
+      }
+      const d = evaluate(t, "length");
+      if (d === null || !(Math.abs(d) > 0)) return this.ui.toast("The thickness has to be a length other than 0");
+      distances.push(d);
+    }
     let made;
     try {
       let k = 0;
-      made = componentsFromSketch(this.store.doc, sketchId, { distance, name: v.name.trim() || tr("Part"), newId: (kind) => (kind === "folder" ? `folder-${Date.now().toString(36)}-${k++}` : this.store.newIdentity("extrude").id) });
+      made = componentsFromSketch(this.store.doc, sketchId, { distance, distances, name: v.name.trim() || tr("Part"), newId: (kind) => (kind === "folder" ? `folder-${Date.now().toString(36)}-${k++}` : this.store.newIdentity("extrude").id) });
     } catch (e) {
       return this.ui.toast(String((e as Error).message ?? e) === "the sketch has no closed shape" ? "The sketch has no closed shape to make a part of" : String(e));
     }

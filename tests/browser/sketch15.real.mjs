@@ -547,6 +547,50 @@ await item(6, "Przeglądarka › szkic › Komponenty z tego szkicu…", async (
   return `a sketch of a rectangle and a circle: 2 components (${out.folders.map((f) => f.name).join(", ")}), 2 extrudes; "${t.trim()}"`;
 });
 
+// Etap 23: components from one sketch, each shape its own thickness --------------------------------------------------------------------------------
+await item(8, "Przeglądarka › szkic › Komponenty z tego szkicu… › kształt 2 innej grubości", async () => {
+  await draw(["Rysuj", "Prostokąt"], [[0, 0], [30, 20]]);
+  await noTool();
+  await draw(["Rysuj", "Okrąg"], [[60, 0], [65, 0]]);
+  await noTool();
+  await click(P(), P().locator("button.sn-exit:visible").first());
+  await sleep(1200);
+  const sk = (await P().evaluate(() => window.sg.app.store.doc.features.find((f) => f.type === "sketch")?.name)).replace(/^Sketch/, "Szkic");
+  let row = P().locator(".items-name:visible", { hasText: new RegExp(`^\\s*${sk}\\s*$`) }).first();
+  if (!(await row.count())) {
+    await click(P(), P().locator("button:visible", { hasText: /^\s*Przeglądarka\s*$/ }).first()).catch(() => {});
+    await sleep(600);
+    row = P().locator(".items-name:visible", { hasText: new RegExp(`^\\s*${sk}\\s*$`) }).first();
+  }
+  check(await row.count(), `no Browser row for ${sk}`);
+  await click(P(), row, { button: "right" });
+  await sleep(500);
+  await click(P(), P().locator("button:visible, .menu-row:visible", { hasText: /Komponenty z tego szkicu/ }).first());
+  await sleep(500);
+  const f = P().locator(".dialog:visible label", { hasText: "Grubość" }).locator('[role="textbox"], input:not([type="checkbox"])').first();
+  await click(P(), f);
+  await P().keyboard.press("Control+a");
+  await P().keyboard.type("4");
+  // The smaller shape (the circle, shape 2) its own thickness: 10.
+  const f2 = P().locator(".dialog:visible label", { hasText: "Grubość, kształt 2" }).locator('[role="textbox"], input:not([type="checkbox"])').first();
+  check(await f2.count(), "no thickness field for shape 2");
+  await click(P(), f2);
+  await P().keyboard.press("Control+a");
+  await P().keyboard.type("10");
+  await click(P(), P().locator(".dialog:visible button", { hasText: /OK/ }).first());
+  await P().evaluate(() => window.sg.idle(30000));
+  await sleep(800);
+  const t = await toastText();
+  const out = await P().evaluate(() => {
+    const d = window.sg.app.store.doc;
+    return { folders: (d.folders ?? []).filter((f) => f.component).map((f) => ({ name: f.name, items: f.items })), distances: d.features.filter((f) => f.type === "extrude").map((f) => f.distance) };
+  });
+  check(out.folders.length === 2 && JSON.stringify(out.distances) === "[4,10]", `${JSON.stringify(out)}; "${t}"`);
+  const en = await english();
+  check(!en, `English: ${en}`);
+  return `the rectangle 4 thick, the circle 10: ${JSON.stringify(out.distances)}; "${t.trim()}"`;
+});
+
 // ------------------------------------------------------------------------------------------------ the end
 const failed = t.finish([]);
 writeFileSync(join(SHOTS, "sketch15-results.json"), JSON.stringify({ results, blocked: [...new Set(blocked)] }, null, 1));
