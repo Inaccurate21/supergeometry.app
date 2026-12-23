@@ -21,6 +21,11 @@ export interface RigidPart {
   indices: Uint32Array | number[];
   /** False: it stands still (held by a joint, the part that stands still) - others land on it. */
   dynamic: boolean;
+  /**
+   * How heavy its stuff is (any unit, the same for all parts - kg/m³ from its material); missing: 1. Only the ratio
+   * between parts counts: a steel part landing on a plastic one pushes it more than the other way round.
+   */
+  density?: number;
 }
 
 export interface RigidOptions {
@@ -501,6 +506,12 @@ function effMass(c: Contact, d: Vec3): number {
 
 // --------------------------------------------------------------------------------------------- the simulation
 export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult {
+  // Densities scaled so the heaviest stuff is 1 (only their ratio matters). A part with none among parts with one:
+  // their average (one left at 1 against thousands would weigh nothing, and fly off at the first touch).
+  const had = parts.map((p) => p.density).filter((d): d is number => !!d && d > 0);
+  const avg = had.length ? had.reduce((a, b) => a + b, 0) / had.length : 1;
+  const top = Math.max(1e-12, avg, ...had);
+  const rho = (p: RigidPart) => (p.density && p.density > 0 ? p.density : avg) / top;
   const e = Math.max(0, Math.min(0.95, o.bounce ?? 0.4));
   const mu = Math.max(0, Math.min(1.5, o.friction ?? 0.5));
   const g = o.gravity ?? 9810;
@@ -515,7 +526,7 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
     for (let i = 0; i < T.length; i += 3) for (let k = 0; k < 3; k++) T[i + k] -= m.centre[k];
     const shape = new Shape(T, SAMPLES);
     if (o.floor === undefined) floor = Math.min(floor, m.centre[2] + shape.lo[2]);
-    const b: Body = { id: part.id, dynamic: part.dynamic, shape, start: m.centre, x: [...m.centre], q: [1, 0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], invMass: part.dynamic ? 1 / m.volume : 0, invI: part.dynamic ? inv3(m.inertia) : [0, 0, 0, 0, 0, 0, 0, 0, 0], R: [1, 0, 0, 0, 1, 0, 0, 0, 1], invIw: [0, 0, 0, 0, 0, 0, 0, 0, 0], still: 0 };
+    const b: Body = { id: part.id, dynamic: part.dynamic, shape, start: m.centre, x: [...m.centre], q: [1, 0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], invMass: part.dynamic ? 1 / (m.volume * rho(part)) : 0, invI: part.dynamic ? inv3(m.inertia.map((v) => v * rho(part)) as M3) : [0, 0, 0, 0, 0, 0, 0, 0, 0], R: [1, 0, 0, 0, 1, 0, 0, 0, 1], invIw: [0, 0, 0, 0, 0, 0, 0, 0, 0], still: 0 };
     updateWorld(b);
     bodies.push(b);
   }

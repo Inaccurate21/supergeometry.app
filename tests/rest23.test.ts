@@ -12,6 +12,8 @@ import { fbx, readFbx, cornerNormals, type FbxNode } from "../src/io/fbx";
 import { readE57, readE57Images, writeE57 } from "../src/io/e57";
 import { check, done } from "./kit";
 
+/** A check written condition first (as the checks below are). */
+const ok = (cond: boolean, what: string) => check(what, cond);
 const d2 = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 type Circle = Extract<SketchEntity, { kind: "circle" }>;
 type Line = Extract<SketchEntity, { kind: "line" }>;
@@ -79,21 +81,21 @@ type Line = Extract<SketchEntity, { kind: "line" }>;
   const id = () => `p${n++}`;
   const ln: SketchEntity = { id: "l", kind: "line", a: [-5, 0], b: [5, 0] };
   const sq = projectOnto([ln], plane, [quad], { newId: id }).curves[0] as Extract<SketchEntity, { kind: "spline" }>;
-  check(Math.abs(sq.points[0][0] + 5) < 1e-6 && Math.abs(sq.z![0] - 10) < 1e-6, `square: starts at ${sq.points[0]} z ${sq.z![0]}`);
+  ok(Math.abs(sq.points[0][0] + 5) < 1e-6 && Math.abs(sq.z![0] - 10) < 1e-6, `square: starts at ${sq.points[0]} z ${sq.z![0]}`);
   const sl = projectOnto([ln], plane, [quad], { newId: id, along: [1, 0, 1] }).curves[0] as Extract<SketchEntity, { kind: "spline" }>;
-  check(Math.abs(sl.points[0][0] - 5) < 1e-6 && Math.abs(sl.z![0] - 10) < 1e-6 && Math.abs(sl.points[sl.points.length - 1][0] - 15) < 1e-6, `along (1,0,1): ${sl.points[0]} → ${sl.points[sl.points.length - 1]} z ${sl.z![0]}`);
+  ok(Math.abs(sl.points[0][0] - 5) < 1e-6 && Math.abs(sl.z![0] - 10) < 1e-6 && Math.abs(sl.points[sl.points.length - 1][0] - 15) < 1e-6, `along (1,0,1): ${sl.points[0]} → ${sl.points[sl.points.length - 1]} z ${sl.z![0]}`);
   const side: SketchEntity = { id: "m", kind: "line", a: [25, 0], b: [30, 0] };
   const nr = projectOnto([side], plane, [quad], { newId: id, nearest: true }).curves[0] as Extract<SketchEntity, { kind: "spline" }>;
-  check(nr.points.every((p) => Math.abs(p[0] - 20) < 1e-6 && Math.abs(p[1]) < 1e-6) && Math.abs(nr.z![0] - 10) < 1e-6, `nearest beside: ${JSON.stringify(nr.points)}`);
+  ok(nr.points.every((p) => Math.abs(p[0] - 20) < 1e-6 && Math.abs(p[1]) < 1e-6) && Math.abs(nr.z![0] - 10) < 1e-6, `nearest beside: ${JSON.stringify(nr.points)}`);
   const missSquare = projectOnto([side], plane, [quad], { newId: id }).curves.length;
-  check(missSquare === 0, `square beside: ${missSquare} curves (should miss)`);
+  ok(missSquare === 0, `square beside: ${missSquare} curves (should miss)`);
   let threw = false;
   try {
     projectOnto([ln], plane, [quad], { newId: id, along: [1, 0, 0] });
   } catch {
     threw = true;
   }
-  check(threw, "a way along the plane is refused");
+  ok(threw, "a way along the plane is refused");
 }
 
 // FBX: normals per triangle corner (a box's shared corners stay sharp, a fine cylinder's side smooth) and the bodies
@@ -103,7 +105,7 @@ type Line = Extract<SketchEntity, { kind: "line" }>;
   const P = [0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0, 0, 0, 10, 10, 0, 10, 10, 10, 10, 0, 10, 10];
   const T = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0, 4, 3, 4, 7];
   const n = cornerNormals(P, T);
-  check(n.length === 108 && n[2] === -1 && n[0] === 0 && n[20] === 1, `box normals: ${n.slice(0, 9)} / top ${n.slice(18, 27)}`);
+  ok(n.length === 108 && n[2] === -1 && n[0] === 0 && n[20] === 1, `box normals: ${n.slice(0, 9)} / top ${n.slice(18, 27)}`);
   // A 64-sided tube: neighbouring facets 5.6° apart - a corner normal points straight out from the axis.
   const cp: number[] = [], ct: number[] = [];
   for (let i = 0; i < 64; i++) {
@@ -113,7 +115,7 @@ type Line = Extract<SketchEntity, { kind: "line" }>;
     ct.push(2 * i, 2 * j, 2 * j + 1, 2 * i, 2 * j + 1, 2 * i + 1);
   }
   const cn = cornerNormals(cp, ct);
-  check(Math.abs(cn[0] - 1) < 1e-9 && Math.abs(cn[1]) < 1e-9, `tube corner normal at angle 0: ${cn.slice(0, 3)}`);
+  ok(Math.abs(cn[0] - 1) < 1e-9 && Math.abs(cn[1]) < 1e-9, `tube corner normal at angle 0: ${cn.slice(0, 3)}`);
   const bytes = fbx(
     [
       { name: "A", positions: P, indices: T, group: "c2" },
@@ -128,15 +130,15 @@ type Line = Extract<SketchEntity, { kind: "line" }>;
   const idOf = (name: string) => models.find((m) => (m.props[1].v as string).startsWith(name + "\x00"))!.props[0].v as bigint;
   const links = find(nodes, "Connections").kids.map((l) => [l.props[1].v, l.props[2].v]);
   const under = (a: bigint, b: bigint) => links.some(([x, y]) => x === a && y === b);
-  check(models.length === 4 && models.filter((m) => m.props[2].v === "Null").length === 2, `models ${models.map((m) => m.props[2].v)}`);
-  check(under(idOf("Rama"), 0n) && under(idOf("Koło"), idOf("Rama")) && under(idOf("A"), idOf("Koło")) && under(idOf("B"), 0n), `links ${JSON.stringify(links.map((l) => l.map(String)))}`);
+  ok(models.length === 4 && models.filter((m) => m.props[2].v === "Null").length === 2, `models ${models.map((m) => m.props[2].v)}`);
+  ok(under(idOf("Rama"), 0n) && under(idOf("Koło"), idOf("Rama")) && under(idOf("A"), idOf("Koło")) && under(idOf("B"), 0n), `links ${JSON.stringify(links.map((l) => l.map(String)))}`);
   const geo = objs.find((o) => o.name === "Geometry")!;
   const ln = find(geo.kids, "LayerElementNormal");
-  check(find(ln.kids, "MappingInformationType").props[0].v === "ByPolygonVertex" && (find(ln.kids, "Normals").props[0].v as number[]).length === 108, "normals written by polygon vertex");
+  ok(find(ln.kids, "MappingInformationType").props[0].v === "ByPolygonVertex" && (find(ln.kids, "Normals").props[0].v as number[]).length === 108, "normals written by polygon vertex");
   const layer = find(geo.kids, "Layer").kids.filter((k) => k.name === "LayerElement").map((k) => find(k.kids, "Type").props[0].v);
-  check(layer.includes("LayerElementNormal") && layer.includes("LayerElementMaterial"), `layer ${layer}`);
+  ok(layer.includes("LayerElementNormal") && layer.includes("LayerElementMaterial"), `layer ${layer}`);
   const defs = find(nodes, "Definitions").kids.find((k) => k.name === "ObjectType" && k.props[0].v === "Model")!;
-  check(find(defs.kids, "Count").props[0].v === 4, "4 models counted");
+  ok(find(defs.kids, "Count").props[0].v === 4, "4 models counted");
 }
 
 // .e57: the scanner's 2D images read out of their blobs - one small, one of 3000 bytes that runs over a page's end
@@ -146,11 +148,11 @@ type Line = Extract<SketchEntity, { kind: "line" }>;
   const big = Uint8Array.from({ length: 3000 }, (_, i) => (i * 7) % 251);
   const file = writeE57([[0, 0, 0], [0.01, 0, 0], [0, 0.01, 0]], { images: [{ name: "Kamera 1", png: small, width: 4, height: 3 }, { name: "Kamera 2", png: big, width: 640, height: 480 }] });
   const ims = readE57Images(file);
-  check(ims.length === 2 && ims[0].name === "Kamera 1" && ims[0].type === "image/png" && ims[0].width === 4 && ims[0].height === 3 && ims[0].kind === "pinhole", `images ${JSON.stringify(ims.map((i) => [i.name, i.type, i.width, i.height, i.kind, i.data.length]))}`);
-  check(ims[0].data.every((v, i) => v === small[i]) && ims[0].data.length === small.length, "the small picture's bytes");
-  check(ims[1].data.length === 3000 && ims[1].data.every((v, i) => v === big[i]), "the big picture's bytes, across pages");
-  check(readE57(file)[0].points.length === 9, "the points still read beside them");
-  check(readE57Images(writeE57([[0, 0, 0]])).length === 0, "a scan with no pictures: none");
+  ok(ims.length === 2 && ims[0].name === "Kamera 1" && ims[0].type === "image/png" && ims[0].width === 4 && ims[0].height === 3 && ims[0].kind === "pinhole", `images ${JSON.stringify(ims.map((i) => [i.name, i.type, i.width, i.height, i.kind, i.data.length]))}`);
+  ok(ims[0].data.every((v, i) => v === small[i]) && ims[0].data.length === small.length, "the small picture's bytes");
+  ok(ims[1].data.length === 3000 && ims[1].data.every((v, i) => v === big[i]), "the big picture's bytes, across pages");
+  ok(readE57(file)[0].points.length === 9, "the points still read beside them");
+  ok(readE57Images(writeE57([[0, 0, 0]])).length === 0, "a scan with no pictures: none");
 }
 
 done();

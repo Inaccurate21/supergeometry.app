@@ -22,7 +22,7 @@ export interface FbxGroup {
 }
 
 /**
- * A normal per corner of each triangle: the corner's own vertex normal (the triangles round it, weighted by area)
+ * A normal per corner of each triangle: the corner's own vertex normal (the triangles round it, weighted by angle)
  * where that is within `crease` of the triangle's own, else the triangle's - smooth across a curved face, sharp at
  * an edge between faces even where the mesh shares the vertex.
  */
@@ -35,9 +35,21 @@ export function cornerNormals(positions: ArrayLike<number>, indices: ArrayLike<n
     const u = [positions[3 * b] - positions[3 * a], positions[3 * b + 1] - positions[3 * a + 1], positions[3 * b + 2] - positions[3 * a + 2]];
     const w = [positions[3 * c] - positions[3 * a], positions[3 * c + 1] - positions[3 * a + 1], positions[3 * c + 2] - positions[3 * a + 2]];
     const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-    for (const v of [a, b, c]) for (let k = 0; k < 3; k++) vn[3 * v + k] += n[k];
     const l = Math.hypot(n[0], n[1], n[2]) || 1;
-    fn.push(n[0] / l, n[1] / l, n[2] / l);
+    const f = [n[0] / l, n[1] / l, n[2] / l];
+    fn.push(...f);
+    // Each corner's share by its angle there (not the triangle's area: a face cut into uneven triangles would lean
+    // the normal toward its bigger ones).
+    const corner = (o: number, p: number, q: number) => {
+      const e1 = [0, 1, 2].map((k) => positions[3 * p + k] - positions[3 * o + k]);
+      const e2 = [0, 1, 2].map((k) => positions[3 * q + k] - positions[3 * o + k]);
+      const c = (e1[0] * e2[0] + e1[1] * e2[1] + e1[2] * e2[2]) / ((Math.hypot(e1[0], e1[1], e1[2]) * Math.hypot(e2[0], e2[1], e2[2])) || 1);
+      return Math.acos(Math.max(-1, Math.min(1, c)));
+    };
+    const ang = [corner(a, b, c), corner(b, c, a), corner(c, a, b)];
+    [a, b, c].forEach((v, j) => {
+      for (let k = 0; k < 3; k++) vn[3 * v + k] += f[k] * ang[j];
+    });
   }
   const cos = Math.cos((crease * Math.PI) / 180);
   const out: number[] = [];

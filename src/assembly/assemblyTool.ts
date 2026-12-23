@@ -21,6 +21,7 @@ import { across, apply, camTable, driverOf, effective, EXTRA, faceOfRef, turnsFi
 import { tr } from "../i18n";
 import { traceChart, rigidComponents, type ChartOf } from "./assembly16";
 import { simulate } from "./rigid";
+import { materialOf } from "../bim/materials";
 import { dropDistance, findLimits, momentsOf, rackRatio, rigidJoints, traceCsv, tracePath, type Trace } from "./assembly9";
 
 interface Pick {
@@ -1005,6 +1006,24 @@ export class AssemblyTool implements Tool {
   private letFall(shown: string[], loose: Set<string>): void {
     const base = this.poses();
     const I: Mat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    // How heavy each part's stuff is: its mass given (kg, over its volume) or its material's density (kg/m³). Parts
+    // with neither: the others' average (simulate does that) - none has one: all alike.
+    const doc = this.app.store.doc;
+    const given = (id: string): number | undefined => {
+      const kg = doc.massOverride?.[id];
+      const b = this.app.view.body(id);
+      if (kg && kg > 0 && b) {
+        let v = 0;
+        const p = b.positions, t = b.indices;
+        for (let i = 0; i + 2 < t.length; i += 3) {
+          const [a, c, d] = [3 * t[i], 3 * t[i + 1], 3 * t[i + 2]];
+          v += (p[a] * (p[c + 1] * p[d + 2] - p[c + 2] * p[d + 1]) - p[a + 1] * (p[c] * p[d + 2] - p[c + 2] * p[d]) + p[a + 2] * (p[c] * p[d + 1] - p[c + 1] * p[d])) / 6;
+        }
+        if (Math.abs(v) > 1e-9) return (kg / Math.abs(v)) * 1e9;
+      }
+      return materialOf(doc, id)?.density;
+    };
+    const densityFor = given;
     const parts = shown.flatMap((id) => {
       const b = this.app.view.body(id);
       if (!b) return [];
@@ -1014,7 +1033,7 @@ export class AssemblyTool implements Tool {
         const q = apply(m, [b.positions[i], b.positions[i + 1], b.positions[i + 2]]);
         (P[i] = q[0]), (P[i + 1] = q[1]), (P[i + 2] = q[2]);
       }
-      return [{ id, positions: P, indices: b.indices, dynamic: loose.has(id) }];
+      return [{ id, positions: P, indices: b.indices, dynamic: loose.has(id), density: densityFor(id) }];
     });
     this.app.ui.setStatus("Working out how the parts fall…");
     // (A moment for the status to show before the work holds the page.)
