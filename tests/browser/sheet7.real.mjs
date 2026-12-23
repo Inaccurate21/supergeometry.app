@@ -377,6 +377,36 @@ await step(9, "Flange Along Edges, Corners › Corner reliefs: the four top edge
   return said.split("\n").find((l) => /Blacha/.test(l));
 });
 
+await step(10, "Press-in Hardware: Stud, its length picked from the series (15 mm), Enter: a stud 15 long, its thread drawn wound round it", async () => {
+  const n0 = (await features()).length;
+  await plate();
+  await fit();
+  await menu(page, "Utwórz", "Elementy wciskane");
+  await sleep(600);
+  await tap([-25, 10, 0], "the plate's top");
+  check((await tool()) === "pressIn", `the tool open: ${await tool()}`);
+  await choose("Nakrętka", "Kołek");
+  const row = page.locator("button.sn-choice:visible, button.sn-word:visible, label.choice-list:visible", { hasText: /Długość \(z szeregu\)/ }).first();
+  check((await row.count()) === 1, `the series' list: ${await page.evaluate(() => [...document.querySelectorAll("button.sn-word, button.sn-choice")].filter((b) => b.getClientRects().length).map((b) => b.innerText.replace(/\s+/g, " ")).join(" / "))}`);
+  await click(page, row);
+  await sleep(500);
+  const opts = await page.locator(".sn-sheet button:visible, .sn-choice-list button:visible, .sg-select-list button:visible, .menu button:visible").allInnerTexts();
+  check(opts.some((o) => /^\s*15 mm\s*$/.test(o)) && opts.some((o) => /Własna długość/.test(o)), `options: ${opts.join(" | ")}`);
+  await click(page, page.locator(".sn-sheet button:visible, .sn-choice-list button:visible, .sg-select-list button:visible, .menu button:visible", { hasText: /^\s*15 mm\s*$/ }).first());
+  await settle();
+  await enter((await features()).length);
+  await toSelect();
+  const f = (await features()).at(-1);
+  const hs = await made(n0);
+  // (The wound lines the view holds for that body - read only.)
+  const wound = await page.evaluate((id) => (window.sg.app.view.markLines ?? []).filter((m) => m.body === id && m.line.visible).reduce((n, m) => n + m.line.geometry.attributes.position.count, 0), f.id);
+  await shot(page, "sheet7-10");
+  check(f.type === "pressIn" && f.kind === "stud" && f.length === 15 && f.fromSeries === true, `step ${JSON.stringify(f).slice(0, 200)}`);
+  check(hs.length === 2 && hs.every((h) => h.healthy) && Math.abs(hs[1].box[1][2] - 15) < 0.01, `bodies ${JSON.stringify(hs.map((h) => [h.id, h.box]))}`);
+  check(wound > 100, `the thread wound round the stud: ${wound} points`);
+  return `stud ${f.size} × ${f.length} from the series; cosmetic line points ${wound}`;
+});
+
 const failed = t.finish(errors);
 await browser.close();
 process.exit(failed ? 1 : 0);

@@ -77,7 +77,7 @@ import { areaProperties, boxByFaces, measureArea as trueArea, measureVolume, nor
 import { coneApexV, rotaryFace, unrollFace } from "./unroll";
 import { looseFaces, offsetFaces, ruled, stitch } from "./surfaceOps";
 import { flangeParts, flatPattern, plateAtEdge, thicknessAt } from "./sheetMetal";
-import { beadParts, flangeSection, holeOutline, louverParts, perforateCentres, perforateFault, pressFault, pressParts, trapezoidParts } from "./sheetPlus";
+import { beadParts, flangeSection, holeOutline, louverParts, perforateCentres, perforateFault, pressFault, pressParts, pressSize, trapezoidParts } from "./sheetPlus";
 import { blendGrid, bumpiness, chainSides, coonsGrid, fairGrid, faceGrid, flipped, gridFace, matchGrid, nearestSide, outAcross, resample, roundShared, untrimFace } from "./surfacePlus";
 import { chainLoops, pinSpots } from "../production/cutting";
 import { beltLength, knuckleSpans, knurlOutline, knurlTeeth, pulleyOutline, pulleySizes, supportSpots, twoCircleHull, type P2 } from "./generators";
@@ -1295,7 +1295,11 @@ export async function projectViews(features: Feature[], views: ViewSpec[], only?
     }
   }
   const bodies = [...ctx.bodies.entries()].filter(([id]) => !only || only.includes(id));
-  const marks = threadMarks(threads, ctx);
+  const marks = [
+    ...threadMarks(threads, ctx),
+    // (Press-in parts' threads, marked as a drawing marks a thread: the thin line at the thread's depth.)
+    ...pressThreads(features, ctx.bodies).map((m) => ({ body: m.body, c: m.c, a: m.a, r: m.r, rc: m.inside ? m.r + threadDepth(m.pitch, true) : m.r - threadDepth(m.pitch, false), t0: m.t0, t1: m.t1 })),
+  ];
   const withMarks = (out: ProjectedView[], views: ViewSpec[]) => {
     out.forEach((pv, k) =>
       pv.bodies.forEach((vb) => {
@@ -1782,6 +1786,38 @@ const PRINT_ANGLE = 0.05;
 const PRINT_MOST = 240000;
 
 /**
+ * The threads of press-in parts (a nut's or a standoff's hole, a stud's shank), as cosmetic threads: each part's round
+ * face of the thread's size, its axis, its length along it and the pitch.
+ */
+function pressThreads(features: readonly Feature[], bodies: ReadonlyMap<string, Shape3D>, errors: readonly { featureId: string }[] = []): { body: string; step: string; c: Vec3; a: Vec3; r: number; t0: number; t1: number; pitch: number; inside: boolean }[] {
+  const out: { body: string; step: string; c: Vec3; a: Vec3; r: number; t0: number; t1: number; pitch: number; inside: boolean }[] = [];
+  for (const f of features) {
+    if (f.type !== "pressIn" || f.suppressed || f.rolledBack || errors.some((e) => e.featureId === f.id)) continue;
+    const s = pressSize(f.size);
+    if (!s) continue;
+    for (let k = 1; k <= 1 + (f.more?.length ?? 0); k++) {
+      const id = k === 1 ? f.id : `${f.id}:${k}`;
+      const body = bodies.get(id);
+      if (!body) continue;
+      const inside = f.kind !== "stud";
+      try {
+        for (const face of body.faces) {
+          const cy = face.geomType === "CYLINDRE" ? cylinderOf(face) : null;
+          if (!cy || (cy.s < 0) !== inside || Math.abs(cy.r - s.thread / 2) > 1e-4) continue;
+          const a = norm(cy.a);
+          const ts: number[] = [];
+          for (const e of face.edges) for (const q of [0, 0.5, 1]) ts.push(dot(sub(e.pointAt(q).toTuple() as Vec3, cy.c), a));
+          out.push({ body: id, step: f.id, c: cy.c, a, r: cy.r, t0: Math.min(...ts), t1: Math.max(...ts), pitch: s.pitch, inside });
+        }
+      } catch {
+        // (Not found: not drawn.)
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * Cosmetic threads, drawn: a line wound round each one's face as the body is at the end (the face found by what made
  * it, so it follows the body moved or patterned on), a pitch per turn, just off the face so it shows.
  */
@@ -1828,6 +1864,7 @@ export function cosmeticMarks(features: readonly Feature[], bodies: ReadonlyMap<
       // (Nothing drawn.)
     }
   }
+  for (const m of pressThreads(features, bodies, errors)) out.push({ body: m.body, step: m.step, segs: wound(m.c, m.a, m.r * (m.inside ? 0.995 : 1.005), m.t0, m.t1, m.pitch, false) });
   for (const f of features) {
     if (f.type !== "thread" || !f.cosmetic || f.suppressed || f.rolledBack || !(f.pitch > 0) || errors.some((e) => e.featureId === f.id)) continue;
     const body = bodies.get(f.face.body);
@@ -7005,7 +7042,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const n = norm(face.normalAt().toTuple() as Vec3);
       const t = thicknessAt(body, face);
       if (!Number.isFinite(t)) throw new Error("Press-in hardware goes in a sheet: no face lies opposite the one picked");
-      const fault = pressFault(f.kind, f.size, f.length, t);
+      const fault = pressFault(f.kind, f.size, f.length, t, !!f.fromSeries);
       if (fault) throw new Error(fault);
       const on = planeOf(face).origin;
       const at0 = placedAt(body, face, n, f);

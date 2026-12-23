@@ -135,7 +135,11 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       Zaokrąglone / Trapezowe (płaski wierzch, kąt ścianki) / Wgłębienie punktowe (kopułka w punkcie lub w środku okręgu) /
       Żaluzja (pasek obok prostej linii nacięty i podniesiony, otwarty wzdłuż dalszego boku, ścianki na końcach); testy
       tests/bead23.test.ts 15/15, sheet7.real nr 8). Żaluzja ma końce jako płaskie ścianki (nie wytłoczone łukowo).
-- Elementy wciskane: tabela producenta do wyboru (długości kołków i tulei w szeregach), gwint jako gwint kosmetyczny.
+- [x] Elementy wciskane: długości z szeregu i gwint kosmetyczny – zrobione 23.12 (etap 23: Długość (z szeregu) –
+      lista długości kołków i tulei dla każdego rozmiaru (typowy szereg, bez nazwy producenta) albo Własna długość;
+      długość spoza szeregu jest zgłaszana razem z szeregiem; zmiana rozmiaru bierze najbliższą długość; gwint kołka,
+      nakrętki i tulei rysowany jako gwint kosmetyczny (linia nawinięta ze skokiem ISO, cienka linia na rysunku); testy
+      tests/pressin23.test.ts 12/12, sheet7.real nr 10). Tabela konkretnego producenta – świadomie nie (bez nazw firm).
 - [x] Reguły ścianek tworzyw jako jedno sprawdzenie – zrobione 23.12 (etap 23: Kontrola formowania, w grupie Forma i w
       Utwórz: ścianka nominalna (taką ma większość powierzchni albo wpisana), grubsze niż 1,25 ścianki na czerwono, cieńsze niż
       pół ścianki na pomarańczowo, żebra od 60% do 90% ścianki na żółto, ściany z pochyleniem mniejszym niż zadane wzdłuż

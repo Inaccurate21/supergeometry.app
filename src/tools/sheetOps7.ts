@@ -2,7 +2,7 @@
 // (nuts, studs, standoffs clinched into a sheet), Perforation (a grid of holes through a face), Flange Along Edges (one
 // flange round a chain of a sheet's edges, mitred) and Rest (a body cut for a part sitting in it, with a clearance).
 import type { BeadFeature, EdgeRef, FaceRef, PathFlangeFeature, PerforateFeature, PressInFeature, RestFeature, Vec3 } from "../doc/types";
-import { holeArea, PRESS_SIZES, pressSize } from "../kernel/sheetPlus";
+import { holeArea, nearestPressLength, PRESS_SIZES, pressLengths, pressSize } from "../kernel/sheetPlus";
 import type { PanelItem } from "../ui/ui";
 import { FeatureOp, type Slot } from "./featureOp";
 import { PlacedOp } from "./placedOp";
@@ -85,7 +85,7 @@ export class BeadOp extends FeatureOp<BeadFeature> {
   }
 }
 
-let lastPress: Pick<PressInFeature, "kind" | "size" | "length"> = { kind: "nut", size: "M3", length: 8 };
+let lastPress: Pick<PressInFeature, "kind" | "size" | "length" | "fromSeries"> = { kind: "nut", size: "M3", length: 8, fromSeries: true };
 
 export class PressInOp extends PlacedOp<PressInFeature> {
   readonly id = "pressIn";
@@ -107,7 +107,9 @@ export class PressInOp extends PlacedOp<PressInFeature> {
 
   protected items(): PanelItem[] {
     const f = this.feature;
-    const set = () => ((lastPress = { kind: f.kind, size: f.size, length: f.length }), this.render(), this.update(), this.setHint());
+    const keep = () => (lastPress = { kind: f.kind, size: f.size, length: f.length, fromSeries: f.fromSeries });
+    // (From the series: a size or a part changed takes the series' length nearest the one there was.)
+    const set = () => (f.fromSeries && (f.length = nearestPressLength(f.kind, f.size, f.length)), keep(), this.render(), this.update(), this.setHint());
     const items: PanelItem[] = [
       {
         type: "choice",
@@ -123,7 +125,24 @@ export class PressInOp extends PlacedOp<PressInFeature> {
       },
       { type: "choice", label: "Size", list: true, options: PRESS_SIZES.map((s) => ({ id: s.name, label: s.name })), value: f.size, onChange: (id) => ((f.size = id), set()) },
     ];
-    if (f.kind !== "nut") items.push(this.num("Length", "length", "length", { min: 0.5, onInput: () => ((lastPress = { kind: f.kind, size: f.size, length: f.length }), this.update()) }));
+    if (f.kind !== "nut") {
+      const series = pressLengths(f.kind, f.size);
+      items.push({
+        type: "choice",
+        label: "Length (the series)",
+        list: true,
+        options: [...series.map((l) => ({ id: String(l), label: `${l} mm` })), { id: "own", label: "Own length" }],
+        value: f.fromSeries ? String(f.length) : "own",
+        onChange: (id) => {
+          if (id === "own") f.fromSeries = undefined;
+          else ((f.fromSeries = true), (f.length = Number(id)));
+          keep();
+          this.render();
+          this.update();
+        },
+      });
+      if (!f.fromSeries) items.push(this.num("Length", "length", "length", { min: 0.5, onInput: () => (keep(), this.update()) }));
+    }
     return items;
   }
 }

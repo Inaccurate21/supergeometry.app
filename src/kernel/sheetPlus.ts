@@ -173,24 +173,44 @@ export interface PressSize {
   /** The thread (stud's shank; nut's and standoff's hole). */
   thread: number;
   minSheet: number;
+  /** The thread's pitch (ISO coarse), for its cosmetic thread. */
+  pitch: number;
+  /** The lengths studs and standoffs come in (mm past the sheet): the usual series, not one maker's. */
+  studs: number[];
+  standoffs: number[];
 }
 
 export const PRESS_SIZES: PressSize[] = [
-  { name: "M2.5", hole: 4.2, body: 6.4, height: 2.2, thread: 2.5, minSheet: 0.8 },
-  { name: "M3", hole: 4.2, body: 6.4, height: 2.2, thread: 3, minSheet: 0.8 },
-  { name: "M4", hole: 5.4, body: 7.9, height: 2.6, thread: 4, minSheet: 0.8 },
-  { name: "M5", hole: 6.4, body: 8.7, height: 3.2, thread: 5, minSheet: 0.8 },
-  { name: "M6", hole: 8.7, body: 11.1, height: 4.1, thread: 6, minSheet: 1.2 },
-  { name: "M8", hole: 10.5, body: 12.7, height: 5.5, thread: 8, minSheet: 1.4 },
+  { name: "M2.5", hole: 4.2, body: 6.4, height: 2.2, thread: 2.5, minSheet: 0.8, pitch: 0.45, studs: [6, 8, 10, 12, 15, 18, 20], standoffs: [3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 25] },
+  { name: "M3", hole: 4.2, body: 6.4, height: 2.2, thread: 3, minSheet: 0.8, pitch: 0.5, studs: [6, 8, 10, 12, 15, 18, 20, 25], standoffs: [3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 25] },
+  { name: "M4", hole: 5.4, body: 7.9, height: 2.6, thread: 4, minSheet: 0.8, pitch: 0.7, studs: [8, 10, 12, 15, 18, 20, 25, 30], standoffs: [4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 25] },
+  { name: "M5", hole: 6.4, body: 8.7, height: 3.2, thread: 5, minSheet: 0.8, pitch: 0.8, studs: [10, 12, 15, 18, 20, 25, 30], standoffs: [6, 8, 10, 12, 15, 20, 25] },
+  { name: "M6", hole: 8.7, body: 11.1, height: 4.1, thread: 6, minSheet: 1.2, pitch: 1, studs: [12, 15, 18, 20, 25, 30, 35], standoffs: [8, 10, 12, 15, 20, 25] },
+  { name: "M8", hole: 10.5, body: 12.7, height: 5.5, thread: 8, minSheet: 1.4, pitch: 1.25, studs: [15, 20, 25, 30, 35, 40], standoffs: [10, 12, 15, 20, 25] },
 ];
 
 export const pressSize = (name: string) => PRESS_SIZES.find((s) => s.name === name) ?? null;
 
-export function pressFault(kind: string, size: string, length: number, t: number): string | null {
+/** The lengths a stud or a standoff of a size comes in ([] for a nut or an unknown size). */
+export function pressLengths(kind: string, size: string): number[] {
+  const s = pressSize(size);
+  if (!s || kind === "nut") return [];
+  return kind === "stud" ? s.studs : s.standoffs;
+}
+
+/** The length of the series nearest to `length` (the length itself when it has none). */
+export function nearestPressLength(kind: string, size: string, length: number): number {
+  const list = pressLengths(kind, size);
+  return list.length ? list.reduce((a, b) => (Math.abs(b - length) < Math.abs(a - length) ? b : a)) : length;
+}
+
+export function pressFault(kind: string, size: string, length: number, t: number, fromSeries = false): string | null {
   const s = pressSize(size);
   if (!s) return `No press-in size ${size}`;
   if (t < s.minSheet - 1e-9) return `A ${size} press-in part needs a sheet at least ${s.minSheet} mm thick (this one is ${+t.toFixed(2)})`;
   if (kind !== "nut" && !(length > 0)) return "A stud or a standoff needs a length";
+  if (fromSeries && kind !== "nut" && !pressLengths(kind, size).some((l) => Math.abs(l - length) < 1e-6))
+    return `A ${size} ${kind === "stud" ? "stud" : "standoff"} does not come ${+length.toFixed(2)} mm long (the series: ${pressLengths(kind, size).join(", ")})`;
   return null;
 }
 

@@ -10279,5 +10279,10 @@
  "Tap a sheet's straight edges round a face's rim: a flange on each, stopping short of the corners with a relief notched there - it lays flat.": "Kliknij proste krawędzie blachy wokół ściany: na każdej kołnierz, kończący się przed narożnikiem, z podcięciem przy narożniku – da się go rozwinąć.",
  "Corner reliefs need straight edges (round ones go mitred)": "Podcięcia narożne wymagają prostych krawędzi (łukowe tylko na ukos)",
  "The relief can't be less than 0": "Podcięcie nie może być mniejsze niż 0",
- "The reliefs cut {0} corner piece(s) off the sheet: taken away.": "Podcięcia odcięły od blachy {0} {#0:kawałek narożnika|kawałki narożników|kawałków narożników}: usunięte."
+ "The reliefs cut {0} corner piece(s) off the sheet: taken away.": "Podcięcia odcięły od blachy {0} {#0:kawałek narożnika|kawałki narożników|kawałków narożników}: usunięte.",
+ "Length (the series)": "Długość (z szeregu)",
+ "Own length": "Własna długość",
+ "{0} mm": "{0} mm",
+ "A {0} stud does not come {1} mm long (the series: {2})": "Kołek {0} nie występuje w długości {1} mm (szereg: {2})",
+ "A {0} standoff does not come {1} mm long (the series: {2})": "Tuleja dystansowa {0} nie występuje w długości {1} mm (szereg: {2})"
 }

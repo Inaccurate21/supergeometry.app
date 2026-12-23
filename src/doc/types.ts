@@ -1280,6 +1280,8 @@ export interface PressInFeature extends FeatureBase, OnFace {
   size: string;
   /** Stud and standoff: how long (mm, past the sheet). */
   length: number;
+  /** The length is one of the series the size comes in (else said); missing: any length. */
+  fromSeries?: boolean;
   /** More points on the face, past `at`. */
   more?: Vec3[];
 }
