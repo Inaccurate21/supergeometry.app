@@ -308,8 +308,8 @@ regions. **Construction**, right after **Draw** on the bottom line, is a switch:
 lines drawn next are construction lines; tapped again, regular lines. With lines picked, their own
 **Construction** switches them.
 
-**Line** has two ways, shown on the line the moment it is on: **2 Points**
-draws from end to end and carries on from each end; **Midpoint** draws from
+**Line** has two ways, in one button on the line the moment it is on (tap it to
+change; every sketch starts with 2 Points): **2 Points** draws from end to end and carries on from each end; **Midpoint** draws from
 the line's middle - tap the middle, then one end, and the other end goes as
 far the other way. A length typed there is the whole line's, and a middle
 tapped on a point already drawn stays on it.

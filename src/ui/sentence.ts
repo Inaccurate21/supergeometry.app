@@ -600,7 +600,7 @@ export class Sentence {
     // (No Stop for a tool that is on: the tick puts it down.)
     // The ways the tool that is on can be used (Circle: Center, 2 Points, 3 Points), right on the line: the one in
     // use lit, another a tap away - not back through Draw > Circle. (More than three, or a line too narrow to give
-    // each a finger's width - a phone held upright: one word, named for the one in use, that opens them.)
+    // each a finger's width - a phone held upright: one word, named for the one in use, that opens them. Line's two always so.)
     const named = (at?.children ?? []).filter(notSep);
     // (Side by side on the line each has its brief name, if it has one: Fit, Control, Freehand.)
     const ways = named.map((c) => ({ ...this.verb(c, "k"), label: c.brief ?? c.short ?? c.label }));
@@ -610,7 +610,7 @@ export class Sentence {
     // Delete and Exit were still there, so a phone always got the one word, with half the line empty.)
     const tight = (ways.length + (shaping ? 1 : 0)) * WAY_MIN + mine.length * 64 + WAY_END > window.innerWidth;
     // (In the list the one word opens, each has its whole name.)
-    if (ways.length > 3 || (ways.length > 1 && tight)) words.push({ key: "k-ways", kind: "choice", cap: at!.label, label: (named.find((c) => c.active) ?? named[0]).label, icon: at!.icon, on: true, kids: ways.map((w, i) => ({ ...w, label: named[i].label })) });
+    if (ways.length > 3 || (ways.length > 1 && (tight || at?.id === "line"))) words.push({ key: "k-ways", kind: "choice", cap: at!.label, label: (named.find((c) => c.active) ?? named[0]).label, icon: at!.icon, on: true, kids: ways.map((w, i) => ({ ...w, label: named[i].label })) });
     else if (ways.length > 1) words.push(...ways);
     words.push(...mine);
     // (Said once: the window's own Delete, not the column's too.)

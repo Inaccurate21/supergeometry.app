@@ -472,6 +472,8 @@ export class SketchTool implements Tool {
     private app: AppContext,
     opts: { sketchId?: string; plane?: PlaneDef; attachedTo?: FaceRef; onPlane?: string; kind?: Kind; through?: { p: Vec3; body: string }[] } = {},
   ) {
+    // (Line starts from its two ends in every sketch: Midpoint is folded away in its button, and was easily left on.)
+    memory.line = "2pt";
     this.through = opts.through ?? null;
     this.sketchId = opts.sketchId ?? null;
     this.plane = opts.sketchId ? (app.sketchPlane(opts.sketchId) ?? null) : (opts.plane ?? null);
