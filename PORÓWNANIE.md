@@ -143,7 +143,7 @@ Zgoda właściciela 22.12: „to co napisałeś już chcę” – P1–P14 zatwi
 | L30 | Okno „Sprawdź szkic”: stopnie swobody, co nie jest związane | SC | ✓ | Modyfikuj › Sprawdź szkic: swobodne sposoby zmiany, luźne krzywe (zaznaczane), otwarte końce |
 | L31 | Wiązanie krzywizny (G2) między splajnami w szkicu | SC | **✓** | było (wiązanie Gładkie G2), 22.12 sprawdzone testem splajn–splajn |
 | L32 | Pociągnięcia „pędzlem 3D” (odręczne notatki na modelu) | SC | ✓ | Więcej › Notatki odręczne (pióro, palec, mysz; kolory, gumka) |
-| L33 | Przycinanie przeciągnięciem po ścieżce | SC | ✓/~ | „przeciągnij przez kilka” jest – do sprawdzenia |
+| L33 | Przycinanie przeciągnięciem po ścieżce | SC | **✓** | sprawdzone 24.12: w szkicu 3D przytnij przeciągnięciem – pociągnięcie z wciśniętym przyciskiem, zaczęte na linii, ucina kawałek każdej linii, nad którą przejdzie, jedno Cofnij przywraca całość (3d.real krok 30.swipe); w 2D – „nożyczki” |
 | L34 | Rzutowanie szkicu na powierzchnię zakrzywioną | SC, MC | **✓** | zrobione 23.12: krzywe › „Rzuć na bryłę” – wzdłuż normalnej szkicu na powierzchnię (też zakrzywioną), wynik to krzywe przestrzenne (ścieżka, prowadnica); owinięcie i wytłoczenie były |
 | L35 | Kod QR w tekście szkicu | MC | **✓** | zrobione 22.12; prosty i lubiany przy druku |
 | L36 | Bloki w szkicu (grupa krzywych wstawiana wiele razy) | MC | **✓** | zrobione 23.12: „Utwórz blok” z zaznaczonych krzywych, „Wstaw kopię” (z obrotem) dotknięciem, zmiana oryginału zmienia kopie, „Rozbij blok” |

@@ -126,6 +126,53 @@ await t.step("30.click", "30: a click cuts the piece lit; the tool stays on, and
   await shot(page, "3d-30-sketch-trim-after", { x: 560, y: L.y - 120, width: 600, height: 240 });
 });
 
+await t.step("30.swipe", "30 (L33): with the button held, a stroke across several lines cuts the piece of each it passes over, the rest stays", async () => {
+  const [x1, x2] = L.xs;
+  // Two more lines across both uprights, above and below the first.
+  await page.keyboard.press("l");
+  await sleep(300);
+  await seg(600, 230, 1100, 230);
+  await seg(600, 450, 1100, 450);
+  await page.keyboard.press("t");
+  await sleep(400);
+  await page.mouse.move(1320, 640);
+  await sleep(300);
+  /** Rows (near y) where the line across shows to the left of the first upright. */
+  const rowNear = async (y) => {
+    const img = await pixels(page, { x: 610, y: y - 25, width: x1 - 616, height: 50 });
+    const rows = [];
+    for (let r = 0; r < img.height; r++) if (count(img, { x: 0, y: r, width: img.width, height: 1 }, isLine) > (x1 - 616) * 0.6) rows.push(r + y - 25);
+    return rows.length ? Math.round((rows[0] + rows[rows.length - 1]) / 2) : NaN;
+  };
+  const yA = await rowNear(230);
+  const yB = await rowNear(450);
+  check(Number.isFinite(yA) && Number.isFinite(yB), `the two new lines found: ${yA}, ${yB}`);
+  const before = [await along(yA, x1 + 6, x2 - 6), await along(yB, x1 + 6, x2 - 6)];
+  check(before.every((a) => a.white > 100), `their middle pieces drawn before: ${before.map((a) => a.white).join(", ")}`);
+  // One stroke, button held, down between the uprights across both lines (not across the uprights). It starts on the
+  // first line: a stroke from empty space draws a selection window instead (as designed - my first try began above it).
+  const x = (x1 + x2) / 2;
+  await page.mouse.move(x, yA, { steps: 3 });
+  await sleep(200);
+  await page.mouse.down();
+  await page.mouse.move(x, yB + 40, { steps: 16 });
+  await page.mouse.up();
+  await page.mouse.move(1320, 640, { steps: 4 });
+  await sleep(500);
+  const mids = [await along(yA, x1 + 6, x2 - 6), await along(yB, x1 + 6, x2 - 6)];
+  const ends = [await along(yA, 610, x1 - 6), await along(yA, x2 + 6, 1090), await along(yB, 610, x1 - 6), await along(yB, x2 + 6, 1090)];
+  await shot(page, "3d-30-sketch-trim-swipe", { x: 560, y: yA - 60, width: 600, height: yB - yA + 120 });
+  check(mids.every((a) => a.white === 0 && a.red === 0), `a middle piece is still drawn: ${mids.map((a) => a.white).join(", ")}`);
+  check(ends.every((a) => a.white > 100), `an end piece went too: ${ends.map((a) => a.white).join(", ")}`);
+  check(/Przytnij/.test(await subject()), `the tool went away: ${await subject()}`);
+  // One undo takes the whole stroke back: both pieces return.
+  await page.keyboard.press("Control+z");
+  await sleep(600);
+  const back = [await along(yA, x1 + 6, x2 - 6), await along(yB, x1 + 6, x2 - 6)];
+  check(back.every((a) => a.white > 100), `one undo did not bring both back: ${back.map((a) => a.white).join(", ")}`);
+  return `the two middle pieces cut by one stroke, the four end pieces kept; one undo brings both back`;
+});
+
 // =============================================================================================== 31
 const wheel = (p = page) => p.evaluate(() => {
   const w = document.querySelector(".radial-wheel");
