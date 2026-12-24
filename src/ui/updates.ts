@@ -19,6 +19,26 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-24",
+    version: "1.10.46.0",
+    added: [
+      "Air flow, under More › Analysis: wind round the bodies at any angle (drag, lift, side force, pressure colours, streamlines, smoke) with a finer grid near the bodies; and air through a part - pick its inlets, outlets or a fan on an opening - with the speed through each opening, the flow, the pressure drop and where the air chokes.",
+      "Air flow with real air: a turbulence model, and through parts the wall's friction from the law of the wall - checked on a straight pipe within about 20% of the textbook value. A fan can have spinning blades (speed and direction): the air past it goes round as the turbine rule has it.",
+      "Simulation: parts fall as rigid bodies - they turn, tip over, collide, slide with friction and bounce; pushes, springs, motors and holding hinges; weight from the material; shake the table; sound of hits.",
+      "Files: .x_t (text and binary), .sldprt/.sldasm, .ipt/.iam and exact .3dm open; .rvt/.rfa building models come in with levels, walls, floors, roofs, doors and windows cut in walls, and material colours.",
+      ".f3d: larger files open quickly and in place, with each body's colour; more timeline steps rebuilt (sweeps with taper, holes held from two edges, countersinks of any angle, texts along curves, sketch patterns, lofts of rings); a timeline at the bottom can be switched on.",
+      "DWG: multileaders, multilines, pictures and sheets read; a sheet's views show the drawing scaled, turned and cut to their frames (slanted views too); .dwg files open with the Android app.",
+      "Bodies: Bend (a stretch of a body, at a picked edge) and Refold give exact solids; Clone at a typed distance; rod lattices; Wrap & Emboss on a cone; projected curves follow the body; a component saved as a linked project.",
+      "Sketch: degree-5 splines with handles typed, blocks scaled and mirrored, project onto a body along an axis or to the nearest point, components from one sketch each with its own thickness, trim by a stroke across several lines.",
+      "Production: Print Check from the layers, Moulding Check, cabinets with partitions, shelves and hinges straight to the cut layout, router edges round the whole outline, panel joints, dowelled layers, lathe finishing and threads, press-in hardware, air cylinders, bead shapes and flanges with reliefs.",
+      "Render: ray tracing with depth of field and edges, faces' own colours and decals; ambient occlusion with a section; point clouds with every point read; add-on packs from a catalogue, signed and checked; PCB parts' 3D models on their footprints.",
+      "Mouse: the middle wheel pressed twice fits the view; the numpad is a setting; 3D printing and slicer settings have their own tab; the ribbon lights Update when a new version is out.",
+    ],
+    fixed: [
+      "Shell keeps its thickness right up to an open end; a value typed past its limits is told in Polish; picking with depth - curves behind a face don't take the tap.",
+    ],
+  },
+  {
     date: "2026-12-22",
     version: "1.10.45.0",
     added: [
