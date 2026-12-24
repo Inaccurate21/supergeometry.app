@@ -57,5 +57,21 @@ for (const want of [20, 5, 0.5, 137]) {
   const v = r.entities[2] as L;
   check("joined by an upright between them: the two 15 apart, the upright still joined to both", r.ok && apart(r.entities).ends.every((x) => Math.abs(x - 15) < 1e-6) && Math.hypot(v.b[0] - (r.entities[1] as L).a[0], v.b[1] - (r.entities[1] as L).a[1]) < 1e-6);
 }
+// Long lines, level and slanted, with nothing else in the sketch: every distance is met. (From about 100 long, all but
+// the smallest changes were refused.)
+for (const L of [20, 200, 2000])
+  for (const deg of [0, 30, 56.08, 90, 135]) {
+    const t = (deg * Math.PI) / 180;
+    const [c, s] = [Math.cos(t), Math.sin(t)];
+    const at = (o: number, l: number, id: string) => line(id, [-s * o - (c * l) / 2, c * o - (s * l) / 2], [-s * o + (c * l) / 2, c * o + (s * l) / 2]);
+    const bad = [5, 20, 50, 60, 300].filter((v) =>
+      [["p", "q"], ["q", "p"]].some((curves) => {
+        const r = solve([at(0, 316, "p"), at(55, L, "q")], [{ id: "d", type: "distance", curves, value: v }], { fixed: new Set(["p"]) });
+        const got = apart(r.entities);
+        return !r.ok || got.ends.some((x) => Math.abs(x - v) > 1e-5) || got.turn > 1e-7;
+      }),
+    );
+    check(`a line ${L} long at ${deg} degrees beside a held one: 5, 20, 50, 60 and 300 apart`, !bad.length, bad.length ? `refused ${bad}` : "");
+  }
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

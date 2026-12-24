@@ -1548,6 +1548,23 @@ for (const id of ["rect-diagonal", "rect-3pt"]) {
     A.tool.setDistance(8);
     await A.settle();
     const c = ent(A, "c");
+    void c;
+    // A long line beside a slanted edge, tied parallel to it by an angle and given a length: the distance is taken.
+    const tri = kit.sketch("T-s", XY as any, [kit.poly("tp", [[0, 0], [200, 300], [0, 300]])]);
+    const B = makeApp([tri, kit.extrude("T", tri, 10), { id: "s1", name: "s1", type: "sketch", plane: TOP, entities: [{ id: "l", kind: "line", a: [30, 100], b: [130, 250] }] }]);
+    await B.build();
+    B.open(new SketchTool(B.app, { sketchId: "s1" }));
+    await B.settle();
+    B.toolItem("select").run();
+    B.click(80, 175);
+    B.click(100, 150);
+    B.type("Angle", 0);
+    await B.settle();
+    B.tool.setDistance(12);
+    await B.settle();
+    const m = ent(B, "l");
+    const off = (p: number[]) => Math.abs(p[0] * 300 - p[1] * 200) / Math.hypot(200, 300);
+    check("a long line 12 from a slanted edge, its angle to that edge kept", Math.abs(off(m.a) - 12) < 1e-5 && Math.abs(off(m.b) - 12) < 1e-5 && s1(B).constraints.length === 2, [off(m.a), off(m.b), B.log.toasts]);
     check("a circle's centre 8 from an edge, its size kept", isAt(c.center[0], 8) && isAt(c.center[1], 10) && isAt(c.radius, 3), c);
   }
 }

@@ -1012,7 +1012,8 @@ export class SketchTool implements Tool {
     // Typing a value digit by digit: say it once, not on every key.
     if (performance.now() - this.refusedAt < 2000) return;
     this.refusedAt = performance.now();
-    this.app.ui.toast("That contradicts constraints already on the sketch - remove one first (Constraints → tap the one in use)", "error");
+    // (With none on the sketch there is none to blame, nor to remove.)
+    this.app.ui.toast(this.constraints.length ? "That contradicts constraints already on the sketch - remove one first (Constraints → tap the one in use)" : "The sketch can't take that size: try another", "error");
   }
 
   /** Constraints on the selected curves (any that names one of them): sizes, angles, joins, locks. */
