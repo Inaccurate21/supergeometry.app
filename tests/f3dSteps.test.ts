@@ -261,6 +261,12 @@ const upLine: F3dSketchJson = { name: "Path", index: 1, model_frame: { sketch_to
   const half = await makeF3dSteps(ks, [{ index: 2, name: "Sweep3", objectType: "SweepFeature", detail: { operation: "NewBodyFeatureOperation", isSolid: true, profile: [{ kind: "profile", sketch_timeline_index: 0 }], _f3d_profile_loops: [{ loops: [{ outer: true, curves: [{ id: "c0" }] }] }], path: [{ _type: "PathEntity", entity: { kind: "sketch_entity", sketch_timeline_index: 1, id: "l0" } }], distanceOne: { value: 0.5 }, distanceTwo: { value: 0 }, taperAngle: { value: 0 }, twistAngle: { value: 0 } } }], parameters, (t) => `${t}-${++k}`, facesAt);
   const vh = "refused" in half ? [] : (await bodyHealth(half.steps)).map((b) => b.volume ?? 0);
   check("a sweep along half its path: a rod 15 mm long, from the profile", !("refused" in half) && (half.steps.at(-1) as any).reach === 0.5 && vh.length === 1 && Math.abs(vh[0] - Math.PI * 25 * 15) < 0.5, JSON.stringify(["refused" in half ? half : half.steps.at(-1), vh]));
+  // A taper of 5 degrees out on the round rod: a cone cut short, its radius 5 → 5 + 30·tan 5°.
+  const tp = await makeF3dSteps(ks, [{ index: 2, name: "Sweep4", objectType: "SweepFeature", detail: { operation: "NewBodyFeatureOperation", isSolid: true, profile: [{ kind: "profile", sketch_timeline_index: 0 }], _f3d_profile_loops: [{ loops: [{ outer: true, curves: [{ id: "c0" }] }] }], path: [{ _type: "PathEntity", entity: { kind: "sketch_entity", sketch_timeline_index: 1, id: "l0" } }], distanceOne: { value: 1 }, distanceTwo: { value: 0 }, taperAngle: { value: (5 * Math.PI) / 180 }, twistAngle: { value: 0 } } }], parameters, (t) => `${t}-${++k}`, facesAt);
+  const tv = "refused" in tp ? [] : (await bodyHealth(tp.steps)).map((b) => b.volume ?? 0);
+  const r1 = 5 + 30 * Math.tan((5 * Math.PI) / 180);
+  const cone = (Math.PI * 30 * (25 + 5 * r1 + r1 * r1)) / 3;
+  check("a sweep with a 5 degree taper out: a cone cut short, its volume by hand", !("refused" in tp) && tv.length === 1 && Math.abs(tv[0] - cone) < cone * 0.002, JSON.stringify(["refused" in tp ? tp : tp.steps.at(-1), tv, cone]));
   check("a sweep of a 10 mm circle 30 mm up a sketch line: a rod", v.length === 1 && Math.abs(v[0] - Math.PI * 25 * 30) < 0.5, JSON.stringify(["refused" in r ? r : r.steps.at(-1), v]));
 }
 {

@@ -536,7 +536,7 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const mode = ops[String(d.operation)];
       if (!mode) return { refused: `${name}: ${String(d.operation ?? "its operation")}` };
       if (d.isSolid === false || d.guideRail) return { refused: `${name}: its rails, ends or surface` };
-      if (Math.abs(Number((d.taperAngle as F3dParam | undefined)?.value ?? 0)) > 1e-9) return { refused: `${name}: a taper` };
+      const taperRad = Number((d.taperAngle as F3dParam | undefined)?.value ?? 0);
       const reach = Number((d.distanceOne as F3dParam | undefined)?.value ?? 1);
       // (Part of the path, from the profile: ours too; on along it the other way as well, not.)
       if (!(reach > 0) || reach > 1 + 1e-9 || Math.abs(Number((d.distanceTwo as F3dParam | undefined)?.value ?? 0)) > 1e-9) return { refused: `${name}: its extent` };
@@ -545,8 +545,38 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const shapes = shapesOf(d, name);
       if ("refused" in shapes) return shapes;
       const twist = (Number((d.twistAngle as F3dParam | undefined)?.value ?? 0) * 180) / Math.PI;
+      // A taper (the file's angle out): on one circle standing on the path's end, its edge leaning by the angle all
+      // the way is the circle growing evenly - our end size. Any other shape: not ours (a taper there is an offset).
+      let scale = 1;
+      if (Math.abs(taperRad) > 1e-9) {
+        const circ = shapes.regions.length === 1 && shapes.regions[0].k?.length === 1 ? shapes.sk.sketch.entities.find((e) => e.id === shapes.regions[0].k![0]) : undefined;
+        if (circ?.kind !== "circle") return { refused: `${name}: a taper` };
+        const at3 = (sk: MadeSketch, [u, v]: number[]): Vec3 => {
+          const pl = sk.plane;
+          const y = cross(pl.normal, pl.xDir);
+          return [0, 1, 2].map((k) => pl.origin[k] + pl.xDir[k] * u + y[k] * v) as Vec3;
+        };
+        const pathSk = [...byIndex.values()].find((b) => b.id === path.sketch)!.sketch;
+        const prims = arrangement(pathSk.entities.filter((e) => path.entities.includes(e.id))).prims;
+        let run = 0;
+        const ends: Vec3[] = [];
+        for (const pr of prims) {
+          let prev = at3(pathSk, evalPrim(pr, 0));
+          ends.push(prev);
+          for (let i = 1; i <= 400; i++) {
+            const q = at3(pathSk, evalPrim(pr, i / 400));
+            run += Math.hypot(q[0] - prev[0], q[1] - prev[1], q[2] - prev[2]);
+            prev = q;
+          }
+          ends.push(prev);
+        }
+        const c = at3(shapes.sk.sketch, circ.center);
+        if (!ends.some((e) => Math.hypot(e[0] - c[0], e[1] - c[1], e[2] - c[2]) < 1e-6 * (1 + run))) return { refused: `${name}: a taper off the path` };
+        scale = 1 + (run * reach * Math.tan(taperRad)) / circ.radius;
+        if (!(scale > 0)) return { refused: `${name}: a taper closing to a point` };
+      }
       const id = newId("sweep");
-      out.push({ at: st.index ?? Infinity, f: { id, name, type: "sweep", source: { kind: "profile", sketch: shapes.sk.id, regions: shapes.regions }, path, mode, ...(Math.abs(twist) > 1e-9 ? { twist } : {}), ...(reach < 1 - 1e-9 ? { reach } : {}), ...(d.orientation === "ParallelOrientationType" ? { orientation: "parallel" } : {}) } as Feature });
+      out.push({ at: st.index ?? Infinity, f: { id, name, type: "sweep", source: { kind: "profile", sketch: shapes.sk.id, regions: shapes.regions }, path, mode, ...(Math.abs(twist) > 1e-9 ? { twist } : {}), ...(reach < 1 - 1e-9 ? { reach } : {}), ...(Math.abs(scale - 1) > 1e-12 ? { scale } : {}), ...(d.orientation === "ParallelOrientationType" ? { orientation: "parallel" } : {}) } as Feature });
       // (Its box: round the path's sketch and the profile's - near enough.)
       if (mode === "new") {
         const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
