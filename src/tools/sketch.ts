@@ -767,7 +767,8 @@ export class SketchTool implements Tool {
 
     if (this.sketchId) this.plane = this.app.sketchPlane(this.sketchId) ?? this.plane;
     const picked = this.selected.size + this.selPts.length;
-    for (const id of [...this.selected]) if (!this.entities.some((e) => e.id === id)) this.selected.delete(id);
+    this.checkEdgePicks();
+    for (const id of [...this.selected]) if (!this.pool.some((e) => e.id === id)) this.selected.delete(id);
     this.selPts = this.selPts.filter((r) => this.entities.some((e) => e.id === r.e));
     // (What was picked went, with an Undo: the hint no longer speaks of it. It still said to type the point's X and Y.)
     if (picked !== this.selected.size + this.selPts.length && this.kind === "select" && this.phase === "draw") this.setHint();
@@ -877,11 +878,103 @@ export class SketchTool implements Tool {
     this.placeBar();
   }
 
+  // ----------------------------------------------- body edges, to tie the sketch to
+
+  /**
+   * Edges of bodies picked beside what is picked of the sketch (a line, then the edge it should be 5 from): each as
+   * the curve it is on this plane. Not in the sketch yet: one comes in, dashed and following its edge, with the first
+   * constraint that names it (see commit) - picked and let go, it leaves nothing behind.
+   */
+  private edgePicks = new Map<string, { e: SketchEntity; link: EdgeLink; body: string; edge: number }>();
+
+  /** The sketch's curves, with the body edges picked. */
+  private get pool(): SketchEntity[] {
+    const own = this.entities;
+    if (!this.edgePicks.size) return own;
+    return [...own, ...[...this.edgePicks].flatMap(([id, k]) => (this.selected.has(id) && !own.some((e) => e.id === id) ? [k.e] : []))];
+  }
+
+  /** Nothing of the sketch is picked, only edges of bodies. */
+  private get onlyEdges(): boolean {
+    return !this.selPts.length && this.selected.size > 0 && !this.entities.some((e) => this.selected.has(e.id));
+  }
+
+  /** Picks whose edge is not where it was (its body rebuilt another way, hidden, gone) are let go. */
+  private checkEdgePicks(): void {
+    for (const [id, k] of this.edgePicks) {
+      if (this.selected.has(id)) {
+        const ref = this.app.view.body(k.body)?.edges[k.edge] ? edgeRefOf(this.app, k) : null;
+        if (ref && ref.mid.every((v, i) => Math.abs(v - k.link.edge.mid[i]) < 1e-6)) continue;
+        if (!this.entities.some((e) => e.id === id)) this.selected.delete(id);
+      }
+      this.edgePicks.delete(id);
+    }
+  }
+
+  /**
+   * A tap on an edge of a body (Select): picked, to size or tie the sketch to - tapped again, let go. The edge of the
+   * face the sketch is on is one like any other. True: the tap was that.
+   */
+  private tapEdge(p: ToolPointer, count = 1): boolean {
+    if (!this.sketchId || !this.plane) return false;
+    const hit = this.app.view.pick(p.x, p.y, { curves: false, profiles: false, planes: false, axes: false, images: false, vertices: false, edgeTolPx: p.tol });
+    if (hit?.kind !== "edge") return false;
+    const had = [...this.edgePicks].find(([id, k]) => this.selected.has(id) && k.body === hit.body && k.edge === hit.edge);
+    // (The second tap of a double tap: it stays picked.)
+    if (had && count > 1) return true;
+    if (had) {
+      this.selected.delete(had[0]);
+      this.edgePicks.delete(had[0]);
+      this.selectionChanged();
+      return true;
+    }
+    const b = this.app.view.body(hit.body);
+    const g = b?.edgeGroups.find((x) => x.edge === hit.edge);
+    const ref = edgeRefOf(this.app, hit);
+    if (!b || !g || !ref) return false;
+    // (Following it takes an edge that is there before this sketch, where it is now.)
+    const order = this.app.store.features.map((f) => f.id);
+    const here = order.indexOf(this.sketchId);
+    const before = (step: string) => order.indexOf(step) >= 0 && order.indexOf(step) < here;
+    if (!ref.steps?.length || !ref.steps.every(before) || !(b.edges[hit.edge].was ?? []).every(before)) {
+      if (!this.selected.size && !this.selPts.length) return false;
+      this.app.ui.toast("That edge is made after this sketch, so the sketch can't be tied to it");
+      return true;
+    }
+    const pts: Vec3[] = [];
+    for (let i = g.start; i < g.start + g.count; i++) if ((i - g.start) % 2 === 0 || i === g.start + g.count - 1) pts.push([b.edgePositions[i * 3], b.edgePositions[i * 3 + 1], b.edgePositions[i * 3 + 2]]);
+    const e = projectPolyline(pts, this.plane, b.edges[hit.edge].type, false);
+    // (Seen end on: a point of this plane, no line to tie to.)
+    if (!e) return false;
+    // In the sketch already (projected, or tied to before): that curve.
+    const at = (x: SketchEntity) => pointsOf(x).filter((q) => q.p !== "m").map((q) => q.at);
+    const near = (q: Vec2, r: Vec2) => Math.hypot(q[0] - r[0], q[1] - r[1]) < 1e-6;
+    const mine = at(e);
+    const same = this.entities.find((x) => x.id.startsWith(LINKED) && x.kind === e.kind && at(x).length === mine.length && mine.every((q) => at(x).some((r) => near(q, r))));
+    const id = same?.id ?? `${LINKED}${uid()}`;
+    if (!same) this.edgePicks.set(id, { e: { ...e, id, construction: true }, link: { id, edge: ref }, body: hit.body, edge: hit.edge });
+    this.selected.add(id);
+    this.pickSeq.set(id, ++this.seq);
+    this.selectionChanged();
+    return true;
+  }
+
+  /** How near an edge a tap has to be for it: a finger's whole reach with something picked already, half of it with nothing. */
+  private edgeReach(p: ToolPointer): number {
+    return p.tol * (this.selected.size || this.selPts.length ? 1 : 0.5);
+  }
+
+  /** Two lines picked, one of them on a body's edge: that one first - it stays, the other is measured and turned against it. */
+  private edgeFirst(id1: string, id2: string): [string, string] {
+    return id2.startsWith(LINKED) && !id1.startsWith(LINKED) ? [id2, id1] : [id1, id2];
+  }
+
   /** Angle (degrees, 0–180) of line 2 against line 1, measured as setLinesAngle sets it. */
   private angleBetween(id1: string, id2: string): number {
-    const r = angleLines(this.entities, id1, id2, 0);
-    const l1 = this.entities.find((e) => e.id === id1);
-    const l2 = this.entities.find((e) => e.id === id2);
+    [id1, id2] = this.edgeFirst(id1, id2);
+    const r = angleLines(this.pool, id1, id2, 0);
+    const l1 = this.pool.find((e) => e.id === id1);
+    const l2 = this.pool.find((e) => e.id === id2);
     if (!r || l1?.kind !== "line" || l2?.kind !== "line") return 0;
     // Orientation as angleLines would set it: away from the meeting point.
     const o1 = r.swapped.includes(id1) ? [l1.a[0] - l1.b[0], l1.a[1] - l1.b[1]] : [l1.b[0] - l1.a[0], l1.b[1] - l1.a[1]];
@@ -895,11 +988,19 @@ export class SketchTool implements Tool {
    * nearest the first line, and keep it there with an angle dimension.
    */
   private setLinesAngle(id1: string, id2: string, deg: number, expr?: string): void {
-    const r = angleLines(this.entities, id1, id2, deg);
+    [id1, id2] = this.edgeFirst(id1, id2);
+    const r = angleLines(this.pool, id1, id2, deg);
     if (!r) return;
+    // (A line on a body's edge is not turned end for end - changed, it would no longer follow the edge: the angle says
+    // which way along it is meant.)
+    const edge = id1.startsWith(LINKED) && r.swapped.includes(id1) ? this.pool.find((e) => e.id === id1) : undefined;
+    if (edge) {
+      r.entities = r.entities.map((e) => (e.id === id1 ? edge : e));
+      r.swapped = r.swapped.filter((id) => id !== id1);
+    }
     const same = (c: SketchConstraint) => c.type === "dim" && c.prop === "angle" && c.curves?.length === 2 && c.curves.includes(id1) && c.curves.includes(id2);
     // (A line turned end for end to measure this angle: the other angles on it are said the other way round too.)
-    const res = addStrict(r.entities, swapLineEnds(this.constraints.filter((c) => !same(c)), r.swapped), [{ id: uid(), type: "dim" as const, curves: [id1, id2], prop: "angle", value: deg, ...(expr ? { expr } : {}) }], { fixed: new Set([id1]) });
+    const res = addStrict(r.entities, swapLineEnds(this.constraints.filter((c) => !same(c)), r.swapped), [{ id: uid(), type: "dim" as const, curves: [id1, id2], prop: "angle", value: deg, ...(edge ? { rev: [true, false] as [boolean, boolean] } : {}), ...(expr ? { expr } : {}) }], { fixed: new Set([id1]) });
     if (!res.ok) return this.refused();
     this.commit(res.result.entities, res.constraints);
   }
@@ -927,7 +1028,7 @@ export class SketchTool implements Tool {
    * added in a row.
    */
   private constraintChips(): PanelItem[] {
-    if (this.kind !== "select" || (!this.selected.size && !this.selPts.length)) return [];
+    if (this.kind !== "select" || (!this.selected.size && !this.selPts.length) || this.onlyEdges) return [];
     const curves = this.pickedCurves();
     const chips: Extract<PanelItem, { type: "chips" }>["chips"] = [];
     const shown = new Set<string>();
@@ -942,7 +1043,7 @@ export class SketchTool implements Tool {
       }
       const have = existingConstraints(b.type, this.constraints, this.selPts, curves);
       for (const c of have) shown.add(c.id), lit.add(c.type);
-      const built = have.length ? [] : buildConstraints(b.type, this.selPts, curves, this.entities);
+      const built = have.length ? [] : buildConstraints(b.type, this.selPts, b.type === "fix" ? this.lockable(curves) : curves, this.pool);
       if (!have.length && !built.length) continue;
       // H/V says which one it is (the line's nearer to one or the other).
       const t = b.type === "hv" ? (have[0] ?? built[0]).type : b.type;
@@ -1083,7 +1184,19 @@ export class SketchTool implements Tool {
   private pickSeq = new Map<string, number>();
   private seq = 0;
 
+  /** What Lock can hold of the curves picked: not a body's edge, which is where its body puts it. */
+  private lockable(curves: SketchEntity[]): SketchEntity[] {
+    return curves.filter((e) => !this.edgePicks.has(e.id));
+  }
+
+  /** The body's edge among what is picked: it can't move, so what is tied to it does, whichever was picked first. */
+  private edgePicked(): string | undefined {
+    return [...this.selected].find((id) => id.startsWith(LINKED));
+  }
+
   private firstPicked(): string | undefined {
+    const edge = this.edgePicked();
+    if (edge) return edge;
     const cands = [...[...this.selected].map((id) => ({ e: id, k: id })), ...this.selPts.map((r) => ({ e: r.e, k: refKey(r) }))];
     cands.sort((a, b) => (this.pickSeq.get(a.k) ?? 0) - (this.pickSeq.get(b.k) ?? 0));
     return cands[0]?.e;
@@ -1091,7 +1204,7 @@ export class SketchTool implements Tool {
 
   /** The anchored one (the setting): the first picked, or the last. */
   private anchorPicked(): string | undefined {
-    if (settings.value.sketchAnchor !== "last") return this.firstPicked();
+    if (settings.value.sketchAnchor !== "last" || this.edgePicked()) return this.firstPicked();
     const cands = [...[...this.selected].map((id) => ({ e: id, k: id })), ...this.selPts.map((r) => ({ e: r.e, k: refKey(r) }))];
     cands.sort((a, b) => (this.pickSeq.get(a.k) ?? 0) - (this.pickSeq.get(b.k) ?? 0));
     return cands[cands.length - 1]?.e;
@@ -1109,9 +1222,9 @@ export class SketchTool implements Tool {
     if (this.kind !== "select" || !this.plane) return;
     const curves = this.pickedCurves();
     const pts = this.selPts;
-    const v = distanceOf(pts, curves, this.entities);
+    const v = distanceOf(pts, curves, this.pool);
     if (v === null) return;
-    const P = (r: PointRef) => pointOf(this.entities.find((x) => x.id === r.e)!, r.p)!;
+    const P = (r: PointRef) => pointOf(this.pool.find((x) => x.id === r.e)!, r.p)!;
     // (Two lines: from the second's middle, square across to the first.)
     const second = curves[1] as Extract<SketchEntity, { kind: "line" }> | undefined;
     const a: Vec2 = pts.length ? P(pts[0]) : [(second!.a[0] + second!.b[0]) / 2, (second!.a[1] + second!.b[1]) / 2];
@@ -1170,7 +1283,7 @@ export class SketchTool implements Tool {
     const old = new Set(existingConstraints("distance", this.constraints, pts, curves).map((c) => c.id));
     const c: SketchConstraint = { id: uid(), type: "distance", pts, ...(curves.length ? { curves: curves.map((e) => e.id) } : {}), value, ...(expr ? { expr } : {}) };
     const first = this.firstPicked();
-    const res = addStrict(this.entities, this.constraints.filter((x) => !old.has(x.id)), [c], first ? { fixed: new Set([first]) } : {});
+    const res = addStrict(this.pool, this.constraints.filter((x) => !old.has(x.id)), [c], first ? { fixed: new Set([first]) } : {});
     if (!res.ok) return this.refused();
     this.commit(res.result.entities, res.constraints);
     if (this.app.store.problems.length) this.app.ui.toast(this.app.store.problems[0], "error");
@@ -1186,7 +1299,8 @@ export class SketchTool implements Tool {
     const ids = [...this.selected];
     const at = new Map(ids.map((id, i) => [id, this.pickSeq.get(id) ?? -1e9 + i]));
     ids.sort((a, b) => at.get(a)! - at.get(b)!);
-    return ids.flatMap((id) => this.entities.filter((e) => e.id === id));
+    const all = this.pool;
+    return ids.flatMap((id) => all.filter((e) => e.id === id));
   }
 
   private addConstraint(type: (typeof CONSTRAINT_BUTTONS)[number]["type"]): void {
@@ -1199,7 +1313,7 @@ export class SketchTool implements Tool {
       return this.selectionChanged();
     }
     const curves = this.pickedCurves();
-    let cs = buildConstraints(type, this.selPts, curves, this.entities);
+    let cs = buildConstraints(type, this.selPts, type === "fix" ? this.lockable(curves) : curves, this.pool);
     // Tangent where the two meet end to end but aren't joined: joined too. Tangent alone keeps a line's endless
     // run touching the arc's circle, and the arc's end slid off the line's end as soon as anything moved.
     // (Only between the curves picked.)
@@ -1212,7 +1326,7 @@ export class SketchTool implements Tool {
     // Equal: a size dimension on the curves picked other than the one that stays would fight it - drop those.
     const kept = type === "equal" ? equalKept(this.constraints, curves, first) : this.constraints;
     // It goes in: the existing constraints in its way (an angle, a parallel...) give way and are named.
-    const res = addForUser(this.entities, kept, cs, first);
+    const res = addForUser(this.pool, kept, cs, first);
     // (Said as it is: locks in the way, or - with none - the shape itself.)
     if (!res.ok) return this.app.ui.toast(this.constraints.some((c) => c.type === "fix") ? "Locked points stop that - unlock them first (select, then Unlock)" : "That can't be done with the shape as it is constrained - take a constraint off it first", "error");
     this.commit(res.result.entities, res.constraints);
@@ -1621,6 +1735,8 @@ export class SketchTool implements Tool {
     if (this.edit.picking === "refA" || this.edit.picking === "refB") this.edit.picking = undefined;
     this.refreshRefDim();
     // Editing tools keep the selection; drawing tools start clean.
+    // (Body edges are picked to tie to, in Select: no other tool changes them.)
+    if (kind !== "select" && this.edgePicks.size) for (const id of [...this.selected]) if (!this.entities.some((e) => e.id === id)) this.selected.delete(id);
     if (!["move", "scale", "patternLinear", "patternCircular", "rotate", "mirror", "select", "delete", "align", "project"].includes(kind)) this.selected.clear();
     // Align with a line already selected: that's the one that moves - next, what to align it with.
     // (A whole shape selected: tap its edge to align, then the line.)
@@ -1676,8 +1792,9 @@ export class SketchTool implements Tool {
     if (this.kind !== "select" || this.phase !== "draw") return undefined;
     const n = this.selected.size + this.selPts.length;
     if (!n) return undefined;
-    if (n > 1) return "Pick how to tie them together in Constraints, or tap more to add them. Double-tap picks a whole shape.";
-    const tie = "Tap a second to tie them together.";
+    if (this.onlyEdges) return "An edge of the body is picked. Tap a line or a point of the sketch to set how far it is from this edge, or to tie it to it.";
+    if (n > 1) return this.edgePicked() ? "Type how far apart they are in the box between them, or pick how to tie them together in Constraints." : "Pick how to tie them together in Constraints, or tap more to add them. Double-tap picks a whole shape.";
+    const tie = this.app.view.bodyList.length ? "Tap a second, or an edge of the body, to tie them together." : "Tap a second to tie them together.";
     if (this.selPts.length) return `Type where the point goes (X and Y), or drag it. ${tie}`;
     const e = this.entities.find((x) => this.selected.has(x.id));
     switch (e?.kind) {
@@ -2401,7 +2518,8 @@ export class SketchTool implements Tool {
         }
         if (selCount > 1) {
           // Two lines: the angle of the second picked against the first.
-          const [l1, l2] = this.pickedCurves();
+          const [l1, l2] = this.pickedCurves().sort((a, b) => Number(b.id.startsWith(LINKED)) - Number(a.id.startsWith(LINKED)));
+          const edges = [...this.selected].filter((id) => this.edgePicks.has(id)).length;
           let typed: string | null = null;
           const had = l1 && l2 ? this.constraints.find((c) => c.type === "dim" && c.prop === "angle" && c.curves?.length === 2 && c.curves.includes(l1.id) && c.curves.includes(l2.id))?.expr : undefined;
           const angle: PanelItem[] =
@@ -2410,7 +2528,7 @@ export class SketchTool implements Tool {
               : [];
           if (selCount === 2 && l1?.kind === "line" && l2?.kind === "line") this.showAngleBox(l1, l2);
           return ui.showPanel({
-            title: `${selCount} curves`,
+            title: edges ? `${selCount} picked` : `${selCount} curves`,
             items: [
               ...angle,
               ...this.constraintChips(),
@@ -2598,6 +2716,9 @@ export class SketchTool implements Tool {
       if (hit?.kind === "point" && hit.sketch === this.sketchId) this.app.setHover({ kind: "point", sketch: hit.sketch, entity: hit.entity, p: hit.p });
       else if (hit?.kind === "curve" && hit.sketch === this.sketchId) this.app.setHover({ kind: "curve", sketch: hit.sketch, entity: hit.entity });
       else {
+        // Right on an edge of a body: it lights up - a tap picks it, to size or tie the sketch to (tapEdge).
+        const edge = this.sketchId ? this.app.view.pick(p.x, p.y, { curves: false, profiles: false, planes: false, axes: false, images: false, vertices: false, edgeTolPx: this.edgeReach(p) }) : null;
+        if (edge?.kind === "edge") return this.app.setHover({ kind: "edge", body: edge.body, edge: edge.edge });
         // Inside a closed shape: the shape lights up - a tap picks it (tapRegion), with its arrow.
         const shape = this.sketchId ? this.app.view.pick(p.x, p.y, { curves: false, profiles: true, bodies: false, planes: false, axes: false, images: false, edges: false, vertices: false, edgeTolPx: 0 }) : null;
         this.app.setHover(shape?.kind === "profile" && shape.sketch === this.sketchId ? hitToSel(shape) : null);
@@ -3820,7 +3941,7 @@ export class SketchTool implements Tool {
   private refreshGimbal(): void {
     this.refreshScaleGimbal();
     // Select and Move/Rotate: a gimbal on the selection (drag to move or turn it).
-    const show = (this.kind === "select" || this.kind === "move") && this.phase === "draw" && (this.selected.size > 0 || this.selPts.length > 0) && !this.sdrag;
+    const show = (this.kind === "select" || this.kind === "move") && this.phase === "draw" && (this.selected.size > 0 || this.selPts.length > 0) && !this.onlyEdges && !this.sdrag;
     if (!show) {
       this.gimbal?.dispose();
       this.gimbal = null;
@@ -3886,7 +4007,7 @@ export class SketchTool implements Tool {
       ...(sel.length ? [{ id: "construction", label: cons ? "Regular" : "Construction", icon: cons ? "line" : "lineDashed", run: () => this.toggleConstruction() } as ToolItem] : []),
       ...constraints,
       // One line picked: a variable made of its length (as the fx in its length box does), a tap away.
-      ...(this.kind === "select" && sel.length === 1 && sel[0].kind === "line" && !this.selPts.length ? [{ id: "variable", label: "Variable", icon: "variable", run: () => void this.lengthToVariable() } as ToolItem] : []),
+      ...(this.kind === "select" && this.selected.size === 1 && sel.length === 1 && sel[0].kind === "line" && !this.selPts.length ? [{ id: "variable", label: "Variable", icon: "variable", run: () => void this.lengthToVariable() } as ToolItem] : []),
       { id: "delete", label: "Delete", icon: "trash", run: () => this.deleteSelected() },
     ];
     this.quick = QuickActions.show(this.app.view, sel.length ? "curve" : "point", items, at, { gap: 110 });
@@ -6251,6 +6372,21 @@ export class SketchTool implements Tool {
   private commit(entities: SketchEntity[], constraints: SketchConstraint[] = this.constraints, follow: EdgeLink[] = [], fills: SketchFill[] | undefined = this.sketch?.fills, repeats: SketchRepeat[] | undefined = this.sketch?.repeats): void {
     // (A pattern that follows a count, all its originals deleted: it is no more - its copies stay as plain curves.)
     if (repeats?.length) repeats = notedOut(repeats.filter((r) => r.src.some((id) => entities.some((e) => e.id === id))), this.entities, entities);
+    // Body edges picked: one that a constraint names now comes into the sketch, following its edge; the others stay out.
+    if (this.edgePicks.size) {
+      const named = new Set(constraints.flatMap(refsOf));
+      const own = new Set(this.entities.map((e) => e.id));
+      for (const [id, k] of this.edgePicks) {
+        if (own.has(id)) continue;
+        const there = entities.some((e) => e.id === id);
+        if (!named.has(id)) {
+          if (there) entities = entities.filter((e) => e.id !== id);
+          continue;
+        }
+        if (!there) entities = [...entities, k.e];
+        follow = [...follow, k.link];
+      }
+    }
     const also = this.alsoFeatures;
     this.alsoFeatures = null;
     // The shapes change: a picked region's arrow would point at the old one.
@@ -6869,6 +7005,10 @@ export class SketchTool implements Tool {
     }
     // Inside a closed shape and not right on its outline (a finger's reach is
     // wide - half of it): the shape itself, with its extrude arrow.
+    // Right on an edge of a body, with no curve of the sketch there: that edge, to size or tie the sketch to. (Something
+    // picked already, it is the second of the two: a finger's whole reach.)
+    const reach = { ...p, tol: this.edgeReach(p) };
+    if (this.kind === "select" && !this.curveAt(reach) && this.tapEdge(reach, count)) return;
     if (this.kind === "select" && count < 2 && !p.shift && !this.curveAt({ ...p, tol: p.tol * 0.5 }) && this.tapRegion(p)) return;
     const c = this.curveAt(p);
     // A text that can be opened again, tapped on its outline: its window. (Inside a letter: that letter's shape, as
@@ -7068,7 +7208,10 @@ export class SketchTool implements Tool {
     // whenever it is rebuilt, and they went out the moment the edge's guide came in.)
     if (!this.sketchId) return void (this.offsetLit.length && this.app.setSelection(this.offsetLit));
     this.app.setSelection([
-      ...[...this.selected].map((entity) => ({ kind: "curve" as const, sketch: this.sketchId!, entity })),
+      ...[...this.selected].map((entity) => {
+        const k = this.edgePicks.get(entity);
+        return k && !this.entities.some((e) => e.id === entity) ? { kind: "edge" as const, body: k.body, edge: k.edge } : { kind: "curve" as const, sketch: this.sketchId!, entity };
+      }),
       ...this.selPts.map((r) => ({ kind: "point" as const, sketch: this.sketchId!, entity: r.e, p: r.p })),
       ...this.offsetPicked().map((entity) => ({ kind: "curve" as const, sketch: this.sketchId!, entity })),
       ...this.offsetLit,
@@ -8331,6 +8474,8 @@ export class SketchTool implements Tool {
   private showSizePanel(): void {
     const id = [...this.selected][0];
     if (id?.startsWith("lnk-")) return this.showLinkPanel(id);
+    // (A body's edge alone: nothing of it to change here - what to do with it is in the guide's line.)
+    if (id && this.onlyEdges) return this.app.ui.showPanel({ title: "Edge of a body", items: [], onDone: () => this.clearSelection() });
     if (id?.startsWith(LINKED) && this.sketch?.links?.some((l) => l.id === id)) return this.showFollowPanel(id);
 
     let e = this.entities.find((x) => x.id === id);
