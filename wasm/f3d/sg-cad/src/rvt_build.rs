@@ -545,9 +545,11 @@ fn slopes(b: &Building, s: &Slab) -> Result<Vec<(P3, f64, f64)>, String> {
 /// A footprint roof: its footprint between its slopes' lower and upper planes (the roof's lower surface is the
 /// lowest of the lower planes, its upper the lowest of the upper ones). Made a piece per lower plane - the part of the
 /// footprint where that plane is the lowest - the pieces meeting without faces between them.
-pub fn roof(b: &Building, s: &Slab, notes: &mut Vec<String>) -> Option<Mesh> {
+pub fn roof(model: &Model, b: &Building, s: &Slab, notes: &mut Vec<String>) -> Option<Mesh> {
+    if let Some(ext) = s.extrusion.filter(|_| s.class.contains("Roof")) {
+        return match extrusion_roof(model, b, s, ext) { Ok(m) => Some(m), Err(why) => { notes.push(format!("roof {}: {why}", s.id)); None } };
+    }
     if !(s.class == "ProfileRoof" || s.class == "Roof") { return None; }
-    if s.extrusion.is_some() { notes.push(format!("roof {}: an extrusion roof is not built from its parameters", s.id)); return None; }
     if s.shape_edited { notes.push(format!("roof {}: its shape is edited (points moved), which is not read", s.id)); return None; }
     let rings = rings_of(s);
     if rings.is_empty() { return None; }
@@ -578,6 +580,53 @@ pub fn roof(b: &Building, s: &Slab, notes: &mut Vec<String>) -> Option<Mesh> {
     if list.len() > 1 { notes.push(format!("roof of {} slopes", list.len())); }
     if out.1.is_empty() { return None; }
     Some(outward(out))
+}
+
+/// An extrusion roof: its open profile (in an upright plane) thickened by its type's width under it - square to the
+/// profile, the joins mitred, the ends square - and run between its extents along the plane's normal, to the side its
+/// stored box lies on.
+fn extrusion_roof(model: &Model, b: &Building, s: &Slab, ext: [f64; 2]) -> Result<Mesh, String> {
+    let mut pts: Vec<P3> = Vec::new();
+    for c in s.loops.iter().flatten() { for q in along(c) { if pts.last().is_none_or(|p| dot(sub(*p, q), sub(*p, q)).sqrt() > 1e-9) { pts.push(q); } } }
+    if pts.len() < 2 { return Err("its profile did not read".into()); }
+    let t = s.type_id.and_then(|t| b.width(t)).ok_or("its type's thickness is not known")?;
+    let (p0, pn) = (pts[0], pts[pts.len() - 1]);
+    let u = unit([pn[0] - p0[0], pn[1] - p0[1], 0.0]).ok_or("its profile runs straight up")?;
+    let mut n = [-u[1], u[0], 0.0];
+    if pts.iter().any(|p| dot(sub(*p, p0), n).abs() > 1e-6) { return Err("its profile is not in one upright plane".into()); }
+    // (The side its extents run to: the side its box lies on.)
+    if let Some(bx) = model.element(s.id).and_then(|e| e.bbox) {
+        let c = [(bx[0] + bx[3]) / 2.0, (bx[1] + bx[4]) / 2.0, (bx[2] + bx[5]) / 2.0];
+        let mid = (ext[0] + ext[1]) / 2.0;
+        if dot(sub(c, p0), n) * mid < 0.0 { n = [-n[0], -n[1], 0.0]; }
+    }
+    let flat: Vec<[f64; 2]> = pts.iter().map(|p| [dot(sub(*p, p0), u), p[2] - p0[2]]).collect();
+    // Each piece's normal down (square to it, below it); a piece straight up has none.
+    let mut down: Vec<[f64; 2]> = Vec::new();
+    for k in 0..flat.len() - 1 {
+        let (a, c) = (flat[k], flat[k + 1]);
+        let l = (c[0] - a[0]).hypot(c[1] - a[1]);
+        if (c[0] - a[0]).abs() < 1e-9 { return Err("a piece of its profile runs straight up".into()); }
+        let m = [-(c[1] - a[1]) / l, (c[0] - a[0]) / l];
+        down.push(if m[1] < 0.0 { m } else { [-m[0], -m[1]] });
+    }
+    let mut under: Vec<[f64; 2]> = Vec::new();
+    for k in 0..flat.len() {
+        let m = if k == 0 { down[0] } else if k == flat.len() - 1 { down[k - 1] } else {
+            // (Mitred: the two offset lines meet along the bisector, t / cos(half the turn) away.)
+            let (a, c) = (down[k - 1], down[k]);
+            let h = [a[0] + c[0], a[1] + c[1]];
+            let cos = (h[0] * a[0] + h[1] * a[1]) / h[0].hypot(h[1]);
+            if cos < 0.2 { return Err("its profile turns too sharply to thicken".into()); }
+            [h[0] / h[0].hypot(h[1]) / cos, h[1] / h[0].hypot(h[1]) / cos]
+        };
+        under.push([flat[k][0] + m[0] * t, flat[k][1] + m[1] * t]);
+    }
+    let mut ring = flat.clone();
+    ring.extend(under.iter().rev());
+    let m = prism(&[vec![ring]], p0, u, [0.0, 0.0, 1.0], n, ext[0].min(ext[1]), ext[0].max(ext[1]));
+    if m.1.is_empty() { return Err("its profile makes nothing".into()); }
+    Ok(outward(m))
 }
 
 /// A slab's loops as rings of points (feet, plan), the outer (the largest) first.

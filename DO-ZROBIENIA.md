@@ -711,8 +711,13 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   płytsza niż ściana – zostawiona z komunikatem. rvt20.test 38/38, cad19 50/50, przeglądarka rvt20 5/5.
   (Własne testy czytnika w Rust nie kompilują się – brak paczki mitcad_test_time z repozytorium czytnika; tak było
   wcześniej.)
-- Zostało: dachy
-  wyciągane (extrusion roof), schody, balustrady, ściany kurtynowe i same rodziny (meble, drzwi, okna) bez geometrii
+- [x] 25.12: **dachy wyciągane** (extrusion roof): otwarty profil w pionowej płaszczyźnie pogrubiony o grubość typu pod
+  nim – prostopadle do profilu, połączenia na ukos, końce prostopadłe – i wyciągnięty między zakresami wzdłuż normalnej,
+  na tę stronę, po której leży zapisany obrys elementu (jak w opisie czytnika). Założenie bez prawdziwej próbki: grubość
+  liczona prostopadle do profilu (nie pionowo). W curved.rvt dach dwuspadowy 10 ft szeroki, 8 ft długi: 43,7214 ft³
+  zgodnie z rachunkiem co do 1e-5, obrys po właściwej stronie. Profil nie w jednej pionowej płaszczyźnie albo z pionowym
+  odcinkiem – komunikat. rvt20.test 40/40, przeglądarka rvt20 5/5, cad19 50/50.
+- Zostało: schody, balustrady, ściany kurtynowe i same rodziny (meble, drzwi, okna) bez geometrii
   w pliku – policzone jako „znane tylko jako prostopadłościan obrysu”.
 - Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.
 - Elementy przychodzą jako siatki (nie bryły dokładne); linki do innych plików .rvt pominięte.

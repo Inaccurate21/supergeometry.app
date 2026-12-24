@@ -741,6 +741,10 @@ pub mod building {
     pub const WINDOW_F: i64 = 56;
     pub const NICHE_TYPE: i64 = 57;
     pub const NICHE_G: i64 = 58;
+    /// (superGeometry) [`curved`]'s extrusion roof: a gable profile in the
+    /// plane y = 0 from x 50 to 60 (eaves 10 ft up, ridge 12.5), run 8 ft
+    /// along y.
+    pub const ROOF_X: i64 = 59;
     /// The house's element table's ids: the project's and its own.
     pub const HOUSE: [i64; 7] = [
         ROOF_TYPE,
@@ -790,6 +794,8 @@ pub mod building {
         edge: u16,
         edge_loop: u16,
         geometry: u16,
+        extrusion_roof: u16,
+        roof_helper: u16,
     }
 
     /// A container of owned pointers.
@@ -977,6 +983,18 @@ pub mod building {
             Some(roof_base),
             &[("m_curveLoops", word(POINTERS))],
         );
+        // (superGeometry) An extrusion roof: its open profile in its helper
+        // cell's loop, its extents along the profile plane's normal.
+        let extrusion_roof = w.class(
+            "ExtrusionRoof",
+            Some(roof_base),
+            &[("m_cellList", word(OWNED)), ("m_extrusionDepth", array(F64, 2))],
+        );
+        let roof_helper = w.class(
+            "RoofExtrusionHelper",
+            None,
+            &[("m_pCurveLoops", word(POINTERS))],
+        );
         // (superGeometry: and its first loop, for a body's faces.)
         let face = w.class(
             "Face",
@@ -1139,6 +1157,8 @@ pub mod building {
             edge,
             edge_loop,
             geometry,
+            extrusion_roof,
+            roof_helper,
         };
         (w.finish(), tags)
     }
@@ -1703,7 +1723,20 @@ pub mod building {
             ]);
         }
         if curved {
-            declared.extend([WALL_D, DOOR_D, FLOOR_E, WALL_E, WALL_F, VOID_TYPE, WINDOW_F, NICHE_TYPE, NICHE_G]);
+            declared.extend([WALL_D, DOOR_D, FLOOR_E, WALL_E, WALL_F, VOID_TYPE, WINDOW_F, NICHE_TYPE, NICHE_G, ROOF_X]);
+            let mut xr = Bytes::new(8, t.extrusion_roof);
+            element(&mut xr, &t, false, ROOF_X, LEVEL_GROUND);
+            xr.id(ROOF_TYPE).u32(0).pointer(t.cells).f64s(&[0.0, 8.0]);
+            xr.u32(1).pointer(t.roof_helper);
+            xr.u32(1).pointer(t.curve_loop);
+            xr.u32(2).pointer(t.line).pointer(t.line);
+            line3(&mut xr, [50.0, 0.0, 10.0], [55.0, 0.0, 12.5]);
+            line3(&mut xr, [55.0, 0.0, 12.5], [60.0, 0.0, 10.0]);
+            records.push((
+                ROOF_X,
+                header(&t, crate::categories::OST_ROOFS, t.extrusion_roof, Some([49.8, 0.0, 9.4, 60.2, 8.0, 12.5])),
+                xr.out,
+            ));
             // A straight wall along x at y = 10 from x 30 to 40, and a window in it whose type has no cut loops,
             // only void geometry: a box 3 ft wide, from 3 to 6 ft up, 2 ft through (the wall half a foot thick).
             records.extend([

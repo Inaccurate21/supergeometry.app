@@ -107,6 +107,16 @@ check("…door and window themselves (only their boxes known) left out and count
   const voided = by(c, 54);
   check("…the window cut by its type's void geometry: 45.5 ft³", !!voided && near(vol(voided.triangles), 45.5 * FT ** 3, 1e-5), show(c));
   check("…closed and facing out, the window's corners at x 33.5 and 36.5 ft, 3 and 6 ft up", !!voided && closed(voided.triangles) && vol(voided.triangles) > 0 && [[33.5, 3], [36.5, 3], [33.5, 6], [36.5, 6]].every(([x, z]) => { const t = voided.triangles; for (let i = 0; i < t.length; i += 3) if (Math.abs(t[i] - x * FT) < 0.01 && Math.abs(t[i + 2] - z * FT) < 0.01) return true; return false; }), show(c));
+  // An extrusion roof: a gable profile in the plane y = 0, x 50 to 60, eaves 10 ft up, ridge 12.5 (each slope 1 in 2,
+  // L = √31.25 ft along), half a foot thick under it (square to it, mitred at the ridge), run 8 ft along y. Its end
+  // section: t · (2L − t · tan(φ/2)), φ the turn at the ridge = 2·atan(1/2): 0.5 · (2√31.25 − 0.25) ft², × 8 ft.
+  const xr = by(c, 59);
+  const xrWant = 0.5 * (2 * Math.sqrt(31.25) - 0.5 * 0.5) * 8 * FT ** 3;
+  check(`…the extrusion roof: ${(vol(xr?.triangles ?? new Float32Array()) / FT ** 3).toFixed(4)} ft³ of ${(xrWant / FT ** 3).toFixed(4)}`, !!xr && near(vol(xr.triangles), xrWant, 1e-5), show(c));
+  // Its box: y 0 to 8 (the side its stored box lies on); its lowest points the eaves' under-corners, half a foot square
+  // to the slope below them: 10 − 0.5 · cos(atan ½).
+  const xrBox = xr ? box(xr.triangles) : [];
+  check("…on the side its box lies (y 0 to 8), from the eaves' under-corner to the ridge, closed and facing out", !!xr && closed(xr.triangles) && vol(xr.triangles) > 0 && Math.abs(xrBox[1]) < 0.01 && Math.abs(xrBox[4] - 8 * FT) < 0.01 && Math.abs(xrBox[5] - 12.5 * FT) < 0.01 && Math.abs(xrBox[2] - (10 - 0.5 * Math.cos(Math.atan(0.5))) * FT) < 0.01, JSON.stringify(xrBox));
   check("…the niche's void, not through the wall, left and said", c.notes.includes("insert 58 in wall 54: its type's void geometry does not reach through the wall"), show(c));
   // A platform 10 × 5 ft, its top 2 ft up, and a wall along its middle from the ground level, its base attached to the
   // platform: standing on it, 2 to 10 ft - 10 · 0.5 · 8 = 40 ft³; the platform 10 · 5 · 0.5 = 25 ft³.
