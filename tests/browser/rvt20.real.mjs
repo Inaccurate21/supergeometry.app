@@ -65,15 +65,31 @@ await t.step(3, "Insert file, small.rfa (a family with no shape the file keeps):
   return s;
 });
 
-await t.step(4, "Insert file, house.rvt: a wall more (four bodies), roof, door and window told as left out", async () => {
+// (Changed 25.12, adapting to the deliberate change of 24.12 - the gable wall cut under the roof with its door cut out,
+// the roof built: five bodies, the gable wall 58.5 ft³ - which this step had not been brought up to.)
+await t.step(4, "Insert file, house.rvt: a wall and the roof more (five bodies), door and window told as left out", async () => {
   await insert(join(DIR, "house.rvt"));
-  await waitBodies(4);
+  await waitBodies(5);
   await idle(page);
   const b = await bodies();
-  check(b.length === 4 && b.some((x) => x.name.endsWith(":45") && near(x.volume, 60 * FT3)), `bodies: ${JSON.stringify(b)}`);
+  check(b.length === 5 && b.some((x) => x.name.endsWith(":45") && near(x.volume, 58.5 * FT3)) && b.some((x) => x.name.endsWith(":44")), `bodies: ${JSON.stringify(b)}`);
   const s = await said();
-  check(/pominięte: 4/.test(s), `said: ${s}`);
+  check(/pominięte: 3/.test(s) && /otwory wycięte w ścianach: 1/.test(s), `said: ${s}`);
   return s;
+});
+
+await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out (six bodies more)", async () => {
+  const n0 = (await bodies()).length;
+  await insert(join(DIR, "curved.rvt"));
+  await waitBodies(n0 + 6);
+  await idle(page);
+  const b = await bodies();
+  const arc = b.filter((x) => x.name.endsWith(":50")).at(-1);
+  const want = (50 * Math.PI - Math.atan(1.5 / 10) * 10 * 7) * FT3;
+  check(!!arc && Math.abs(arc.volume - want) < want * 5e-3, `curved wall: ${JSON.stringify(arc)} of ${want}`);
+  const s = await said();
+  check(/otwory wycięte w ścianach: 2/.test(s), `said: ${s}`);
+  return `${(arc.volume / FT3).toFixed(2)} ft³; ${s}`;
 });
 
 const failed = t.finish(errors);
