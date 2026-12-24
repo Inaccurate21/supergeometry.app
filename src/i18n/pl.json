@@ -10397,4 +10397,5 @@
  "multileaders that could not be read": "multiodnośniki, których nie dało się odczytać",
  "multilines that could not be read": "multilinie, których nie dało się odczytać",
  "sheet views not looking straight down on the drawing (their frames drawn)": "widoki arkusza niepatrzące prosto z góry na rysunek (narysowane ich ramki)",
+ "curves a sheet's view cuts through (left out of the view)": "obiekty przecięte krawędzią widoku arkusza (pominięte w widoku: kreskowania, wymiary i podobne)"
 }
