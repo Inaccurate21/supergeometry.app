@@ -72,7 +72,7 @@ Są **dwie drogi** i obie są opisane w otwartym kodzie.
 | Eksport URDF (robotyka) | SolidCraft | ✗ | niska/średnia |
 | „Wyślij do slicera” jednym kliknięciem (otwiera Bambu/Orca/Prusa/Cura z plikiem) | SolidCraft, MitCad | ✗ (jest eksport 3MF z kolorami) | **wysoka** dla druku; w przeglądarce trudne, na Androidzie przez „udostępnij” |
 | Wiele stołów drukarki zapisanych w projekcie, pakowanie 0/45/90°, kolory → sloty filamentu w 3MF | Kerno | ~ (mamy jeden stół, orientację, nesting do lasera) | wysoka |
-| Symulacja fizyczna „na próbę” (ciała sztywne: upuść części, potrząśnij, silnik RPM, guma/TPU, naprężenie na czerwono, dźwięk zderzeń) | Kerno (Rapier3D) | ~ (23.12: bryły sztywne spadają, obracają się, zderzają, tarcie i odbicia; bez potrząsania, silnika, gumy, dźwięku) | średnia, efektowna |
+| Symulacja fizyczna „na próbę” (ciała sztywne: upuść części, potrząśnij, silnik RPM, guma/TPU, naprężenie na czerwono, dźwięk zderzeń) | Kerno (Rapier3D) | ✓ (23–24.12: bryły sztywne spadają, obracają się, zderzają, tarcie i odbicia; silnik, siły, sprężyny; potrząsanie stołem; guma/TPU z materiału; dźwięk uderzeń; naprężenia – w Wytrzymałości) | średnia, efektowna |
 | Zaokrąglenie/fazka **wierzchołka** (narożnika) z uchwytami odsunięcia | Kerno | ✗ (mamy „Corner setback” przy krawędziach) | średnia |
 | Przełączanie Zaokrąglenie ↔ Fazka w trakcie bez utraty wyboru | Kerno | do sprawdzenia | niska, wygoda |
 | Okno porównania: drugi plik (STEP/IGES/STL/inny projekt) obok, z pomiarem | Kerno | ~ (mamy analizę „Porównaj”) | średnia |

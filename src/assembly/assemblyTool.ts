@@ -20,7 +20,7 @@ import { saveFile } from "../io/save";
 import { across, apply, camTable, driverOf, effective, EXTRA, faceOfRef, turnsFirst, JOINT_NAMES, mirroredSince, mirrorsOf, newJointName, poseWithout, present, propose, solve, threadFor, tree, mul, turn, turnAxis, type Joint, type JointType, type Mat4, type PickLine } from "./joints";
 import { tr } from "../i18n";
 import { traceChart, rigidComponents, type ChartOf } from "./assembly16";
-import { simulate } from "./rigid";
+import { simulate, stuffOf } from "./rigid";
 import { materialOf } from "../bim/materials";
 import { dropDistance, findLimits, momentsOf, rackRatio, rigidJoints, traceCsv, tracePath, type Trace } from "./assembly9";
 
@@ -976,6 +976,15 @@ export class AssemblyTool implements Tool {
   /** Pushes, springs and motors on the parts while they fall (kept while the tool is open). */
   private extras: FallExtra[] = [];
 
+  /** The table shaken (the next fall only): how far to and fro, how often, which way and how long. */
+  private shakeNext = false;
+  private shakeAmp = 5;
+  private shakeFreq = 4;
+  private shakeAxis: "x" | "y" | "z" = "x";
+  private shakeTime = 2;
+  /** Hits heard as the fall plays (off by default: a sound out of nowhere startles). */
+  private hitSound = false;
+
   private dropFree(bouncing = false): void {
     const live = this.liveJoints();
     // (Joints holding while falling: a part whose joints are all hinges or balls swings on them.)
@@ -1055,7 +1064,7 @@ export class AssemblyTool implements Tool {
       }
       const push = this.extras.find((x) => x.kind === "push" && x.body === id) as Extract<FallExtra, { kind: "push" }> | undefined;
       const motor = this.extras.find((x) => x.kind === "motor" && x.body === id) as Extract<FallExtra, { kind: "motor" }> | undefined;
-      return [{ id, positions: P, indices: b.indices, dynamic: loose.has(id), density: densityFor(id), ...(push ? { force: push.force } : {}), ...(motor ? { motor: this.motorLine(id, motor.speed, base, P) } : {}) }];
+      return [{ id, positions: P, indices: b.indices, dynamic: loose.has(id), density: densityFor(id), ...stuffOf(materialOf(doc, id)), ...(push ? { force: push.force } : {}), ...(motor ? { motor: this.motorLine(id, motor.speed, base, P) } : {}) }];
     });
     // Where each part's box is as it starts (for the springs' ends).
     const boxOf = new Map(parts.map((p) => {
@@ -1088,7 +1097,9 @@ export class AssemblyTool implements Tool {
     setTimeout(() => {
       let r: ReturnType<typeof simulate>;
       try {
-        r = simulate(parts, { bounce: this.bounce, friction: this.friction, springs, joints, separate: this.separate, maxTime: this.fallTime });
+        const shake = this.shakeNext ? { axis: (this.shakeAxis === "x" ? [1, 0, 0] : this.shakeAxis === "y" ? [0, 1, 0] : [0, 0, 1]) as Vec3, amplitude: this.shakeAmp, frequency: this.shakeFreq, time: this.shakeTime } : undefined;
+        this.shakeNext = false;
+        r = simulate(parts, { bounce: this.bounce, friction: this.friction, springs, joints, separate: this.separate, maxTime: shake ? Math.max(this.fallTime, shake.time + 2) : this.fallTime, ...(shake ? { shake } : {}) });
       } finally {
         this.app.ui.setStatus(null);
       }
@@ -1173,6 +1184,8 @@ export class AssemblyTool implements Tool {
     if (!moved.length) return this.app.ui.toast(`${tr("The parts rest already")}${note}`);
     const longest = Math.max(...moved.map(([b]) => r.frames.get(b)!.length));
     const t0 = performance.now();
+    // The hits heard as they come (frames are 120 a second, played at that: the run's time is the clock's).
+    if (this.hitSound && r.hits.length) playHits(r.hits);
     const step = () => {
       const i = Math.min(longest - 1, Math.floor(((performance.now() - t0) / 1000) * 120));
       const poses = new Map(base);
@@ -1421,6 +1434,13 @@ export class AssemblyTool implements Tool {
     items.push({ type: "button", label: "Drop loose parts", icon: "move", onClick: () => this.dropFree() });
     // Gravity played out: they fall, bounce and come to rest (Etap 16).
     items.push({ type: "button", label: "Let them fall (bounce)", icon: "play", onClick: () => this.dropFree(true) });
+    // The table shaken to and fro: what is loose on it moves, slides or hops (seen on the table).
+    items.push({ type: "button", label: "Shake the table", icon: "play", onClick: () => ((this.shakeNext = true), this.dropFree(true)) });
+    items.push({ type: "choice", label: "Shake along", options: [{ id: "x", label: "X" }, { id: "y", label: "Y" }, { id: "z", label: "Z (up and down)" }], value: this.shakeAxis, onChange: (id) => ((this.shakeAxis = id as "x" | "y" | "z"), this.render()) });
+    items.push({ type: "slider", label: "Shake: how far", value: this.shakeAmp, min: 1, max: 30, step: 1, show: (v) => `${v} mm`, onInput: (v) => (this.shakeAmp = v) });
+    items.push({ type: "slider", label: "Shake: how often", value: this.shakeFreq, min: 1, max: 20, step: 1, show: (v) => `${v} /s`, onInput: (v) => (this.shakeFreq = v) });
+    items.push({ type: "slider", label: "Shake: how long", value: this.shakeTime, min: 1, max: 10, step: 1, show: (v) => `${v} s`, onInput: (v) => (this.shakeTime = v) });
+    items.push({ type: "toggle", label: "Sound of hits", value: this.hitSound, onChange: (on) => ((this.hitSound = on), this.render()) });
     items.push({ type: "slider", label: "Bounce", value: Math.round(this.bounce * 100), min: 0, max: 90, step: 5, show: (v) => `${v}%`, onInput: (v) => (this.bounce = v / 100) });
     items.push({ type: "slider", label: "Friction", value: Math.round(this.friction * 100), min: 0, max: 100, step: 5, show: (v) => `${v}%`, onInput: (v) => (this.friction = v / 100) });
     items.push({ type: "slider", label: "Longest time", value: this.fallTime, min: 2, max: 60, step: 1, show: (v) => `${v} s`, onInput: (v) => (this.fallTime = v) });
@@ -1497,4 +1517,33 @@ export class AssemblyTool implements Tool {
     ui.setHint(joints.length ? "Drag a part to move it by its joint. Tap a part to change its joint." : "The parts stay where you modelled them. Add a joint to say how two of them move.");
     ui.showPanel({ title: "Assemblies", beta: true, items, onDone: () => this.leave() });
   }
+}
+
+/**
+ * Hits as sound: each a short knock, made here (no sound file), at its time from now - louder for a harder hit
+ * (a fall of 1 m and more: full), a little lower for a slow one. The first 60 at most.
+ */
+function playHits(hits: { time: number; speed: number }[]): void {
+  const Ctx = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) return;
+  const ctx = new Ctx();
+  const start = ctx.currentTime + 0.02;
+  for (const h of hits.slice(0, 60)) {
+    const loud = Math.min(1, h.speed / 4430);
+    if (loud < 0.02) continue;
+    const t = start + h.time;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(180 + 420 * loud, t);
+    osc.frequency.exponentialRampToValueAtTime(90, t + 0.08);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.5 * loud, t + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.1);
+  }
+  const end = (hits[Math.min(hits.length, 60) - 1]?.time ?? 0) + 0.5;
+  setTimeout(() => void ctx.close(), end * 1000);
 }

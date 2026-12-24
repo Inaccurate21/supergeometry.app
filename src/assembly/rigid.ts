@@ -26,6 +26,12 @@ export interface RigidPart {
    * between parts counts: a steel part landing on a plastic one pushes it more than the other way round.
    */
   density?: number;
+  /**
+   * Its own stuff's bounce and grip, over the run's (rubber, TPU: more of both). Where two parts touch, the bouncier
+   * of the two counts and the grip of both together (√(μa·μb)); against the floor, its own with the run's.
+   */
+  bounce?: number;
+  friction?: number;
   /** A steady push on it (N, in the world: x, y, z) - on top of gravity. */
   force?: Vec3;
   /**
@@ -79,6 +85,12 @@ export interface RigidOptions {
   joints?: RigidJoint[];
   /** Parts in each other where they start pushed apart first (the least way out) - else left to each other. */
   separate?: boolean;
+  /**
+   * The table shaken: the floor and the parts that stand still moved to and fro along `axis` by `amplitude` (mm)
+   * `frequency` times a second, for `time` seconds (then still). Played in the table's own frame - the loose parts
+   * feel it as a push A·ω²·sin(ωt) along the axis - so what is shown is how they move on the table.
+   */
+  shake?: { axis: Vec3; amplitude: number; frequency: number; time: number };
 }
 
 export interface RigidResult {
@@ -93,6 +105,16 @@ export interface RigidResult {
   inEachOther: [string, string][];
   /** With `separate`: pairs that were in each other and were pushed apart before the fall. */
   pushedApart: [string, string][];
+  /** Each hit as it happened (a part meeting another or the floor faster than a fall of a millimetre): when (s), which part, how hard (mm/s). */
+  hits: { time: number; part: string; speed: number }[];
+}
+
+/**
+ * A part's bounce and grip from its material: rubbery stuff (an elastomer - TPU, rubber, silicone: stiffness under
+ * 0.1 GPa) springs back and grips (bounce 0.75, grip 1.0); anything else, or no material: the run's own.
+ */
+export function stuffOf(m: { youngs?: number } | undefined): { bounce?: number; friction?: number } {
+  return m?.youngs !== undefined && m.youngs > 0 && m.youngs < 0.1 ? { bounce: 0.75, friction: 1 } : {};
 }
 
 // ---------------------------------------------------------------------------------------------- small vector math
@@ -463,9 +485,14 @@ interface Body {
   R: M3;
   invIw: M3; // in the world, now
   still: number; // seconds still
+  /** Its own bounce and grip (see RigidPart). */
+  e?: number;
+  mu?: number;
 }
 
 interface Contact {
+  /** Its grip (see RigidPart.friction). */
+  mu?: number;
   a: Body;
   b: Body | null; // null: the floor
   p: Vec3;
@@ -645,6 +672,7 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
   const e = Math.max(0, Math.min(0.95, o.bounce ?? 0.4));
   const mu = Math.max(0, Math.min(1.5, o.friction ?? 0.5));
   const g = o.gravity ?? 9810;
+  const shake = o.shake && o.shake.amplitude > 0 && o.shake.frequency > 0 && o.shake.time > 0 && len(o.shake.axis) > 0 ? { ...o.shake, axis: mul(o.shake.axis, 1 / len(o.shake.axis)) } : null;
   const fps = o.fps ?? 120;
   const maxTime = o.maxTime ?? 8;
   const bodies: Body[] = [];
@@ -657,7 +685,7 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
     const shape = new Shape(T, SAMPLES);
     if (o.floor === undefined) floor = Math.min(floor, m.centre[2] + shape.lo[2]);
     const dyn = part.dynamic && !part.motor;
-    const b: Body = { id: part.id, dynamic: dyn, ...(part.motor ? { motor: { origin: part.motor.origin, axis: mul(part.motor.axis, 1 / Math.max(1e-12, len(part.motor.axis))), speed: (part.motor.speed * Math.PI) / 180 } } : {}), shape, start: m.centre, x: [...m.centre], q: [1, 0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], invMass: dyn ? 1 / (m.volume * rho(part)) : 0, invI: dyn ? inv3(m.inertia.map((v) => v * rho(part)) as M3) : [0, 0, 0, 0, 0, 0, 0, 0, 0], R: [1, 0, 0, 0, 1, 0, 0, 0, 1], invIw: [0, 0, 0, 0, 0, 0, 0, 0, 0], still: 0 };
+    const b: Body = { id: part.id, dynamic: dyn, ...(part.motor ? { motor: { origin: part.motor.origin, axis: mul(part.motor.axis, 1 / Math.max(1e-12, len(part.motor.axis))), speed: (part.motor.speed * Math.PI) / 180 } } : {}), shape, start: m.centre, x: [...m.centre], q: [1, 0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], invMass: dyn ? 1 / (m.volume * rho(part)) : 0, invI: dyn ? inv3(m.inertia.map((v) => v * rho(part)) as M3) : [0, 0, 0, 0, 0, 0, 0, 0, 0], R: [1, 0, 0, 0, 1, 0, 0, 0, 1], invIw: [0, 0, 0, 0, 0, 0, 0, 0, 0], still: 0, ...(typeof part.bounce === "number" ? { e: Math.max(0, Math.min(0.95, part.bounce)) } : {}), ...(typeof part.friction === "number" ? { mu: Math.max(0, Math.min(1.5, part.friction)) } : {}) };
     updateWorld(b);
     bodies.push(b);
   }
@@ -743,6 +771,8 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
   // The impulses each contact needed the step before (and that step's length): a resting stack starts each step
   // from them rather than from nothing, and settles instead of jittering.
   let carried = new Map<string, [number, number, number]>();
+  const hits: { time: number; part: string; speed: number }[] = [];
+  const lastHit = new Map<string, number>();
   let lastDt = base;
   while (time < maxTime) {
     // A shorter step when anything moves fast against its own thinness.
@@ -755,6 +785,13 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
     }
     // Gravity.
     for (const b of moving) b.v = add(b.v, [0, 0, -g * dt]);
+    // The table shaken: in its frame, a push the other way to its own speeding up (its move A sin ωt).
+    if (shake && time < shake.time) {
+      const w = 2 * Math.PI * shake.frequency;
+      // (The push over the step taken exactly: ∫ A ω² sin ωt dt.)
+      const dv = shake.amplitude * w * (Math.cos(w * time) - Math.cos(w * (time + dt)));
+      for (const b of moving) b.v = add(b.v, mul(shake.axis, dv));
+    }
     // A part driven by a motor: its speed is the motor's (round its line).
     for (const b of driven) {
       const m = b.motor!;
@@ -816,8 +853,16 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
       const bounceFrom = Math.sqrt(2 * g * 1);
       // (Still apart: it may close the gap this step, no more.)
       const bias = c.depth < 0 ? c.depth / dt : Math.min(300, (0.2 / dt) * Math.max(0, c.depth - SLOP));
-      c.target = c.depth < 0 ? bias : Math.max(vn < -bounceFrom ? -e * vn : 0, bias);
+      // (The bounce and grip of this touch: of the two parts - the floor's being the run's.)
+      const ec = Math.max(c.a.e ?? e, c.b ? (c.b.e ?? e) : e);
+      c.mu = Math.sqrt((c.a.mu ?? mu) * (c.b ? (c.b.mu ?? mu) : mu));
+      c.target = c.depth < 0 ? bias : Math.max(vn < -bounceFrom ? -ec * vn : 0, bias);
       const was = carried.get(c.key);
+      // (A hit: a new touch, coming in fast. One a part every 30 ms at most - a face lands on many points at once.)
+      if (!was && vn < -bounceFrom && c.depth > -1e-6) {
+        const last = lastHit.get(c.a.id) ?? -1;
+        if (time - last > 0.03) (hits.push({ time, part: c.a.id, speed: -vn }), lastHit.set(c.a.id, time));
+      }
       if (was && vn >= -bounceFrom) {
         const k = dt / lastDt;
         (c.jn = was[0] * k), (c.j1 = was[1] * k), (c.j2 = was[2] * k);
@@ -857,7 +902,7 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
         c.jn = jn;
         if (dj) (applyImpulse(c.a, c.ra, mul(c.n, dj)), applyImpulse(c.b, c.rb, mul(c.n, -dj)));
         // Across it: friction, up to the push times the friction.
-        const lim = mu * c.jn;
+        const lim = (c.mu ?? mu) * c.jn;
         for (const [t, k, which] of [[c.t1, c.k1, 1], [c.t2, c.k2, 2]] as [Vec3, number, 1 | 2][]) {
           const r2 = sub(pointSpeed(c.a, c.ra), pointSpeed(c.b, c.rb));
           const vt = dot(r2, t);
@@ -904,8 +949,8 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
       for (const b of [...moving, ...driven]) frames.get(b.id)!.push(poseOf(b));
       nextFrame += 1 / fps;
     }
-    // (A motor never rests: it runs the whole time.)
-    if (!driven.length && moving.every((b) => b.still > 0.35)) {
+    // (A motor never rests: it runs the whole time; nor does anything while the table is shaken.)
+    if (!driven.length && !(shake && time < shake.time) && moving.every((b) => b.still > 0.35)) {
       rested = true;
       break;
     }
@@ -922,7 +967,7 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
     const axis: Vec3 = s > 1e-9 ? [x / s, y / s, z / s] : [0, 0, 1];
     moves.set(b.id, { origin: b.start, axis, angle: (2 * half * 180) / Math.PI, translate: sub(b.x, b.start), matrix: poseOf(b) });
   }
-  return { frames, moves, time, rested, inEachOther, pushedApart };
+  return { frames, moves, time, rested, inEachOther, pushedApart, hits };
 }
 
 function boxesMeet(a: Body, b: Body, margin: number): boolean {

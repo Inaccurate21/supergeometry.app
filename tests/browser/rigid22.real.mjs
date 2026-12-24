@@ -306,6 +306,28 @@ await item(5, "Two boxes in each other: left so (said); Części w sobie na star
   return `in each other 5 mm: „${first.trim()}”; pushed apart: lower ${bstr(l1)}, upper ${bstr(u1)}`;
 });
 
+await item(6, "Potrząśnij stołem (30 mm, 4 razy na sekundę, wzdłuż X): a box on the floor slides on it - kept as a Move step; Polish all through", async () => {
+  const ids0 = await bodyIds();
+  const b0 = await boundsOf(ids0[0]);
+  const n0 = (await doc()).features.length;
+  await assemblies();
+  check(/POTRZĄŚNIJ STOŁEM/i.test(await words()), `no shake button: ${await words()}`);
+  check(/DŹWIĘK UDERZEŃ/i.test(await words()), `no hit sound switch: ${await words()}`);
+  await typeValue(/Potrząsanie: jak daleko/, 30);
+  await click(P(), word(/Potrząśnij stołem/));
+  await sleep(6000);
+  await idle();
+  const en = await english();
+  const f = (await doc()).features.slice(n0).filter((x) => x.type === "transform");
+  const b1 = await boundsOf(ids0[0]);
+  // (A·ω² = 30 · (2π·4)² ≈ 18 950 mm/s², far over what friction holds: it slides.)
+  check(f.length >= 1, `no Move step: ${JSON.stringify((await doc()).features.slice(n0)).slice(0, 300)}`);
+  check(Math.abs(b1.lo[0] - b0.lo[0]) > 1 || Math.abs(b1.lo[1] - b0.lo[1]) > 1, `did not slide: ${bstr(b1)} (was ${bstr(b0)})`);
+  check(/spadł|spoczęł|spoczy/i.test(await toast()), `said: ${await toast()}`);
+  check(!en, `English: ${en}`);
+  return `${bstr(b0)} → ${bstr(b1)} | „${await toast()}”`;
+});
+
 const failed = t.finish([...(D?.errors ?? [])]);
 if (blocked.length) console.log("blocked:", blocked);
 await D?.browser.close();
