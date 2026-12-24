@@ -556,7 +556,9 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const through = ext._type === "AllExtentDefinition" || ext._type === "ThroughAllExtentDefinition";
       const depth = through ? 0 : Number(ext.distance?.value ?? NaN) * CM;
       if (!through && !(depth > 0)) return { refused: `${name}: its extent` };
-      if (head === "countersink" && Math.abs(Number((d.countersinkAngle as F3dParam | undefined)?.value ?? Math.PI / 2) - Math.PI / 2) > 1e-6) return { refused: `${name}: its head` };
+      // (A countersink's cone, as wide across as the file has it: 90° unless said.)
+      const sink = (Number((d.countersinkAngle as F3dParam | undefined)?.value ?? Math.PI / 2) * 180) / Math.PI;
+      if (head === "countersink" && !(sink > 1 && sink < 179)) return { refused: `${name}: its head` };
       // (A thread drawn in it is only drawn; one modelled is not ours.)
       const ti = (d.threadInfo ?? (d.thread as { threadInfo?: unknown } | undefined)?.threadInfo) as { threadPitch?: number; threadDesignation?: string } | undefined;
       if ((d.thread as { isModeled?: boolean } | undefined)?.isModeled) return { refused: `${name}: a modelled thread` };
@@ -584,6 +586,7 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
           head,
           headDiameter: head === "none" ? diameter * 2 : headDiameter,
           headDepth: head === "counterbore" ? headDepth : 0,
+          ...(head === "countersink" && Math.abs(sink - 90) > 1e-6 ? { sinkAngle: sink } : {}),
           ...(!through && tip > 1e-6 ? { tipAngle: tip } : {}),
           ...(d.isTapped && ti?.threadPitch ? { fit: "tap", thread: { name: ti.threadDesignation ?? "", pitch: ti.threadPitch * CM } } : {}),
         } as Feature,

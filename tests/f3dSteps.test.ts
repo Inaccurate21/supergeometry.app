@@ -266,6 +266,11 @@ const upLine: F3dSketchJson = { name: "Path", index: 1, model_frame: { sketch_to
   check("a hole 6 mm across, 10 mm deep, in the top: our hole", !("refused" in r) && r.steps[2].type === "hole" && Math.abs(v[0] - (8000 - Math.PI * 9 * 10)) < 0.5, JSON.stringify(["refused" in r ? r : r.steps[2], v]));
   const cb = await one(base({}), [hole({ holeType: "CounterboreHoleType", counterboreDiameter: { value: 1 }, counterboreDepth: { value: 0.3 }, extentDefinition: { _type: "AllExtentDefinition" } })]);
   const vc = await vol(cb);
+  // A countersink of 82° (an inch screw's): its cone as deep as that angle makes it.
+  const cs = await one(base({}), [hole({ holeType: "CountersinkHoleType", countersinkDiameter: { value: 1 }, countersinkAngle: { value: (82 * Math.PI) / 180 }, extentDefinition: { _type: "AllExtentDefinition" } })]);
+  const vs = await vol(cs);
+  const h = 2 / Math.tan((41 * Math.PI) / 180);
+  check("a countersunk hole of 82° right through: 6 mm through, its cone 10 mm across at the mouth, as deep as 82° makes it", !("refused" in cs) && (cs.steps[2] as any).sinkAngle === 82 && Math.abs(vs[0] - (8000 - Math.PI * 9 * 20 - (Math.PI * h / 3) * (25 + 15 + 9) + Math.PI * 9 * h)) < 0.5, JSON.stringify(["refused" in cs ? cs : cs.steps[2], vs]));
   check("a counterbored hole right through: 6 mm through, 10 mm across 3 mm deep", Math.abs(vc[0] - (8000 - Math.PI * 9 * 17 - Math.PI * 25 * 3)) < 0.5, JSON.stringify(["refused" in cb ? cb : cb.steps[2], vc]));
 }
 {

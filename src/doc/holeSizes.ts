@@ -83,8 +83,11 @@ export function headSizes(f: Pick<HoleFeature, "size" | "diameter">, head: HoleF
   return { headDiameter, headDepth };
 }
 
-/** A countersink's cone: 90° across, so as deep as it is wider (on the radius) than the hole. */
-export const sinkDepth = (f: Pick<HoleFeature, "diameter" | "headDiameter">): number => Math.max(0, (f.headDiameter - f.diameter) / 2);
+/** A countersink's cone: 90° across (or its own angle), so as deep as it is wider (on the radius) than the hole, at 90°. */
+export const sinkDepth = (f: Pick<HoleFeature, "diameter" | "headDiameter" | "sinkAngle">): number => {
+  const a = f.sinkAngle && f.sinkAngle > 1 && f.sinkAngle < 179 ? f.sinkAngle : 90;
+  return Math.max(0, (f.headDiameter - f.diameter) / 2 / Math.tan((a * Math.PI) / 360));
+};
 
 // ------------------------------------------------------------ held from two edges
 

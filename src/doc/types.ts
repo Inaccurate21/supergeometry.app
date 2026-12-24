@@ -1099,6 +1099,8 @@ export interface HoleFeature extends FeatureBase {
   /** The recess for the head: how wide at the mouth, and (a counterbore) how deep. */
   headDiameter: number;
   headDepth: number;
+  /** A countersink's cone: this many degrees across (missing: 90, a metric screw's head). */
+  sinkAngle?: number;
   /** A 45° chamfer round the mouth this big (a plain hole's or a counterbore's rim; missing or 0: none). */
   chamfer?: number;
   /** A blind hole's bottom: the cone a drill leaves, this many degrees across (118 as a twist drill's; missing or 0: flat). */
