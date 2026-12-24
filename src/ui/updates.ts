@@ -25,6 +25,7 @@ export const UPDATES: Update[] = [
     ],
     fixed: [
       "Pattern or Mirror chosen first, then a small hole tapped: the hole is repeated, not the whole body. The sketch it was cut from no longer takes the tap.",
+      "A distance between two long lines of a sketch, or a long line and an edge, is no longer refused.",
     ],
   },
   {
