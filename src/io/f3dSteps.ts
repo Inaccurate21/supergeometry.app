@@ -7,11 +7,31 @@
 // bodies come in instead. Any step we have nothing the same of, and the design comes in as exact bodies: `refused`
 // says which.
 
-import type { AxisRef, EdgeRef, FaceRef, Feature, PathRef, PlaneDef, RegionRef, Vec3 } from "../doc/types";
+import type { AxisRef, EdgeRef, FaceRef, Feature, HoleFrom, PathRef, PlaneDef, RegionRef, Vec3 } from "../doc/types";
+import { distanceFrom } from "../doc/holeSizes";
 import { arrangement, regionRef } from "../sketch/regions";
 import { evalPrim } from "../sketch/curves";
 import { formulaOf, parameterTable, variablesFor, type F3dParam, type F3dParameters, type MadeSketch } from "./f3dSketch";
 import type { Variable } from "../doc/types";
+
+/** An edge as the reader names it: its ends, its middle and its length (cm). */
+interface F3dEdgeJson {
+  kind?: string;
+  start_point?: number[];
+  end_point?: number[];
+  mid_point?: number[];
+  length?: number;
+}
+
+/** A straight edge of the file as ours on `body` (mm): its ends too. Null: not an edge, or not straight. */
+function straightEdge(e: F3dEdgeJson, body: string): { edge: EdgeRef; a: Vec3; b: Vec3 } | null {
+  const [a, b, m] = [e.start_point, e.end_point, e.mid_point];
+  if (e.kind !== "edge" || a?.length !== 3 || b?.length !== 3 || m?.length !== 3 || typeof e.length !== "number") return null;
+  const A = a.map((v) => v * 10) as Vec3, B = b.map((v) => v * 10) as Vec3;
+  const l = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
+  if (!(l > 1e-6) || Math.abs(l - e.length * 10) > 1e-4 * Math.max(1, l)) return null;
+  return { edge: { body, mid: m.map((v) => v * 10) as Vec3, dir: [(B[0] - A[0]) / l, (B[1] - A[1]) / l, (B[2] - A[2]) / l], length: l }, a: A, b: B };
+}
 
 /** A timeline step as the reader gives it (the design's dump: cm, radians). */
 export interface F3dStepJson {
@@ -567,6 +587,23 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const into = dir.map((v) => v / l);
       const face = (await facesOf([{ kind: "face", point_on_face: pos, normal_at_point: into.map((v) => -v) }]))?.[0];
       if (!face) return { refused: `${name}: the face it goes into` };
+      // Held from two straight edges of its face, as the file has it: each its distance (its formula kept).
+      const pos2 = d.holePositionDefinition as { edgeOne?: F3dEdgeJson; edgeTwo?: F3dEdgeJson; offsetOne?: F3dParam; offsetTwo?: F3dParam } | undefined;
+      let from: [HoleFrom, HoleFrom] | undefined;
+      const fromExprs: Record<string, string> = {};
+      if (pos2?.edgeOne && pos2.edgeTwo) {
+        const two = [pos2.edgeOne, pos2.edgeTwo].map((e, i) => {
+          const ref = straightEdge(e, face.body);
+          if (!ref) return null;
+          const dd = distanceFrom({ a: ref.a, b: ref.b }, pos.map((v) => v * CM) as Vec3, face.center, face.normal);
+          if (dd === null) return null;
+          const p = param(i ? pos2.offsetTwo : pos2.offsetOne);
+          const expr = formulaOf(p, known);
+          if (expr) (fromExprs[`from.${i}.d`] = expr), exprs.push(expr);
+          return { edge: ref.edge, d: dd };
+        });
+        if (two[0] && two[1]) from = [two[0], two[1]];
+      }
       const tip = (Number((d.tipAngle as F3dParam | undefined)?.value ?? 0) * 180) / Math.PI;
       const headDiameter = head === "counterbore" ? val("counterboreDiameter") : head === "countersink" ? val("countersinkDiameter") : 0;
       const headDepth = head === "counterbore" ? val("counterboreDepth") : 0;
@@ -587,6 +624,7 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
           headDiameter: head === "none" ? diameter * 2 : headDiameter,
           headDepth: head === "counterbore" ? headDepth : 0,
           ...(head === "countersink" && Math.abs(sink - 90) > 1e-6 ? { sinkAngle: sink } : {}),
+          ...(from ? { from, ...(Object.keys(fromExprs).length ? { exprs: fromExprs } : {}) } : {}),
           ...(!through && tip > 1e-6 ? { tipAngle: tip } : {}),
           ...(d.isTapped && ti?.threadPitch ? { fit: "tap", thread: { name: ti.threadDesignation ?? "", pitch: ti.threadPitch * CM } } : {}),
         } as Feature,

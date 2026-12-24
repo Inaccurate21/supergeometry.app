@@ -266,6 +266,21 @@ const upLine: F3dSketchJson = { name: "Path", index: 1, model_frame: { sketch_to
   check("a hole 6 mm across, 10 mm deep, in the top: our hole", !("refused" in r) && r.steps[2].type === "hole" && Math.abs(v[0] - (8000 - Math.PI * 9 * 10)) < 0.5, JSON.stringify(["refused" in r ? r : r.steps[2], v]));
   const cb = await one(base({}), [hole({ holeType: "CounterboreHoleType", counterboreDiameter: { value: 1 }, counterboreDepth: { value: 0.3 }, extentDefinition: { _type: "AllExtentDefinition" } })]);
   const vc = await vol(cb);
+  // Held 10 mm from two edges of the top (by the formula height / 2): our hole held from those edges; moved to 5 mm
+  // from each, it is cut there.
+  const edge = (a: number[], b: number[]) => ({ kind: "edge", start_point: a, end_point: b, mid_point: a.map((v, i) => (v + b[i]) / 2), length: Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) });
+  const off = { name: "d9", expression: "height / 2", value: 1 };
+  const held = await one(base({}), [hole({ holePositionDefinition: { _type: "PlaneAndOffsetsHolePositionDefinition", edgeOne: edge([0, 0, 2], [2, 0, 2]), edgeTwo: edge([0, 0, 2], [0, -2, 2]), offsetOne: off, offsetTwo: off } })]);
+  const hf = "refused" in held ? null : (held.steps[2] as any);
+  const vh = await vol(held);
+  check("a hole held from two edges of its face: ours, 10 mm from each, by the formula", !!hf?.from && Math.abs(hf.from[0].d - 10) < 1e-6 && Math.abs(hf.from[1].d - 10) < 1e-6 && hf.exprs?.["from.0.d"] === "height / 2" && hf.exprs?.["from.1.d"] === "height / 2" && Math.abs(vh[0] - (8000 - Math.PI * 9 * 10)) < 0.5, JSON.stringify([hf, vh]));
+  if (hf) {
+    const moved = structuredClone(held.steps) as any[];
+    moved[2].from[0].d = 5;
+    moved[2].from[1].d = 5;
+    const wall = await facesAt(moved, [{ at: [5, -2, 15], normal: [0, -1, 0] }, { at: [10, -7, 15], normal: [0, -1, 0] }]);
+    check("its distances made 5 mm: the hole is cut 5 mm from each edge, not where it was", !!wall[0] && !wall[1], JSON.stringify(wall));
+  }
   // A countersink of 82° (an inch screw's): its cone as deep as that angle makes it.
   const cs = await one(base({}), [hole({ holeType: "CountersinkHoleType", countersinkDiameter: { value: 1 }, countersinkAngle: { value: (82 * Math.PI) / 180 }, extentDefinition: { _type: "AllExtentDefinition" } })]);
   const vs = await vol(cs);
