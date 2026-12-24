@@ -736,8 +736,16 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   stopnic i podstopnic (2,52 ft³) – zgodnie z rachunkiem. Komunikat w aplikacji: „ściany, stropy, dachy i schody
   zbudowane z wymiarów”. rvt20.test 51/51, przeglądarka rvt20 5/5, cad19 50/50.
   Przyjęte bez prawdziwej próbki: wysokości biegu od poziomu elementu, linia podstopnicy = jej przód.
-- Zostało: biegi spiralne i biegi o nierównoległych liniach podstopnic (komunikat), policzki/belki schodów, balustrady,
-  ściany kurtynowe i same rodziny (meble, drzwi, okna) bez geometrii w pliku – policzone jako „znane tylko jako
+- [x] 26.12: **poręcze (pochwyty, poręcze górne) bez zapisanej geometrii**: profil rodziny profilu (własny poręczy albo
+  jej typu; obrys z otworami) przeciągnięty wzdłuż jej ścieżki 3D – oś x profilu w poprzek w lewo, początek profilu na
+  ścieżce, na załamaniach cięcie na ukos w płaszczyźnie dwusiecznej, końce zamknięte (ścieżka zamknięta – bez końców).
+  W curved.rvt poręcz z rury prostokątnej z otworem wzdłuż schodów, spocznika i za róg: pole profilu × długość ścieżki
+  co do 5e-5. Komunikat: „ściany, stropy, dachy, schody i poręcze zbudowane z wymiarów”. rvt20.test 54/54, przeglądarka
+  5/5, cad19 50/50. Przyjęte bez prawdziwej próbki: położenie profilu względem ścieżki (początek na ścieżce, oś y do
+  góry); ścieżka z kilku pętli – budowana pierwsza (komunikat); łączenie zaokrąglone z typu – na razie na ukos.
+- Zostało: biegi spiralne i biegi o nierównoległych liniach podstopnic (komunikat), policzki/belki schodów, tralki
+  i słupki balustrad (rodziny bez geometrii), listwy ścian i krawędzie stropów (ten sam przeciąg profilu, inne
+  położenie), ściany kurtynowe i same rodziny (meble, drzwi, okna) bez geometrii w pliku – policzone jako „znane tylko jako
   prostopadłościan obrysu”.
 - Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.
 - Elementy przychodzą jako siatki (nie bryły dokładne); linki do innych plików .rvt pominięte.

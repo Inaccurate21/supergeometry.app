@@ -10532,7 +10532,7 @@
  "XT (binary)": "XT (binarny)",
  "the XT file couldn't be written: {0}": "nie udało się zapisać pliku XT: {0}",
  "only solids can go into an XT file - this body is a surface or a mesh": "do pliku XT mogą trafić tylko bryły – to ciało jest powierzchnią albo siatką",
- "walls, floors, roofs and stairs built from their dimensions: {0}": "ściany, stropy, dachy i schody zbudowane z wymiarów: {0}",
+ "walls, floors, roofs, stairs and rails built from their dimensions: {0}": "ściany, stropy, dachy, schody i poręcze zbudowane z wymiarów: {0}",
  "thick steady air: the pressure drop is an estimate": "gęste, spokojne powietrze: spadek ciśnienia to szacunek",
  "Tap the face of the opening the fan sits in.": "Stuknij ścianę otworu, w którym siedzi wentylator.",
  "Tap the faces of the part's openings: where the air comes in, where it leaves.": "Stuknij ściany otworów części: gdzie powietrze wchodzi i gdzie wychodzi.",

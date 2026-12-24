@@ -288,7 +288,8 @@ fn read_rvt(f: &Files, got: &mut Got) {
             let base = e.level.and_then(|l| model.level(l)).map(|l| l.elevation).unwrap_or(0.0);
             let made = b.walls.get(&e.id).and_then(|w| rvt_build::wall(&model, b, w, &mut said)).or_else(|| b.slabs.get(&e.id).and_then(|s| rvt_build::slab(b, s).or_else(|| rvt_build::roof(&model, b, s, &mut said))))
                 .or_else(|| b.stair_runs.get(&e.id).and_then(|r| rvt_build::stair_run(b, r, e.type_id, base, &mut said)))
-                .or_else(|| b.landings.get(&e.id).and_then(|l| rvt_build::landing(b, l, e.type_id, base, &mut said)));
+                .or_else(|| b.landings.get(&e.id).and_then(|l| rvt_build::landing(b, l, e.type_id, base, &mut said)))
+                .or_else(|| b.sweeps.get(&e.id).filter(|s| s.path3d.is_some()).and_then(|s| rvt_build::rail(b, s, &mut said)));
             // (A stair itself: its runs and landings are elements of their own.)
             if made.is_none() && e.class.as_deref() == Some("StairsElement") { got.count("stairs (built as their runs and landings)"); continue; }
             for n in said { if n == "opening cut" { got.count("openings cut"); } else if n.starts_with("roof of ") { got.count("roofs of several slopes"); } else { got.note(n); } }

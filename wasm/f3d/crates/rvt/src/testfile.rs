@@ -771,6 +771,15 @@ pub mod building {
     pub const RUN_B_TYPE: i64 = 71;
     pub const STAIR_B: i64 = 72;
     pub const RUN_B: i64 = 73;
+    /// (superGeometry) [`curved`]'s rail beside the U stair: its path
+    /// (74) from (90, -0.5, 3.625) up to (97, -0.5, 8), on to (101.5, -0.5,
+    /// 8) and round to (101.5, 8, 8); its type (76) names its profile
+    /// family's type (75): a 0.2 × 0.15 ft rectangle about its origin less
+    /// a 0.1 × 0.05 one.
+    pub const PATH_R: i64 = 74;
+    pub const PROFILE_R: i64 = 75;
+    pub const RAIL_TYPE: i64 = 76;
+    pub const RAIL: i64 = 77;
     /// The house's element table's ids: the project's and its own.
     pub const HOUSE: [i64; 7] = [
         ROOF_TYPE,
@@ -829,6 +838,11 @@ pub mod building {
         run: u16,
         tread_info: u16,
         landing: u16,
+        profile_symbol: u16,
+        rail_type: u16,
+        path_provider: u16,
+        rail: u16,
+        path3d: u16,
     }
 
     /// A container of owned pointers.
@@ -1204,7 +1218,35 @@ pub mod building {
                 ("m_oBoundary", word(OWNED)),
             ],
         );
+        // (superGeometry) Rails: a profile family's type with its profile, a
+        // rail type naming it, a 3D path and the rail along it.
+        let profile_symbol = w.class(
+            "ProfileFamilySymbol",
+            Some(family_symbol),
+            &[("m_arrProfileLoops", word(POINTERS))],
+        );
+        let rail_type = w.class(
+            "ContinuousRailType",
+            Some(symbol),
+            &[
+                ("m_profileId", eid()),
+                ("m_defaultContinuousRailJoinType", word(U32)),
+                ("m_filletRadius", word(F64)),
+            ],
+        );
+        let path_provider = w.class("RailPathProvider", None, &[("m_path3dId", eid())]);
+        let rail = w.class(
+            "ContinuousRail",
+            Some(element),
+            &[("m_typeId", eid()), ("m_oPathProvider", word(OWNED))],
+        );
+        let path3d = w.class("Path3d", Some(element), &[("m_curveLoops", word(POINTERS))]);
         let tags = Tags {
+            profile_symbol,
+            rail_type,
+            path_provider,
+            rail,
+            path3d,
             stairs_type,
             run_type,
             landing_type,
@@ -1442,6 +1484,64 @@ pub mod building {
         for i in 0..boundary.len() {
             line_at(&mut b, boundary[i], boundary[(i + 1) % boundary.len()], top);
         }
+        b.out
+    }
+
+    /// (superGeometry) A profile family's type: its loops (each a polygon
+    /// in its xy plane).
+    fn profile_type(t: &Tags, id: i64, name: &str, loops: &[Vec<[f64; 2]>]) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.profile_symbol);
+        element(&mut b, t, false, id, -1);
+        b.pointer(t.symbol_info).u32(0).u32(0).u32(0);
+        b.u32(loops.len() as u32);
+        for _ in loops {
+            b.pointer(t.curve_loop);
+        }
+        b.text(name);
+        for l in loops {
+            b.u32(l.len() as u32);
+            for _ in l {
+                b.pointer(t.line);
+            }
+        }
+        for l in loops {
+            for i in 0..l.len() {
+                line(&mut b, l[i], l[(i + 1) % l.len()]);
+            }
+        }
+        b.out
+    }
+
+    /// (superGeometry) A rail type naming its profile (mitred joins).
+    fn rail_type(t: &Tags, id: i64, name: &str, profile: i64) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.rail_type);
+        element(&mut b, t, false, id, -1);
+        b.pointer(t.symbol_info).id(profile).u32(0).f64s(&[0.0]);
+        b.text(name);
+        b.out
+    }
+
+    /// (superGeometry) A 3D path: one loop of lines through `points`.
+    fn path3d(t: &Tags, id: i64, points: &[[f64; 3]]) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.path3d);
+        element(&mut b, t, false, id, LEVEL_GROUND);
+        b.u32(1).pointer(t.curve_loop);
+        b.u32(points.len() as u32 - 1);
+        for _ in 1..points.len() {
+            b.pointer(t.line);
+        }
+        for i in 1..points.len() {
+            line3(&mut b, points[i - 1], points[i]);
+        }
+        b.out
+    }
+
+    /// (superGeometry) A rail of a type along a 3D path.
+    fn rail(t: &Tags, id: i64, type_id: i64, path: i64) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.rail);
+        element(&mut b, t, false, id, LEVEL_GROUND);
+        b.id(type_id).pointer(t.path_provider);
+        b.id(path);
         b.out
     }
 
@@ -1909,6 +2009,19 @@ pub mod building {
         if curved {
             declared.extend([WALL_D, DOOR_D, FLOOR_E, WALL_E, WALL_F, VOID_TYPE, WINDOW_F, NICHE_TYPE, NICHE_G, ROOF_X, WALL_G, WALL_H, WALL_I]);
             declared.extend([STAIR_TYPE, RUN_TYPE, LANDING_TYPE, STAIR, RUN_1, LANDING_1, RUN_2, STAIR_B_TYPE, RUN_B_TYPE, STAIR_B, RUN_B]);
+            declared.extend([PATH_R, PROFILE_R, RAIL_TYPE, RAIL]);
+            let railing = -2_000_126;
+            let tube = [
+                vec![[-0.1, -0.075], [0.1, -0.075], [0.1, 0.075], [-0.1, 0.075]],
+                vec![[-0.05, -0.025], [-0.05, 0.025], [0.05, 0.025], [0.05, -0.025]],
+            ];
+            let rail_path = [[90.0, -0.5, 3.625], [97.0, -0.5, 8.0], [101.5, -0.5, 8.0], [101.5, 8.0, 8.0]];
+            records.extend([
+                (PATH_R, header(&t, -1, t.path3d, None), path3d(&t, PATH_R, &rail_path)),
+                (PROFILE_R, header(&t, railing, t.profile_symbol, None), profile_type(&t, PROFILE_R, "Tube 2 x 1.5", &tube)),
+                (RAIL_TYPE, header(&t, railing, t.rail_type, None), rail_type(&t, RAIL_TYPE, "Tube Rail", PROFILE_R)),
+                (RAIL, header(&t, railing, t.rail, Some([89.9, -0.6, 3.5, 101.6, 8.0, 8.1])), rail(&t, RAIL, RAIL_TYPE, PATH_R)),
+            ]);
             let (st, runs, lands) = (-2_000_120, -2_000_919, -2_000_920);
             records.extend([
                 (STAIR_TYPE, header(&t, st, t.stairs_type, None), stairs_type(&t, STAIR_TYPE, "Monolithic Stair", RUN_TYPE, LANDING_TYPE)),

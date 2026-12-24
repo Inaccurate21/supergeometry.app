@@ -155,6 +155,17 @@ check("…door and window themselves (only their boxes known) left out and count
   // (34 m out, its volume within 5e-5 as the joints'.)
   check("…stair 72's treads and risers, one solid: 2.52 ft³, from x 109.9 (the first nosing) to 113.68 (the last riser's back)", !!rb && near(vol(rb.triangles), 2.52 * FT ** 3, 5e-5) && boxIs(box(rb.triangles), [109.9 * FT, 0, 0, 113.68 * FT, 3 * FT, 3 * FT]), show(c));
   check("…all closed and facing out; the stairs themselves counted as built by their parts, nothing said", [r1, ld, r2, rb].every((m) => !!m && closed(m.triangles) && vol(m.triangles) > 0) && c.counts["stairs (built as their runs and landings)"] === 2 && !c.notes.some((n) => /stair|landing/.test(n)), show(c));
+  // A rail (26.12): its type's profile - a 0.2 × 0.15 ft rectangle about its origin less a 0.1 × 0.05 one, 0.025 ft² -
+  // swept along its path from (90, -0.5, 3.625) up to (97, -0.5, 8), on to (101.5, -0.5, 8), round to (101.5, 8, 8),
+  // mitred at the bends: the profile's area × the path's length (its centre on the path), √(7² + 4.375²) + 4.5 + 8.5.
+  const rl = by(c, 77);
+  const railWant = 0.025 * (Math.hypot(7, 4.375) + 4.5 + 8.5) * FT ** 3;
+  check(`…the rail along its path, mitred: ${(vol(rl?.triangles ?? new Float32Array()) / FT ** 3).toFixed(5)} ft³ of ${(railWant / FT ** 3).toFixed(5)}`, !!rl && near(vol(rl.triangles), railWant, 5e-5), show(c));
+  // Its box: across the path ±0.1 (y −0.6 to −0.4 along the first pieces, x 101.4 to 101.6 along the last), its top
+  // 0.075 over the path at the landing; at its foot the cap square to the slope.
+  const rb2 = rl ? box(rl.triangles) : [];
+  check("…closed, facing out, beside the stair (y from −0.6), over the landing to 8.075 ft, round the corner to x 101.6", !!rl && closed(rl.triangles) && vol(rl.triangles) > 0 && Math.abs(rb2[1] + 0.6 * FT) < 0.01 && Math.abs(rb2[5] - 8.075 * FT) < 0.01 && Math.abs(rb2[3] - 101.6 * FT) < 0.01 && Math.abs(rb2[4] - 8 * FT) < 0.01, JSON.stringify(rb2));
+  check("…the rail named by its type, nothing said of it", rl?.name === "Ground / Tube Rail:77" && !c.notes.some((n) => /rail/.test(n)), show(c));
   check("…the platform itself: 25 ft³, its top 2 ft up; nothing said of either", !!platform && near(vol(platform.triangles), 25 * FT ** 3, 1e-5) && !c.notes.some((n) => /wall 53|element 52/.test(n)), show(c));
 }
 

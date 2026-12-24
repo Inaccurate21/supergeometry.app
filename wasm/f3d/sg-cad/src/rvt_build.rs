@@ -877,3 +877,91 @@ pub fn landing(b: &Building, l: &bld::Landing, type_id: Option<i64>, base: f64, 
     let top = base + l.top;
     plan_prism(&rings, top, top - thickness).map(outward)
 }
+
+/// A rail (a top rail or handrail: `ContinuousRail`) from its parameters (feet in, mm out): its profile family type's
+/// profile (its own, else its type's) swept along its 3D path - the profile's x across the path to its left (up × the
+/// path's direction), its y square to both, its origin on the path; where the path bends, the profile mitred in the
+/// plane halfway between its pieces; capped at the ends. A closed path's ends mitred to each other. Else why not.
+pub fn rail(b: &Building, s: &bld::Sweep, notes: &mut Vec<String>) -> Option<Mesh> {
+    let profile = s.profile.or_else(|| s.type_id.and_then(|t| b.profile_types.get(&t).copied()));
+    let Some(loops) = profile.and_then(|p| b.symbols.get(&p)).map(|p| &p.profile_loops).filter(|l| !l.is_empty()) else {
+        notes.push(format!("rail {}: its profile is not in the file - left out", s.id));
+        return None;
+    };
+    let Some(path) = s.path3d.and_then(|p| b.paths3d.get(&p)).filter(|p| !p.is_empty()) else {
+        notes.push(format!("rail {}: its path is not in the file - left out", s.id));
+        return None;
+    };
+    if path.len() > 1 { notes.push(format!("rail {}: a path of {} pieces - the first built", s.id, path.len())); }
+    // The profile's rings: the largest its outline (counter-clockwise), the rest holes (clockwise).
+    let mut rings: Vec<Vec<[f64; 2]>> = loops.iter().map(|l| {
+        let mut r: Vec<[f64; 2]> = Vec::new();
+        for c in l { for q in along(c) { let q = [q[0], q[1]]; if r.last().is_none_or(|x| (x[0] - q[0]).hypot(x[1] - q[1]) > 1e-9) { r.push(q); } } }
+        if r.len() > 1 && (r[0][0] - r[r.len() - 1][0]).hypot(r[0][1] - r[r.len() - 1][1]) < 1e-9 { r.pop(); }
+        r
+    }).filter(|r| r.len() >= 3).collect();
+    let signed = |r: &Vec<[f64; 2]>| (0..r.len()).map(|i| { let (a, c) = (r[i], r[(i + 1) % r.len()]); a[0] * c[1] - c[0] * a[1] }).sum::<f64>() / 2.0;
+    rings.sort_by(|x, y| signed(y).abs().total_cmp(&signed(x).abs()));
+    for (k, r) in rings.iter_mut().enumerate() { if (signed(r) > 0.0) != (k == 0) { r.reverse(); } }
+    if rings.is_empty() { notes.push(format!("rail {}: its profile has no area - left out", s.id)); return None; }
+    // The path's points.
+    let mut pts: Vec<P3> = Vec::new();
+    for c in &path[0] { for q in along(c) { if pts.last().is_none_or(|x| dot(sub(*x, q), sub(*x, q)).sqrt() > 1e-9) { pts.push(q); } } }
+    let closed = pts.len() > 2 && dot(sub(pts[0], pts[pts.len() - 1]), sub(pts[0], pts[pts.len() - 1])).sqrt() < 1e-9;
+    if closed { pts.pop(); }
+    let n = pts.len();
+    if n < 2 { notes.push(format!("rail {}: its path has no length - left out", s.id)); return None; }
+    let up = s.up.and_then(unit).unwrap_or([0.0, 0.0, 1.0]);
+    let segs = if closed { n } else { n - 1 };
+    let dir: Vec<P3> = (0..segs).map(|i| unit(sub(pts[(i + 1) % n], pts[i]))).collect::<Option<_>>()?;
+    let frame = |t: P3| -> Option<(P3, P3)> { let x = unit(cross(up, t)).or_else(|| unit(cross([1.0, 0.0, 0.0], t)))?; Some((x, cross(t, x))) };
+    // Each point's section: the profile in the incoming piece's frame, carried along it onto the mitre plane.
+    let mut all: Vec<P3> = Vec::new();
+    for i in 0..n {
+        let (t_in, t_out) = match (closed, i) {
+            (false, 0) => (dir[0], dir[0]),
+            (false, k) if k == n - 1 => (dir[k - 1], dir[k - 1]),
+            (_, k) => (dir[(k + segs - 1) % segs], dir[k % segs]),
+        };
+        let (x, y) = frame(t_in)?;
+        let m = unit([t_in[0] + t_out[0], t_in[1] + t_out[1], t_in[2] + t_out[2]]).unwrap_or(t_in);
+        let along_in = dot(m, t_in);
+        if along_in < 0.1 { notes.push(format!("rail {}: its path turns back on itself - left out", s.id)); return None; }
+        for r in &rings { for p in r {
+            let off = [x[0] * p[0] + y[0] * p[1], x[1] * p[0] + y[1] * p[1], x[2] * p[0] + y[2] * p[1]];
+            let k = -dot(m, off) / along_in;
+            all.push([pts[i][0] + off[0] + t_in[0] * k, pts[i][1] + off[1] + t_in[1] * k, pts[i][2] + off[2] + t_in[2] * k]);
+        } }
+    }
+    let per: usize = rings.iter().map(|r| r.len()).sum();
+    let mut tri: Vec<[u32; 3]> = Vec::new();
+    for i in 0..segs {
+        let (s0, s1) = (i * per, ((i + 1) % n) * per);
+        let mut start = 0;
+        for r in &rings {
+            let l = r.len();
+            for j in 0..l {
+                let (a, c) = (start + j, start + (j + 1) % l);
+                tri.push([(s0 + a) as u32, (s0 + c) as u32, (s1 + c) as u32]);
+                tri.push([(s0 + a) as u32, (s1 + c) as u32, (s1 + a) as u32]);
+            }
+            start += l;
+        }
+    }
+    if !closed {
+        let mut idx: Vec<Vec<u32>> = Vec::new();
+        let mut start = 0u32;
+        for r in &rings { idx.push((start..start + r.len() as u32).collect()); start += r.len() as u32; }
+        let caps = crate::rvt_mesh::triangulate_rings(&all[..per], &idx[0], &idx[1..]);
+        if caps.is_empty() { notes.push(format!("rail {}: its profile could not be filled - left out", s.id)); return None; }
+        // (The first cap facing back along the path, the last forward.)
+        for (base, facing) in [(0usize, [-dir[0][0], -dir[0][1], -dir[0][2]]), ((n - 1) * per, dir[segs - 1])] {
+            for t in &caps {
+                let [a, c, d] = t.map(|k| k as usize + base);
+                let nrm = cross(sub(all[c], all[a]), sub(all[d], all[a]));
+                tri.push(if dot(nrm, facing) >= 0.0 { [a as u32, c as u32, d as u32] } else { [a as u32, d as u32, c as u32] });
+            }
+        }
+    }
+    Some(outward((all, tri)))
+}
