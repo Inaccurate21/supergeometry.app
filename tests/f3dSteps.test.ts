@@ -270,6 +270,18 @@ const upLine: F3dSketchJson = { name: "Path", index: 1, model_frame: { sketch_to
   check("a sweep of a 10 mm circle 30 mm up a sketch line: a rod", v.length === 1 && Math.abs(v[0] - Math.PI * 25 * 30) < 0.5, JSON.stringify(["refused" in r ? r : r.steps.at(-1), v]));
 }
 {
+  // The 10 mm circle 30 mm up the line, a guide rail beside it leaning from 5 to 10 mm off: our rail - a cone cut short.
+  const railed: F3dSketchJson = { ...upLine, points: [...upLine.points, pt("g0", 0.5, 0, { connected: ["g"] }), pt("g1", 1, 3, { connected: ["g"] })], curves: [...upLine.curves, { id: "g", type: "SketchLine", startSketchPoint: "g0", endSketchPoint: "g1" }] };
+  const ks = makeF3dSketches([disc, railed], parameters).sketches;
+  let k = 0;
+  const r = await makeF3dSteps(ks, [{ index: 2, name: "Sweep6", objectType: "SweepFeature", detail: { operation: "NewBodyFeatureOperation", isSolid: true, profile: [{ kind: "profile", sketch_timeline_index: 0 }], _f3d_profile_loops: [{ loops: [{ outer: true, curves: [{ id: "c0" }] }] }], path: [{ _type: "PathEntity", entity: { kind: "sketch_entity", sketch_timeline_index: 1, id: "l0" } }], guideRail: [{ _type: "PathEntity", entity: { kind: "sketch_entity", sketch_timeline_index: 1, id: "g" } }], profileScaling: "SweepProfileScaleOption", distanceOne: { value: 1 }, distanceTwo: { value: 0 }, taperAngle: { value: 0 }, twistAngle: { value: 0 } } }], parameters, (t) => `${t}-${++k}`, facesAt);
+  const v = "refused" in r ? [] : (await bodyHealth(r.steps)).map((b) => b.volume ?? 0);
+  const want = (Math.PI * 30 * (25 + 50 + 100)) / 3;
+  check("a sweep with a guide rail leaning 5 → 10 mm off: our rail, a cone cut short", !("refused" in r) && (r.steps.at(-1) as any).rail?.entities?.[0] === "g" && v.length === 1 && Math.abs(v[0] - want) < want * 0.003, JSON.stringify(["refused" in r ? r : r.steps.at(-1), v, want]));
+  const st = await makeF3dSteps(ks, [{ index: 2, name: "Sweep7", objectType: "SweepFeature", detail: { operation: "NewBodyFeatureOperation", isSolid: true, profile: [{ kind: "profile", sketch_timeline_index: 0 }], _f3d_profile_loops: [{ loops: [{ outer: true, curves: [{ id: "c0" }] }] }], path: [{ _type: "PathEntity", entity: { kind: "sketch_entity", sketch_timeline_index: 1, id: "l0" } }], guideRail: [{ _type: "PathEntity", entity: { kind: "sketch_entity", sketch_timeline_index: 1, id: "g" } }], profileScaling: "SweepProfileStretchOption", distanceOne: { value: 1 }, distanceTwo: { value: 0 }, taperAngle: { value: 0 }, twistAngle: { value: 0 } } }], parameters, (t) => `${t}-${++k}`, facesAt);
+  check("the same rail stretching the profile one way only: not ours, refused", "refused" in st, JSON.stringify(st));
+}
+{
   // A 10 mm square swept 30 mm up the same line, its sides leaning out 5°: our taper - a frustum of squares, 10 → 10 + 2·30·tan 5°.
   const sq: F3dSketchJson = { name: "Square", index: 0, points: [pt("a", -0.5, -0.5, { connected: ["s0", "s3"] }), pt("b", 0.5, -0.5, { connected: ["s0", "s1"] }), pt("c", 0.5, 0.5, { connected: ["s1", "s2"] }), pt("d", -0.5, 0.5, { connected: ["s2", "s3"] })], curves: [["s0", "a", "b"], ["s1", "b", "c"], ["s2", "c", "d"], ["s3", "d", "a"]].map(([id, a, b]) => ({ id, type: "SketchLine", startSketchPoint: a, endSketchPoint: b })) };
   const ks = makeF3dSketches([sq, upLine], parameters).sketches;

@@ -1475,9 +1475,32 @@ export class SweepOp extends FeatureOp<SweepFeature> {
   constructor(app: AppContext, source: ExtrudeSource, existing?: SweepFeature) {
     super(app, { ...app.store.newIdentity("sweep"), type: "sweep", source, path: { kind: "sketch", sketch: "", entities: [] }, mode: "auto", target: targetOf(app, source) }, existing);
     if (existing) this.path = existing.path;
-    this.undoKeeps = ["path"];
+    this.railOn = !!existing?.rail;
+    this.undoKeeps = ["path", "railOn"];
     this.moreRegions = true;
-    this.slots = [pathSlot(app, () => this.path, (p) => ((this.path = p), (this.feature.path = p)))];
+    this.slots = this.makeSlots();
+  }
+
+  /** The guide rail's slot open (the profile grows and shrinks to keep reaching it). */
+  private railOn = false;
+
+  private makeSlots(): Slot[] {
+    const path = this.slots[0] ?? pathSlot(this.app, () => this.path, (p) => ((this.path = p), (this.feature.path = p)));
+    return [path, ...(this.railOn ? [{ ...pathSlot(this.app, () => this.feature.rail ?? null, (p) => (this.feature.rail = pathEmpty(p) ? undefined : p)), label: "Guide rail" }] : [])];
+  }
+
+  protected restored(): void {
+    this.slots = this.makeSlots();
+    if (!this.slots[this.active]) this.active = this.slots.length > 1 ? this.slots.length - 1 : -1;
+  }
+
+  private toggleRail(): void {
+    this.railOn = !this.railOn;
+    if (!this.railOn) this.feature.rail = undefined;
+    this.slots = this.makeSlots();
+    this.active = this.railOn ? this.slots.length - 1 : -1;
+    this.render();
+    this.update();
   }
 
   protected hint(): string {
@@ -1503,6 +1526,8 @@ export class SweepOp extends FeatureOp<SweepFeature> {
       { type: "number", label: "Twist", value: this.feature.twist ?? 0, kind: "angle", expr: this.feature.exprs?.twist, onExpr: (e) => this.setExpr("twist", e), onInput: (v) => ((this.feature.twist = v || undefined), this.update()) },
       // The sides leaning out (in, negative) along the path, any shape: its outline moved out evenly, corners kept sharp.
       { type: "number", label: "Taper along the path", value: this.feature.taper ?? 0, kind: "angle", onInput: (v) => ((this.feature.taper = v || undefined), this.update()) },
+      // A guide rail beside the path: the profile grows and shrinks to keep reaching it.
+      { type: "button", label: this.railOn ? "Remove guide rail" : "Guide rail", icon: this.railOn ? "close" : "sweep", onClick: () => this.toggleRail() },
       {
         type: "choice",
         label: "Profile position",

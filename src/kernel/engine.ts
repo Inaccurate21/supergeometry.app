@@ -2942,7 +2942,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // unturned and the same size all the way: an extrusion, made as one (the
       // sweep's faces looked the same but wouldn't take a chamfer round a
       // gear's teeth that the extrusion's took).
-      const ends = Math.abs(k - 1) < 1e-9 && Math.abs(twist) < 1e-9 && !place && !(typeof f.taper === "number" && Math.abs(f.taper) > 1e-9) ? straightRun(spine) : null;
+      const ends = Math.abs(k - 1) < 1e-9 && Math.abs(twist) < 1e-9 && !place && !(typeof f.taper === "number" && Math.abs(f.taper) > 1e-9) && !f.rail ? straightRun(spine) : null;
       if (ends) {
         const faces = sourceFaces(f.source, ctx);
         const [a, b] = ends;
@@ -2965,6 +2965,17 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const scaled = Math.abs(k - 1) > 1e-9;
       const twisted = Math.abs(twist) > 1e-9;
       const tapered = typeof f.taper === "number" && Math.abs(f.taper) > 1e-9;
+      if (f.rail) {
+        if (scaled || twisted || parallel || tapered) throw new Error("A guide rail goes with neither an End size, a Twist, a Taper nor Orientation parallel - set those back, or take the rail off");
+        const rail = pathWire(f.rail, ctx);
+        const L = spine.edges.reduce((sum, e) => sum + e.length, 0);
+        if (dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, L)) throw new Error("Round a closed path the profile's end meets its start, so a guide rail can't change its size - take the rail off, or leave a gap in the path");
+        if (sharpCorners(spine)) throw new Error("A profile following a guide rail can't get round a sharp corner of the path - round the corner (a small fillet in the path's sketch)");
+        const parts = withHoles(f.source, ctx, (w0) => railSweep(place ? place(w0) : w0, spine, rail, corner));
+        combine(f.id, f.mode, f.target, fuseAll(parts), false, ctx);
+        ctx.sweeps.set(f.id, spine);
+        return;
+      }
       if (tapered) {
         if (scaled || twisted || parallel) throw new Error("A taper goes with neither an End size, a Twist nor Orientation parallel - set those back, or the taper to 0");
         if (Math.abs(f.taper!) >= 89) throw new Error("The taper must be less than 89°");
@@ -9401,6 +9412,80 @@ function looseSheets(shape: Shape3D): Shape3D[] {
     ex.delete();
   }
   return out;
+}
+
+/**
+ * A profile swept along a path, growing and shrinking (the same way all round) to keep reaching a guide rail: at
+ * stations along the path the profile is found where the sweep carries it (swept that far), scaled about the path
+ * there by the rail's distance from the path (in the plane square to it) over that distance at the start, and the
+ * body swept through all of them.
+ */
+function railSweep(wire: Wire, spine: Wire, rail: Wire, corner: "round" | "right"): Shape3D {
+  const oc = getOC();
+  const keep: { delete(): void }[] = [];
+  const k = <T extends { delete(): void }>(x: T): T => (keep.push(x), x);
+  const fail = () => new Error("The profile didn't build along this path with this guide rail - try a smoother path or rail");
+  const mode = (b: InstanceType<typeof oc.BRepOffsetAPI_MakePipeShell>) => {
+    b.SetMode(false);
+    b.SetTransitionMode(corner === "right" ? oc.BRepBuilderAPI_TransitionMode.BRepBuilderAPI_RightCorner : oc.BRepBuilderAPI_TransitionMode.BRepBuilderAPI_RoundCorner);
+  };
+  try {
+    const props = areaProperties(makeFace(wire.clone()));
+    const fromEnd = dist(props.center, spine.endPoint.toTuple() as Vec3) < dist(props.center, spine.startPoint.toTuple() as Vec3);
+    const start = (fromEnd ? spine.endPoint : spine.startPoint).toTuple() as Vec3;
+    const plane = pathNear(spine, start);
+    // (The profile's plane through the path where it starts: the place it is scaled about.)
+    const wp = wirePoints(wire);
+    if (wp.some((p) => Math.abs(dot(sub(p, start), plane.t)) > 1e-4 * (1 + sizeOf(wire as unknown as Shape3D)))) throw new Error("With a guide rail the profile must stand square to the path where it starts - draw it on a plane square to the path there, or set Profile position to Start");
+    const railPts = wirePoints(rail);
+    /** The rail's distance from the path at `p` (tangent `t`): where it crosses the plane square to the path, nearest. */
+    const reach = (p: Vec3, t: Vec3): number => {
+      let best = Infinity;
+      for (let i = 1; i < railPts.length; i++) {
+        const a = dot(sub(railPts[i - 1], p), t);
+        const b = dot(sub(railPts[i], p), t);
+        if ((a > 0 && b > 0) || (a < 0 && b < 0)) continue;
+        const u = Math.abs(a - b) < 1e-15 ? 0 : a / (a - b);
+        const q = add(railPts[i - 1], scale(sub(railPts[i], railPts[i - 1]), u));
+        best = Math.min(best, dist(q, p));
+      }
+      return best;
+    };
+    const d0 = reach(start, plane.t);
+    if (!(d0 > 1e-6) || !Number.isFinite(d0)) throw new Error("The guide rail must pass beside the profile where the path starts (crossing the profile's plane, off the path)");
+    const L = spine.edges.reduce((sum, e) => sum + e.length, 0);
+    const n = Math.min(40, Math.max(8, Math.ceil(L / Math.max(1e-6, d0))));
+    const sections: any[] = [wire.wrapped];
+    for (let i = 1; i <= n; i++) {
+      const part = i === n ? spine : partOfPath(spine, i / n, fromEnd);
+      const b = k(new oc.BRepOffsetAPI_MakePipeShell(part.wrapped));
+      mode(b);
+      b.Add(wire.wrapped, false, false);
+      b.Build();
+      if (!b.IsDone()) throw fail();
+      const at = ((i === n ? (fromEnd ? spine.startPoint : spine.endPoint) : dist(part.startPoint.toTuple() as Vec3, start) < 1e-9 ? part.endPoint : part.startPoint).toTuple()) as Vec3;
+      const here = pathNear(spine, at);
+      const d = reach(at, here.t);
+      if (!Number.isFinite(d)) throw new Error(`The guide rail doesn't reach ${Math.round((i / n) * 100)}% of the way along the path - make the rail run as far as the path`);
+      if (d < 1e-6) throw new Error("The guide rail meets the path, closing the profile to a point - keep the rail off the path");
+      const tr = k(new oc.gp_Trsf());
+      const c = k(new oc.gp_Pnt(at[0], at[1], at[2]));
+      tr.SetScale(c, d / d0);
+      const moved = k(new oc.BRepBuilderAPI_Transform(b.LastShape(), tr, true));
+      sections.push(oc.TopoDS.Wire(moved.Shape()));
+    }
+    const all = k(new oc.BRepOffsetAPI_MakePipeShell(spine.wrapped));
+    mode(all);
+    for (const w of fromEnd ? sections.reverse() : sections) all.Add(w, false, false);
+    all.Build();
+    if (!all.IsDone()) throw fail();
+    all.MakeSolid();
+    const shape = cast(all.Shape());
+    if (!isShape3D(shape) || subShapes(shape, "SOLID").length !== 1 || !shapeValid(shape)) throw fail();
+    return shape;
+  } finally {
+    for (const x of keep) x.delete();
+  }
 }
 
 /**

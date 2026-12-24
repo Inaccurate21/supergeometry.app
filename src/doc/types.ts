@@ -568,6 +568,10 @@ export interface SweepFeature extends FeatureBase {
   /** Degrees the sides lean out along the path (in, negative): the profile's outline moved out by the run times the
    *  angle's tangent - any shape, sharp corners kept sharp, holes closing in as the outline grows. */
   taper?: number;
+  /** A guide rail beside the path: the profile grows and shrinks (the same way all round) to keep reaching it - its
+   *  size at each place along the path the rail's distance there (in the plane square to the path) over its distance
+   *  where the profile stands. */
+  rail?: PathRef;
 }
 
 export interface LoftFeature extends FeatureBase {

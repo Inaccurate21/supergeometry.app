@@ -535,7 +535,12 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       const ops: Record<string, "new" | "join" | "cut" | "intersect"> = { NewBodyFeatureOperation: "new", JoinFeatureOperation: "join", CutFeatureOperation: "cut", IntersectFeatureOperation: "intersect" };
       const mode = ops[String(d.operation)];
       if (!mode) return { refused: `${name}: ${String(d.operation ?? "its operation")}` };
-      if (d.isSolid === false || d.guideRail) return { refused: `${name}: its rails, ends or surface` };
+      if (d.isSolid === false) return { refused: `${name}: its rails, ends or surface` };
+      // A guide rail: ours where the profile is scaled the same way all round to reach it (the file's "scale"); stretched
+      // one way only, or only turned by it, not ours. (No file with a rail to check its words on yet.)
+      const hasRail = Array.isArray(d.guideRail) ? d.guideRail.length > 0 : !!d.guideRail;
+      const rail = hasRail ? pathOf(d.guideRail) : undefined;
+      if (hasRail && (!rail || (d.profileScaling && !/Scale/i.test(String(d.profileScaling))) || /Stretch|NoScal/i.test(String(d.profileScaling ?? "")))) return { refused: `${name}: its rails, ends or surface` };
       const taperRad = Number((d.taperAngle as F3dParam | undefined)?.value ?? 0);
       const reach = Number((d.distanceOne as F3dParam | undefined)?.value ?? 1);
       // (Part of the path, from the profile: ours too; on along it the other way as well, not.)
@@ -579,7 +584,7 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
         if (!(scale > 0)) return { refused: `${name}: a taper closing to a point` };
       }
       const id = newId("sweep");
-      out.push({ at: st.index ?? Infinity, f: { id, name, type: "sweep", source: { kind: "profile", sketch: shapes.sk.id, regions: shapes.regions }, path, mode, ...(Math.abs(twist) > 1e-9 ? { twist } : {}), ...(reach < 1 - 1e-9 ? { reach } : {}), ...(Math.abs(scale - 1) > 1e-12 ? { scale } : {}), ...(taper ? { taper } : {}), ...(d.orientation === "ParallelOrientationType" ? { orientation: "parallel" } : {}) } as Feature });
+      out.push({ at: st.index ?? Infinity, f: { id, name, type: "sweep", source: { kind: "profile", sketch: shapes.sk.id, regions: shapes.regions }, path, mode, ...(Math.abs(twist) > 1e-9 ? { twist } : {}), ...(reach < 1 - 1e-9 ? { reach } : {}), ...(Math.abs(scale - 1) > 1e-12 ? { scale } : {}), ...(taper ? { taper } : {}), ...(rail ? { rail } : {}), ...(d.orientation === "ParallelOrientationType" ? { orientation: "parallel" } : {}) } as Feature });
       // (Its box: round the path's sketch and the profile's - near enough.)
       if (mode === "new") {
         const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
