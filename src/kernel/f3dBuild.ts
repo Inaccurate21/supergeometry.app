@@ -637,19 +637,22 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
   const missing = got.placed.filter((p) => p.body >= got.bodies.length).length;
   // (Each body's paint as the file shows it: see wasm/f3d paint_of.)
   const paints = Array.isArray(got.extra.paint) ? (got.extra.paint as unknown[]) : [];
-  const place = (p: { body: number; path: string; matrix: number[] }, hidden: boolean) => {
+  // (The colour an occurrence a placed body is in gives it, over its own: per row of the placed, and on each hidden one.)
+  const overs = Array.isArray(got.extra.over) ? (got.extra.over as (string | null)[]) : [];
+  const place = (p: { body: number; path: string; matrix: number[]; over?: string | null }, hidden: boolean, over?: string | null) => {
     const b = built[p.body];
     // (An occurrence's placement is a turn and a move: never null here.)
     const shape = cast((placedCopy(b.shape, p.matrix) ?? b.shape) as never) as unknown as { boundingBox: { bounds: [number[], number[]] }; serialize(): string };
     const [lo, hi] = shape.boundingBox.bounds;
     const path = f3dBodyLabel(p.path);
     const paint = (paints[p.body] ?? null) as Paint;
-    const faceColours = paintedFaces(shape, paint, p.matrix);
-    return { shape, solid: b.solid, box: [...lo, ...hi], design: b.design, path, hidden, colour: paint?.colour ?? undefined, faceColours };
+    // (A look given to the occurrence: the whole body in it, faces painted apart too, as the file shows it.)
+    const faceColours = over ? [] : paintedFaces(shape, paint, p.matrix);
+    return { shape, solid: b.solid, box: [...lo, ...hi], design: b.design, path, hidden, colour: over ?? paint?.colour ?? undefined, faceColours };
   };
-  let made = got.placed.filter((p) => p.body < got.bodies.length).map((p) => place(p, false));
+  let made = got.placed.map((p, i) => ({ p, over: overs[i] ?? null })).filter(({ p }) => p.body < got.bodies.length).map(({ p, over }) => place(p, false, over));
   // The bodies the file hides: made too, where they stand, to come in hidden (the whole design there to show).
-  const hiddenMade = (got.hiddenPlaced ?? []).filter((p) => p.body < got.bodies.length).map((p) => place(p, true));
+  const hiddenMade = (got.hiddenPlaced ?? []).filter((p) => p.body < got.bodies.length).map((p) => place(p, true, p.over));
   // Every occurrence where its component was made (not moved) and each body seen once: the timeline's steps, built
   // where they were drawn, give the bodies where they stand (io/insert.ts builds them then).
   const identity = (m: number[]) => m.every((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) < 1e-9);

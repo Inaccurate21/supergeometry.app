@@ -272,9 +272,11 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
           if (!mine) d.variables = [...d.variables, v];
           else if (mine.expr.trim() !== v.expr.trim()) clashes.push(v.name);
         }
-        // (Its bodies' colours as the file shows them, and their faces painted apart.)
-        shapeSteps.forEach((st, i) => {
-          const sh = shapes[i] as F3dPaint;
+        // (Its bodies' colours as the file shows them, and their faces painted apart: of its exact bodies, or of
+        // those its steps build.)
+        const painted: [string, F3dPaint][] = rebuilt ? Object.entries(f3d?.paint ?? {}) : shapeSteps.map((st, i) => [st.id, shapes[i] as F3dPaint]);
+        painted.forEach(([id, sh]) => {
+          const st = { id };
           if (sh.colour) d.colors = { ...d.colors, [st.id]: sh.colour };
           for (const f of sh.faceColours ?? []) {
             const face = { body: st.id, center: f.center, normal: f.normal, area: f.area };
@@ -999,8 +1001,8 @@ export function cadRefusal(notes: string[]): string {
  * An .f3d file's bodies (the exact solids, made by the engine from the file's B-rep), each as BRep text - named
  * after the file, numbered. What could not be made exactly, and bodies left out as hidden, are told.
  */
-type F3dPaint = { colour?: string; faceColours?: { center: [number, number, number]; normal: [number, number, number]; area: number; colour: string }[] };
-async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: ({ name: string; brep: Uint8Array; hidden?: boolean } & F3dPaint)[]; made: MadeSketches; rebuilt?: MadeSteps; why?: string }> {
+export type F3dPaint = { colour?: string; faceColours?: { center: [number, number, number]; normal: [number, number, number]; area: number; colour: string }[] };
+async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: ({ name: string; brep: Uint8Array; hidden?: boolean } & F3dPaint)[]; made: MadeSketches; rebuilt?: MadeSteps; why?: string; paint?: Record<string, F3dPaint> }> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const got = await app.kernel.query<{ bodies: ({ brep: string; solid: boolean; design?: string; path?: string; volume: number; box: number[]; hidden?: boolean } & F3dPaint)[]; notes: string[]; hidden: number; hiddenIn?: number; missing: number; refused?: string; sketches?: F3dSketchJson[]; parameters?: Parameters<typeof makeF3dSketches>[1]; steps?: F3dStepJson[]; atHome?: boolean }>([], "f3d", { bytes });
   if (got.refused) throw new Error(got.refused);
@@ -1029,6 +1031,7 @@ async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: ({ name
   // each step the same, and they build its bodies as it has them.
   let rebuilt: MadeSteps | undefined;
   let why: string | undefined;
+  let paint: Record<string, F3dPaint> | undefined;
   const single = !got.missing && got.bodies.every((b) => !b.design) && (got.atHome ?? got.bodies.every((b) => !b.path && (got.sketches ?? []).every((k) => !k.path)));
   if (single && got.steps?.length && got.bodies.every((b) => b.solid)) {
     const facesAt: FacesAt = (features, spots) => app.kernel.query<(FaceRef | null)[]>(features, "facesAt", { spots });
@@ -1037,11 +1040,37 @@ async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: ({ name
     else {
       app.ui.setStatus(`Building the steps of ${file.name}…`);
       const built = await app.kernel.health(r.steps).catch(() => []);
-      if (sameBodies(built.map((b) => ({ volume: b.volume, box: b.box.flat() })), got.bodies)) rebuilt = r;
+      if (sameBodies(built.map((b) => ({ volume: b.volume, box: b.box.flat() })), got.bodies)) {
+        rebuilt = r;
+        // (Its bodies' colours as the file shows them: each body built here given that of the file's body it is.)
+        paint = rebuiltPaint(built.map((b) => ({ id: b.id, box: b.box.flat() })), got.bodies);
+      }
       else why = "built by our steps, its bodies did not come out as the file has them";
     }
   }
-  return { shapes, made, rebuilt, why };
+  return { shapes, made, rebuilt, why, paint };
+}
+
+/**
+ * The file's bodies' paint for bodies built by its steps: each built body given that of the file's body whose box
+ * is nearest its own (they are the same bodies - see sameBodies), its painted faces then on the built body.
+ */
+export function rebuiltPaint(built: { id: string; box: number[] }[], file: ({ box: number[] } & F3dPaint)[]): Record<string, F3dPaint> {
+  const out: Record<string, F3dPaint> = {};
+  const taken = new Set<number>();
+  for (const b of built) {
+    let best = -1, d = Infinity;
+    file.forEach((f, i) => {
+      if (taken.has(i)) return;
+      const e = f.box.reduce((s, v, k) => s + Math.abs(v - b.box[k]), 0);
+      if (e < d) (d = e), (best = i);
+    });
+    if (best < 0) continue;
+    taken.add(best);
+    const f = file[best];
+    if (f.colour || f.faceColours?.length) out[b.id] = { ...(f.colour ? { colour: f.colour } : {}), ...(f.faceColours?.length ? { faceColours: f.faceColours } : {}) };
+  }
+  return out;
 }
 
 function toBase64(bytes: Uint8Array): string {

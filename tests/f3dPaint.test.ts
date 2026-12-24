@@ -5,6 +5,7 @@
 import opencascade from "replicad-opencascadejs";
 import { makeBaseBox, setOC } from "replicad";
 import { paintedFaces } from "../src/kernel/f3dBuild";
+import { rebuiltPaint } from "../src/io/insert";
 import { check, done } from "./kit";
 
 setOC(await (opencascade as unknown as () => Promise<any>)());
@@ -19,4 +20,13 @@ check("one face painted: the top, where the box stands", got.length === 1 && Mat
 // A point on no face of the body: nothing painted.
 check("a point off the body: nothing painted", paintedFaces(box, { faces: [{ colour: "#ff0000", at: [50, 50, 50], n: [0, 0, 1] }] }, m).length === 0);
 check("no faces painted: none", paintedFaces(box, { colour: "#808080" }, m).length === 0 && paintedFaces(box, null, m).length === 0);
+
+// Built by the file's steps: each body built given the paint of the file's body it is (the nearest box), each once.
+const file = [
+  { box: [0, 0, 0, 10, 10, 10], colour: "#ff0000" },
+  { box: [20, 0, 0, 30, 10, 10], colour: "#00ff00", faceColours: [{ center: [25, 5, 10] as [number, number, number], normal: [0, 0, 1] as [number, number, number], area: 100, colour: "#0000ff" }] },
+  { box: [40, 0, 0, 50, 10, 10] },
+];
+const p = rebuiltPaint([{ id: "b", box: [20, 0, 0, 30, 10, 10.0001] }, { id: "a", box: [0, 0, 0, 10, 10, 10] }, { id: "c", box: [40, 0, 0, 50, 10, 10] }], file);
+check("built by the steps: each body the colour of the file's body it is, its painted face too; one with none, none", p.a?.colour === "#ff0000" && p.b?.colour === "#00ff00" && p.b?.faceColours?.[0].colour === "#0000ff" && !p.c, JSON.stringify(p));
 done();

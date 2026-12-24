@@ -57,7 +57,7 @@ pub fn read_f3d(bytes: Vec<u8>) -> Vec<u8> {
             for i in 0..read.len() {
                 if used[i] { continue; }
                 used[i] = true;
-                place(&read, i, &IDENTITY, "", 0, &mut used, &mut placed);
+                place(&read, i, &IDENTITY, "", 0, &mut used, &mut placed, None);
             }
         }
     }
@@ -110,8 +110,8 @@ pub fn read_f3d(bytes: Vec<u8>) -> Vec<u8> {
     // The root design's other timeline steps (a single design only: in a package, which design a step is of is not said).
     let steps: Vec<Value> = if read.len() == 1 { read[0].design.as_ref().map(|d| d.steps.clone()).unwrap_or_default() } else { Vec::new() };
     // The hidden bodies, where they would stand (each: body index, path, row-major 4 x 4 in mm).
-    let hidden: Vec<Value> = placed.hidden.iter().map(|(i, name, m)| serde_json::json!({ "body": i, "path": name, "matrix": m.to_vec() })).collect();
-    o.str(&serde_json::json!({ "sketches": sketches, "parameters": parameters, "steps": steps, "hidden": hidden, "paint": paints }).to_string());
+    let hidden: Vec<Value> = placed.hidden.iter().zip(&placed.hidden_over).map(|((i, name, m), c)| serde_json::json!({ "body": i, "path": name, "matrix": m.to_vec(), "over": c })).collect();
+    o.str(&serde_json::json!({ "sketches": sketches, "parameters": parameters, "steps": steps, "hidden": hidden, "paint": paints, "over": placed.bodies_over }).to_string());
     o.0
 }
 
@@ -167,6 +167,8 @@ fn mat_mm(v: &Value) -> Option<[f64; 16]> {
 /// One occurrence of the design: its component (object id), its placement in its parent, whether it is on show,
 /// the other design it brings in (by its documents' GUIDs), and its own occurrences.
 struct Occ {
+    /// The occurrence object (what an appearance override names).
+    id: Option<u64>,
     component: Option<u64>,
     name: String,
     at: [f64; 16],
@@ -189,6 +191,10 @@ struct Design {
     steps: Vec<Value>,
     /// Per body (blob, record): its colour as the file shows it, and its faces painted apart (see `paint_of`).
     paint: HashMap<(String, usize), Value>,
+    /// Per occurrence object: the colour of the look it is given over its bodies' own.
+    occ_paint: HashMap<u64, String>,
+    /// Per component: the colour of the look the component itself is given (every occurrence of it).
+    comp_paint: HashMap<u64, String>,
 }
 
 /// What was placed: each body (index, path, where), and each sketch of a placed component once, where its first
@@ -200,9 +206,15 @@ struct Placed {
     hidden: Vec<(u32, String, [f64; 16])>,
     sketches: Vec<(usize, usize, String, [f64; 16])>,
     seen: Vec<(usize, u64)>,
+    /// Per row of `bodies` / `hidden`: the colour an occurrence it is in gives it, over its own (the nearest one's).
+    bodies_over: Vec<Option<String>>,
+    hidden_over: Vec<Option<String>>,
 }
 
 impl Placed {
+    fn put(&mut self, row: (u32, String, [f64; 16]), on: bool, over: Option<&String>) {
+        if on { self.bodies.push(row); self.bodies_over.push(over.cloned()); } else { self.hidden.push(row); self.hidden_over.push(over.cloned()); }
+    }
     /// The sketches of a design's component (None: its root component's, and those of components no occurrence
     /// places), the first time it is placed.
     fn sketches_of(&mut self, docs: &[Doc], i: usize, comp: Option<u64>, placed: &[u64], path: &str, at: &[f64; 16]) {
@@ -232,12 +244,11 @@ struct Doc {
 
 /// Where each body stands: the design's own (root component's) bodies at `at`, each occurrence's component's
 /// bodies where the occurrence puts them, an occurrence of another design of the package by that design's.
-fn place(docs: &[Doc], i: usize, at: &[f64; 16], path: &str, depth: usize, used: &mut [bool], out: &mut Placed) {
+fn place(docs: &[Doc], i: usize, at: &[f64; 16], path: &str, depth: usize, used: &mut [bool], out: &mut Placed, over: Option<&String>) {
     let d = &docs[i];
     let Some(design) = &d.design else {
         for (b, _, name, on) in &d.bodies {
-            let row = (*b, format!("{path}{name}"), *at);
-            if *on { out.bodies.push(row) } else { out.hidden.push(row) }
+            out.put((*b, format!("{path}{name}"), *at), *on, over);
         }
         return;
     };
@@ -251,18 +262,24 @@ fn place(docs: &[Doc], i: usize, at: &[f64; 16], path: &str, depth: usize, used:
     }
     let mut by_occurrence = Vec::new();
     placed_components(&design.occurrences, &mut by_occurrence);
+    // (The whole design given a look: over everything in it that is given none nearer.)
+    let root_over = design.root.and_then(|r| design.comp_paint.get(&r));
+    let over = over.or(root_over);
     for (b, comp, name, on) in &d.bodies {
         let own = match comp { None => true, Some(c) => Some(*c) == design.root || !by_occurrence.contains(c) };
         if !own { continue; }
-        let row = (*b, format!("{path}{name}"), *at);
-        if *on { out.bodies.push(row) } else { out.hidden.push(row) }
+        out.put((*b, format!("{path}{name}"), *at), *on, over);
     }
     out.sketches_of(docs, i, None, &by_occurrence, path, at);
     // (`off`: inside an occurrence the file hides - its bodies come in hidden.)
-    fn walk(docs: &[Doc], i: usize, list: &[Occ], root: &[f64; 16], at: &[f64; 16], path: &str, depth: usize, off: bool, used: &mut [bool], out: &mut Placed) {
+    fn walk(docs: &[Doc], i: usize, list: &[Occ], root: &[f64; 16], at: &[f64; 16], path: &str, depth: usize, off: bool, used: &mut [bool], out: &mut Placed, over: Option<&String>) {
         if depth > 32 { return; }
+        let occ_paint = docs[i].design.as_ref().map(|d| &d.occ_paint);
         for o in list.iter() {
             let off = off || !o.on;
+            // (An occurrence given a look of its own: its bodies, and those of the occurrences in it, in that colour.)
+            let comp_paint = docs[i].design.as_ref().map(|d| &d.comp_paint);
+            let over = o.id.and_then(|id| occ_paint.and_then(|m| m.get(&id))).or_else(|| o.component.and_then(|c| comp_paint.and_then(|m| m.get(&c)))).or(over);
             let w = match &o.shown_at { Some(m) => mul(root, m), None => mul(at, &o.at) };
             if let Some(guids) = &o.external {
                 // (Another design hidden here: left out, as before.)
@@ -270,25 +287,24 @@ fn place(docs: &[Doc], i: usize, at: &[f64; 16], path: &str, depth: usize, used:
                 // Another design of the package: the one (not this) whose documents' GUIDs it names.
                 if let Some(j) = (0..docs.len()).find(|&j| j != i && docs[j].guids.iter().any(|g| guids.contains(g))) {
                     used[j] = true;
-                    place(docs, j, &w, path, depth + 1, used, out);
+                    place(docs, j, &w, path, depth + 1, used, out, over);
                 } else {
                     // (Its design is not in the file: told by a row with no body.)
-                    out.bodies.push((u32::MAX, format!("{path}{}", o.name), w));
+                    out.put((u32::MAX, format!("{path}{}", o.name), w), true, None);
                 }
                 continue;
             }
             let here = format!("{path}{}/", o.name);
             for (b, comp, name, on) in &docs[i].bodies {
                 if comp.is_some() && *comp == o.component {
-                    let row = (*b, format!("{here}{name}"), w);
-                    if *on && !off { out.bodies.push(row) } else { out.hidden.push(row) }
+                    out.put((*b, format!("{here}{name}"), w), *on && !off, over);
                 }
             }
             if o.component.is_some() && !off { out.sketches_of(docs, i, o.component, &[], &here, &w); }
-            walk(docs, i, &o.children, root, &w, &here, depth + 1, off, used, out);
+            walk(docs, i, &o.children, root, &w, &here, depth + 1, off, used, out, over);
         }
     }
-    walk(docs, i, &design.occurrences, at, at, path, depth, false, used, out);
+    walk(docs, i, &design.occurrences, at, at, path, depth, false, used, out, over);
 }
 
 fn occurrences(list: &Value, names: &HashMap<u64, String>, ext: &HashMap<String, Vec<String>>, top: bool) -> Vec<Occ> {
@@ -302,6 +318,7 @@ fn occurrences(list: &Value, names: &HashMap<u64, String>, ext: &HashMap<String,
             g
         });
         Occ {
+            id: f["object_id"].as_u64(),
             component,
             name: o["component"].as_str().map(String::from).or_else(|| component.and_then(|c| names.get(&c).cloned())).unwrap_or_default(),
             at,
@@ -460,7 +477,19 @@ fn read_design(doc: &F3dFile, history: bool) -> Option<(Design, HashMap<(String,
         if let Some(m) = s.as_object_mut() { m.remove("referencePlane"); }
         sketches.push(s);
     }
-    Some((Design { root, occurrences: occ, sketches, parameters: v["parameters"].clone(), steps, paint }, looks, every_shown_found))
+        // Looks given over bodies' own: an occurrence's (by the occurrence), a component's own (by the component - the
+    // root's: the whole design's).
+    let mut occ_paint: HashMap<u64, String> = HashMap::new();
+    let mut comp_paint: HashMap<u64, String> = HashMap::new();
+    for o in lv["occurrences"].as_array().into_iter().flatten() {
+        let Some(c) = o["appearance"]["asset"].as_str().and_then(|a| asset_colour(a, &assets, 0)) else { continue };
+        match (o["object_id"].as_u64().filter(|&x| x != 0), o["component"].as_u64()) {
+            (Some(id), _) => { occ_paint.insert(id, c); }
+            (None, Some(comp)) => { comp_paint.insert(comp, c); }
+            _ => {}
+        }
+    }
+    Some((Design { root, occurrences: occ, sketches, parameters: v["parameters"].clone(), steps, paint, occ_paint, comp_paint }, looks, every_shown_found))
 }
 
 /// One design's current bodies (and its display meshes' boxes), its blob names after `prefix`.
@@ -545,5 +574,40 @@ mod paint_tests {
         assert_eq!(p["faces"][0]["at"], json!([10.0, 20.0, 30.0]));
         assert_eq!(paint_of(&json!({ "material": { "asset": "P" } }), &assets).unwrap()["colour"], "#808080");
         assert!(paint_of(&json!({}), &assets).is_none());
+    }
+}
+
+#[cfg(test)]
+mod over_tests {
+    use super::*;
+
+    fn occ(id: u64, comp: u64, children: Vec<Occ>) -> Occ {
+        Occ { id: Some(id), component: Some(comp), name: format!("C{comp}"), at: IDENTITY, shown_at: None, on: true, external: None, children }
+    }
+
+    fn colours(root_paint: Option<&str>) -> Vec<(u32, Option<String>)> {
+        let mut occ_paint = HashMap::new();
+        occ_paint.insert(10, "#ff0000".to_string());
+        let mut comp_paint = HashMap::new();
+        comp_paint.insert(3, "#00ff00".to_string());
+        if let Some(c) = root_paint { comp_paint.insert(1, c.to_string()); }
+        let design = Design { root: Some(1), occurrences: vec![occ(10, 2, vec![occ(11, 3, vec![]), occ(12, 4, vec![])])], sketches: vec![], parameters: Value::Null, steps: vec![], paint: HashMap::new(), occ_paint, comp_paint };
+        let docs = vec![Doc { bodies: vec![(0, Some(2), "a".into(), true), (1, Some(3), "b".into(), true), (2, Some(4), "c".into(), true), (3, Some(1), "d".into(), true)], guids: vec![], design: Some(design) }];
+        let mut placed = Placed::default();
+        place(&docs, 0, &IDENTITY, "", 0, &mut [false], &mut placed, None);
+        placed.bodies.iter().map(|b| b.0).zip(placed.bodies_over.iter().cloned()).collect()
+    }
+
+    #[test]
+    fn an_occurrence_s_look_over_its_bodies_the_nearest_one_wins() {
+        let mut got = colours(None);
+        got.sort();
+        // The occurrence's own red; in it, a component given green its own; another in it, the red of the one it is in;
+        // the design's own body: none.
+        assert_eq!(got, vec![(0, Some("#ff0000".into())), (1, Some("#00ff00".into())), (2, Some("#ff0000".into())), (3, None)]);
+        // The whole design given blue: its own body blue, the rest as before (nearer looks win).
+        let mut got = colours(Some("#0000ff"));
+        got.sort();
+        assert_eq!(got, vec![(0, Some("#ff0000".into())), (1, Some("#00ff00".into())), (2, Some("#ff0000".into())), (3, Some("#0000ff".into()))]);
     }
 }

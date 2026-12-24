@@ -47,7 +47,7 @@ export interface F3dContents {
    */
   placed: { body: number; path: string; matrix: number[] }[];
   /** The bodies the file hides (their light bulbs off, or an occurrence's they are in), where they would stand. */
-  hiddenPlaced: { body: number; path: string; matrix: number[] }[];
+  hiddenPlaced: { body: number; path: string; matrix: number[]; over?: string | null }[];
   /** The sketches of the placed components (see io/f3dSketch.ts), each once, and the root design's parameters. */
   sketches: unknown[];
   parameters: unknown;
@@ -114,7 +114,7 @@ export function decodeF3d(buf: Uint8Array): F3dContents {
     meshes.push(new Float32Array(buf.slice(at, at + n * 4).buffer));
     at += n * 4;
   }
-  const hiddenPlaced = Array.isArray((more as { hidden?: unknown }).hidden) ? ((more as { hidden: { body: number; path: string; matrix: number[] }[] }).hidden) : [];
+  const hiddenPlaced = Array.isArray((more as { hidden?: unknown }).hidden) ? ((more as { hidden: { body: number; path: string; matrix: number[]; over?: string | null }[] }).hidden) : [];
   return { notes, bodies, shown, designRead, placed, hiddenPlaced, sketches: Array.isArray(more.sketches) ? more.sketches : [], parameters: more.parameters ?? null, steps: Array.isArray(more.steps) ? more.steps : [], extra: more as Record<string, unknown>, meshes };
 }
 
