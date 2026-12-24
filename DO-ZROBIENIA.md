@@ -690,8 +690,15 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   ścianki i szerokość cienkich miejsc jest podawana z dokładnością do komórki; kula 100 mm liczy się ok. 4 s.
 
 ## Z etapu 20 (23.12.2026) – .rvt/.rfa: co zostało
-- Ściany i stropy bez zapisanej geometrii budowane z wymiarów: końce ścian cięte prosto (bez połączeń narożnych),
-  profil edytowany ściany pominięty.
+- Ściany i stropy bez zapisanej geometrii budowane z wymiarów: profil edytowany ściany pominięty.
+- [x] 26.12: **połączenia ścian prostych** wg pliku (lista ścian przy końcu i rodzaj połączenia): na styk – ściana
+  wymieniona pierwsza biegnie do dalszej ściany drugiej, druga kończy się na bliższej; ściana kończąca się na boku
+  innej – do jej bliższej ściany; na ukos (mitre) – cięcie przez punkty, gdzie spotykają się ściany wewnętrzne
+  i zewnętrzne (też przy różnych grubościach i kątach). „Ucięcie prosto” i połączenia trzech i więcej ścian – prosto
+  jak dotąd (z komunikatem). Ściany łukowe – nadal końce proste. Domek z testów: narożnik bez wcięcia i nakładki
+  (101,25 + 58,75 ft³ = 160 jak przedtem). W curved.rvt nowe: narożnik na ukos pod 60° (każda ściana 50 ft³,
+  narożniki cięcia co do 0,01 mm) i ściana dochodząca do boku innej (28,75 ft³). rvt20.test 45/45, przeglądarka
+  rvt20 5/5, cad19 50/50. (Kodowanie rodzajów 0 na styk / 1 ukos / 2 prosto – przyjęte bez prawdziwej próbki.)
 - [x] 24.12: **otwory drzwi, okien i otwory-elementy wycinane w ścianach prostych** (pętle cięcia typu drzwi/okna
   prostopadłe do ściany, prostokąty i obrysy otworów), **góra ściany dociągnięta pod dach lub strop**, do którego jest
   przypięta (dolne płaszczyzny dachu), **dachy z obrysu** (obrys między dolnymi i górnymi płaszczyznami spadków – jak

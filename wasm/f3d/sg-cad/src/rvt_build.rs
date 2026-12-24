@@ -3,7 +3,8 @@
 //! MitCad's import does (core/import-rvt: plan.rs, footprint.rs), simplified: a wall is its location curve's band
 //! between its faces (its reference faces where they span its type's width, else half its width to either side),
 //! from its base up its height; a floor, pad or ceiling is its loops from its top down to its bottom (else its
-//! type's width). Ends are cut square (no joins). A line wall's openings - its doors' and windows' cut loops, its
+//! type's width). A straight wall's ends joined to another straight wall are cut along the joint (butt, mitre, a wall
+//! ending on another's side); other ends square. A line wall's openings - its doors' and windows' cut loops, its
 //! opening elements - are cut through it, and a top attached to roofs or floors follows their lower surface; a
 //! footprint roof is its footprint between its slopes' lower and upper planes. Feet in, mm out.
 use i_overlay::core::fill_rule::FillRule;
@@ -291,6 +292,96 @@ fn band(a: &[[f64; 2]], b: &[[f64; 2]], z0: f64, z1: f64) -> Mesh {
 }
 
 pub fn wall(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> Option<Mesh> {
+    // A straight wall joined at its ends: lengthened to reach past the joint, then cut along it.
+    let cuts = joint_cuts(b, w, notes);
+    if cuts.iter().all(Option::is_none) { return wall_body(model, b, w, notes); }
+    let Curve::Line { start, end } = &w.curve else { return wall_body(model, b, w, notes) };
+    let d = unit(sub(*end, *start))?;
+    let (e0, e1) = (cuts[0].map_or(0.0, |c| c.0), cuts[1].map_or(0.0, |c| c.0));
+    let mut longer = w.clone();
+    longer.curve = Curve::Line { start: [start[0] - d[0] * e0, start[1] - d[1] * e0, start[2]], end: [end[0] + d[0] * e1, end[1] + d[1] * e1, end[2]] };
+    let mut m = wall_body(model, b, &longer, notes)?;
+    for (n, o) in cuts.iter().flatten().map(|c| (c.1, c.2)) { m = clip(&m, n, o * FOOT_MM, true); }
+    if m.1.is_empty() { return None; }
+    Some(orient(m))
+}
+
+/// The two faces of a wall across its location line (offsets to its left, feet).
+fn faces_of(b: &Building, w: &Wall) -> Option<(f64, f64)> {
+    let h = w.type_id.and_then(|t| b.width(t))? / 2.0;
+    let [lo, hi] = match w.faces { Some([lo, hi]) if ((hi - lo) - 2.0 * h).abs() < 1e-4 => [lo, hi], _ => [-h, h] };
+    Some((lo.min(hi), lo.max(hi)))
+}
+
+/// Where each end of a straight wall is cut by its joint with another straight wall (as the file lists the walls at
+/// that end): how far it is lengthened first, and the cut (a vertical plane, the wall kept on its side `n·p <= o`).
+/// A butt joint: the wall listed first runs on to the other's far face, the other stops at its near face; a wall
+/// ending on another's side stops at that side; a mitre: cut where the faces of the two meet, inside and outside;
+/// "square off" and joints of three or more walls: square, as before. (Feet.)
+fn joint_cuts(b: &Building, w: &Wall, notes: &mut Vec<String>) -> [Option<(f64, P3, f64)>; 2] {
+    let mut out = [None, None];
+    let Curve::Line { start, end } = &w.curve else { return out };
+    let Some((lo, hi)) = faces_of(b, w) else { return out };
+    let Some(d) = unit([end[0] - start[0], end[1] - start[1], 0.0]) else { return out };
+    let n = [-d[1], d[0], 0.0];
+    let length = (end[0] - start[0]).hypot(end[1] - start[1]);
+    for k in 0..2 {
+        let list = &w.joins[k];
+        let others: Vec<_> = list.iter().filter(|j| j.element != w.id).collect();
+        if others.is_empty() || w.no_join[k] { continue; }
+        if others.len() > 1 { notes.push(format!("wall {}: a joint of {} walls at its end is left square", w.id, list.len())); continue; }
+        let j = others[0];
+        let Some(o) = b.walls.get(&j.element) else { continue };
+        let Curve::Line { start: so, end: eo } = &o.curve else { continue };
+        let (Some((olo, ohi)), Some(d_o)) = (faces_of(b, o), unit([eo[0] - so[0], eo[1] - so[1], 0.0])) else { continue };
+        let n_o = [-d_o[1], d_o[0], 0.0];
+        let p = if k == 0 { *start } else { *end };
+        let far = if k == 0 { *end } else { *start };
+        let out_dir = if k == 0 { [-d[0], -d[1], 0.0] } else { d };
+        // (Where the joint is: the other wall's end, or on its side.)
+        let side = j.end >= 2;
+        let at_end = { let q = if j.end == 0 { so } else { eo }; (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-3 };
+        let lo_o = (eo[0] - so[0]).hypot(eo[1] - so[1]);
+        let along_o = dot(sub(p, *so), d_o);
+        let on_line = dot(sub(p, *so), n_o).abs() < 1e-3 + ohi.max(-olo) && along_o > -1e-3 && along_o < lo_o + 1e-3;
+        if !(if side { on_line } else { at_end }) { notes.push(format!("wall {}: its joint with wall {} is not where both walls are - left square", w.id, o.id)); continue; }
+        let dn = dot(n_o, d);
+        if dn.abs() < 0.05 { continue; } // (in line, or nearly: nothing to cut)
+        // Which face of the other wall faces this one, and which this one's faces the other.
+        let s = if dot(n_o, sub(far, *so)) > 0.0 { 1.0 } else { -1.0 };
+        let (near_o, far_o) = if s > 0.0 { (ohi, olo) } else { (olo, ohi) };
+        // Where this wall's face at offset `wo` meets the other's face at offset `f`: how far along this wall.
+        let meet = |wo: f64, f: f64| -> f64 { (f - dot(n_o, sub([start[0] + n[0] * wo, start[1] + n[1] * wo, 0.0], [so[0], so[1], 0.0]))) / dn };
+        let beyond = |t: f64| if k == 0 { -t } else { t - length };
+        let kind = w.join_types[k];
+        let cut = if kind == 1 && !side {
+            // A mitre: through where the inside faces meet and where the outside faces meet.
+            let mid_o = if j.end == 0 { *eo } else { *so };
+            let sw = if dot(n, sub(mid_o, *start)) > 0.0 { 1.0 } else { -1.0 };
+            let (near_w, far_w) = if sw > 0.0 { (hi, lo) } else { (lo, hi) };
+            let pt = |wo: f64, f: f64| { let t = meet(wo, f); [start[0] + d[0] * t + n[0] * wo, start[1] + d[1] * t + n[1] * wo, 0.0] };
+            let (a, c) = (pt(near_w, near_o), pt(far_w, far_o));
+            let Some(along) = unit(sub(c, a)) else { continue };
+            let mut m = [-along[1], along[0], 0.0];
+            if dot(m, far) > dot(m, a) { m = [-m[0], -m[1], 0.0]; }
+            let ext = [a, c].iter().map(|q| dot(sub(*q, p), out_dir)).fold(0.0f64, f64::max);
+            (ext, m, dot(m, a))
+        } else if kind == 0 || side {
+            // A butt joint (or one on the other's side): to the other's far face if this wall runs on, else its near one.
+            let runs_on = !side && list.first().map(|x| x.element) == Some(w.id);
+            let f = if runs_on { far_o } else { near_o };
+            let ext = [lo, hi].iter().map(|wo| beyond(meet(*wo, f))).fold(0.0f64, f64::max);
+            let m = [-s * n_o[0], -s * n_o[1], 0.0];
+            (ext, m, -s * (dot(n_o, [so[0], so[1], 0.0]) + f))
+        } else {
+            continue;
+        };
+        out[k] = Some((cut.0 + 0.01, cut.1, cut.2));
+    }
+    out
+}
+
+fn wall_body(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> Option<Mesh> {
     if !w.profile.is_empty() { return None; }
     let base = w.base?;
     let height = w.height.filter(|h| *h > 0.0).or_else(|| w.top_level.and_then(|l| model.level(l)).map(|l| l.elevation - base)).filter(|h| *h > 0.0)?;

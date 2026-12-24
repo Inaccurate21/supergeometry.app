@@ -745,6 +745,12 @@ pub mod building {
     /// plane y = 0 from x 50 to 60 (eaves 10 ft up, ridge 12.5), run 8 ft
     /// along y.
     pub const ROOF_X: i64 = 59;
+    /// (superGeometry) [`curved`]'s joints: walls G and H meet at (70, 0) in a
+    /// mitre (G along x to 80, H at 60° from it, both 10 ft), and wall I
+    /// runs from G's side at (75, 0) down to (75, -6), a butt on its side.
+    pub const WALL_G: i64 = 60;
+    pub const WALL_H: i64 = 61;
+    pub const WALL_I: i64 = 62;
     /// The house's element table's ids: the project's and its own.
     pub const HOUSE: [i64; 7] = [
         ROOF_TYPE,
@@ -1214,6 +1220,12 @@ pub mod building {
         wall_attached(t, id, start, end, corner, roof.map(|r| (r, 1)))
     }
 
+    /// (superGeometry) A wall as [`wall`], its start's joint of the kind
+    /// given (`m_wallJoinType`: 0 butt, 1 mitre, 2 square off).
+    fn wall_joined(t: &Tags, id: i64, start: [f64; 3], end: [f64; 3], corner: &[(i64, u32)], kind: u32) -> Vec<u8> {
+        wall_full(t, id, start, end, corner, None, kind)
+    }
+
     /// A wall as [`wall`], its top (`1`) or (superGeometry) its base (`0`)
     /// attached to an element.
     fn wall_attached(
@@ -1223,6 +1235,18 @@ pub mod building {
         end: [f64; 3],
         corner: &[(i64, u32)],
         attach: Option<(i64, u32)>,
+    ) -> Vec<u8> {
+        wall_full(t, id, start, end, corner, attach, 0)
+    }
+
+    fn wall_full(
+        t: &Tags,
+        id: i64,
+        start: [f64; 3],
+        end: [f64; 3],
+        corner: &[(i64, u32)],
+        attach: Option<(i64, u32)>,
+        kind: u32,
     ) -> Vec<u8> {
         let roof = attach.map(|a| a.0);
         let mut b = Bytes::new(8, t.wall);
@@ -1242,7 +1266,7 @@ pub mod building {
             for (e, joined) in corner {
                 b.id(*e).u32(*joined);
             }
-            b.u32(0).u32(0);
+            b.u32(kind).u32(0);
         }
         b.pointer(t.line);
         // Its geometry steps: the attachment (written after the curve's).
@@ -1723,7 +1747,26 @@ pub mod building {
             ]);
         }
         if curved {
-            declared.extend([WALL_D, DOOR_D, FLOOR_E, WALL_E, WALL_F, VOID_TYPE, WINDOW_F, NICHE_TYPE, NICHE_G, ROOF_X]);
+            declared.extend([WALL_D, DOOR_D, FLOOR_E, WALL_E, WALL_F, VOID_TYPE, WINDOW_F, NICHE_TYPE, NICHE_G, ROOF_X, WALL_G, WALL_H, WALL_I]);
+            let (c60, s60) = (0.5, 3f64.sqrt() / 2.0);
+            let mitre = [(WALL_G, 0), (WALL_H, 0)];
+            records.extend([
+                (
+                    WALL_G,
+                    header(&t, OST_WALLS, t.wall, Some([69.5, -0.25, 0.0, 80.0, 0.25, HEIGHT])),
+                    wall_joined(&t, WALL_G, [70.0, 0.0, 0.0], [80.0, 0.0, 0.0], &mitre, 1),
+                ),
+                (
+                    WALL_H,
+                    header(&t, OST_WALLS, t.wall, Some([69.5, -0.25, 0.0, 70.0 + 10.0 * c60 + 0.25, 10.0 * s60, HEIGHT])),
+                    wall_joined(&t, WALL_H, [70.0, 0.0, 0.0], [70.0 + 10.0 * c60, 10.0 * s60, 0.0], &mitre, 1),
+                ),
+                (
+                    WALL_I,
+                    header(&t, OST_WALLS, t.wall, Some([74.75, -6.0, 0.0, 75.25, 0.0, HEIGHT])),
+                    wall_joined(&t, WALL_I, [75.0, 0.0, 0.0], [75.0, -6.0, 0.0], &[(WALL_I, 0), (WALL_G, 2)], 0),
+                ),
+            ]);
             let mut xr = Bytes::new(8, t.extrusion_roof);
             element(&mut xr, &t, false, ROOF_X, LEVEL_GROUND);
             xr.id(ROOF_TYPE).u32(0).pointer(t.cells).f64s(&[0.0, 8.0]);

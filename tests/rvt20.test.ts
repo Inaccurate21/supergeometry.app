@@ -54,8 +54,12 @@ const b = await read("building.rvt");
 const by = (r: R, id: number) => r.meshes.find((m) => m.name.endsWith(`:${id}`));
 check("building.rvt: three elements - two walls and the floor", b.meshes.length === 3 && b.counts["built from their parameters"] === 3, show(b));
 const wa = by(b, 30), wb = by(b, 31), fl = by(b, 32);
-check("…wall 30: 20 ft along x, 6 in thick about its line, 10 ft high", !!wa && boxIs(box(wa.triangles), [0, -0.25 * FT, 0, 20 * FT, 0.25 * FT, 10 * FT]) && near(vol(wa.triangles), 20 * 0.5 * 10 * FT ** 3), show(b));
-check("…wall 31: 12 ft along y", !!wb && boxIs(box(wb.triangles), [-0.25 * FT, 0, 0, 0.25 * FT, 12 * FT, 10 * FT]) && near(vol(wb.triangles), 12 * 0.5 * 10 * FT ** 3), show(b));
+// (26.12, adapted on purpose: the corner is now joined as the file says - a butt, wall 30 listed first runs on to wall
+// 31's far face (x −0.25), wall 31 stops at wall 30's near face (y 0.25). Both were cut square at the corner's point
+// before, leaving a notch outside and an overlap inside; together they still hold 20 · 0.5 · 10 + 12 · 0.5 · 10.)
+check("…wall 30: 20 ft along x, 6 in thick about its line, 10 ft high, running on past the corner to wall 31's far face", !!wa && boxIs(box(wa.triangles), [-0.25 * FT, -0.25 * FT, 0, 20 * FT, 0.25 * FT, 10 * FT]) && near(vol(wa.triangles), 20.25 * 0.5 * 10 * FT ** 3), show(b));
+check("…wall 31: 12 ft along y, stopping at wall 30's near face", !!wb && boxIs(box(wb.triangles), [-0.25 * FT, 0.25 * FT, 0, 0.25 * FT, 12 * FT, 10 * FT]) && near(vol(wb.triangles), 11.75 * 0.5 * 10 * FT ** 3), show(b));
+check("…the two together as much as before (no overlap, no notch)", !!wa && !!wb && near(vol(wa.triangles) + vol(wb.triangles), (20 + 12) * 0.5 * 10 * FT ** 3), show(b));
 check("…the floor: 20 × 12 ft, 6 in down from its top, less its hole", !!fl && boxIs(box(fl.triangles), [0, 0, -0.5 * FT, 20 * FT, 12 * FT, 0]) && vol(fl.triangles) < 20 * 12 * 0.5 * FT ** 3 && vol(fl.triangles) > 0.9 * 20 * 12 * 0.5 * FT ** 3, show(b));
 check("…walls and floor closed and facing out", [wa, wb, fl].every((m) => !!m && closed(m.triangles) && vol(m.triangles) > 0), show(b));
 check("…on the ground level, named by family and type", [wa, wb, fl].every((m) => m!.name.startsWith("Ground / ")) && wa!.name === "Ground / Basic Wall:Brick 6:30", show(b));
@@ -122,6 +126,19 @@ check("…door and window themselves (only their boxes known) left out and count
   // platform: standing on it, 2 to 10 ft - 10 · 0.5 · 8 = 40 ft³; the platform 10 · 5 · 0.5 = 25 ft³.
   const onIt = by(c, 53), platform = by(c, 52);
   check("…the wall with its base attached to the platform stands on it: 2 to 10 ft, 40 ft³", !!onIt && near(vol(onIt.triangles), 40 * FT ** 3, 1e-5) && boxIs(box(onIt.triangles), [30 * FT, 2.25 * FT, 2 * FT, 40 * FT, 2.75 * FT, 10 * FT]), show(c));
+  // Joints (26.12): walls 60 and 61, both 10 ft from (70, 0), 61 at 60° from 60, in a mitre - each cut where the faces
+  // meet, outside at x 70 − 0.375/sin 60° on y −0.25 and inside at x 70 + 0.375/sin 60° on y 0.25: each still its line's
+  // length × width × height, 50 ft³. Wall 62 from wall 60's side at (75, 0) down to (75, −6): stops at its near face
+  // (y −0.25), 5.75 · 0.5 · 10 = 28.75 ft³; wall 60 not cut by it.
+  const g = by(c, 60), hw = by(c, 61), tw = by(c, 62);
+  const k = 0.375 / Math.sin(Math.PI / 3);
+  // (Within 5e-5: 23 m from the origin the file's single-precision corners are each up to 0.001 mm off, on faces of
+  // about 5 m² - some 5 000 mm³; the corners themselves are checked to 0.01 mm.)
+  const hasPoint = (t: Float32Array, x: number, y: number) => { for (let i = 0; i < t.length; i += 3) if (Math.abs(t[i] - x * FT) < 0.01 && Math.abs(t[i + 1] - y * FT) < 0.01) return true; return false; };
+  check("…a mitre: walls 60 and 61 each 50 ft³, closed", [g, hw].every((m) => !!m && near(vol(m.triangles), 50 * FT ** 3, 5e-5) && closed(m.triangles)), show(c));
+  check("…cut where their faces meet: outside (70 − 0.433, −0.25), inside (70 + 0.433, 0.25), on both walls", [g, hw].every((m) => !!m && hasPoint(m.triangles, 70 - k, -0.25) && hasPoint(m.triangles, 70 + k, 0.25)), show(c));
+  check("…wall 62 ends on wall 60's side: y −6 to −0.25, 28.75 ft³", !!tw && near(vol(tw.triangles), 28.75 * FT ** 3, 5e-5) && boxIs(box(tw.triangles), [74.75 * FT, -6 * FT, 0, 75.25 * FT, -0.25 * FT, 10 * FT]), show(c));
+  check("…nothing said of the joints", !c.notes.some((n) => /wall 6[012]/.test(n)), show(c));
   check("…the platform itself: 25 ft³, its top 2 ft up; nothing said of either", !!platform && near(vol(platform.triangles), 25 * FT ** 3, 1e-5) && !c.notes.some((n) => /wall 53|element 52/.test(n)), show(c));
 }
 

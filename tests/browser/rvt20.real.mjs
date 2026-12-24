@@ -36,7 +36,9 @@ await t.step(1, "Insert file, building.rvt: two walls and the floor, their sizes
   const b = await bodies();
   const v = (id) => b.find((x) => x.name.endsWith(`:${id}`))?.volume ?? 0;
   check(b.length === 3, `bodies: ${JSON.stringify(b)}`);
-  check(near(v(30), 100 * FT3) && near(v(31), 60 * FT3) && v(32) > 0.9 * 120 * FT3 && v(32) < 120 * FT3, `volumes: ${JSON.stringify(b)}`);
+  // (26.12, adapted on purpose: the corner joined as the file says - wall 30, listed first, runs on to wall 31's far
+  // face, wall 31 stops at wall 30's near face: 101.25 and 58.75 ft³, together the 160 as before.)
+  check(near(v(30), 101.25 * FT3) && near(v(31), 58.75 * FT3) && v(32) > 0.9 * 120 * FT3 && v(32) < 120 * FT3, `volumes: ${JSON.stringify(b)}`);
   check(b.some((x) => x.name === "Ground / Basic Wall:Brick 6:30"), `names: ${b.map((x) => x.name).join(", ")}`);
   const doc = await page.evaluate(() => { const d = window.sg.app.store.doc; return { colours: Object.values(d.colors ?? {}), folders: (d.folders ?? []).map((f) => [f.name, f.items.length]) }; });
   check(doc.colours.filter((c) => c === "#c06030").length === 3, `colours: ${doc.colours}`);
@@ -78,10 +80,10 @@ await t.step(4, "Insert file, house.rvt: a wall and the roof more (five bodies),
   return s;
 });
 
-await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out, the wall standing on the platform, the window cut by its void, the extrusion roof (ten bodies more)", async () => {
+await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out, the wall standing on the platform, the window cut by its void, the extrusion roof, a mitred corner and a wall ending on another's side (13 bodies more)", async () => {
   const n0 = (await bodies()).length;
   await insert(join(DIR, "curved.rvt"));
-  await waitBodies(n0 + 10);
+  await waitBodies(n0 + 13);
   await idle(page);
   const b = await bodies();
   const arc = b.filter((x) => x.name.endsWith(":50")).at(-1);
@@ -93,6 +95,9 @@ await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out,
   check(!!voided && near(voided.volume, 45.5 * FT3), `the wall with the void-cut window: ${JSON.stringify(voided)}`);
   const xr = b.filter((x) => x.name.endsWith(":59")).at(-1);
   check(!!xr && near(xr.volume, 0.5 * (2 * Math.sqrt(31.25) - 0.25) * 8 * FT3), `the extrusion roof: ${JSON.stringify(xr)}`);
+  const last = (id) => b.filter((x) => x.name.endsWith(`:${id}`)).at(-1);
+  check(b.length === n0 + 13, `bodies: ${b.length - n0} more`);
+  check([60, 61].every((id) => !!last(id) && near(last(id).volume, 50 * FT3)) && !!last(62) && near(last(62).volume, 28.75 * FT3), `joints: ${JSON.stringify([60, 61, 62].map(last))}`);
   const s = await said();
   check(/otwory wycięte w ścianach: 3/.test(s), `said: ${s}`);
   return `${(arc.volume / FT3).toFixed(2)} ft³, on the platform ${(onIt.volume / FT3).toFixed(2)} ft³; ${s}`;
