@@ -219,7 +219,16 @@ export interface LatticeInput {
   walls?: Float32Array;
   /** A fan: a layer of cubes pushing the air along `dir`; `force` gives the push (per cube, lattice) for the flux
    *  through it (cubes² × lattice speed). `thick`: how many cubes thick the layer is along `dir`. */
-  fan?: { cells: Int32Array; dir: Vec3; thick: number; force: (flux: number) => number };
+  fan?: {
+    cells: Int32Array;
+    dir: Vec3;
+    thick: number;
+    force: (flux: number) => number;
+    /** Spinning blades: per fan cube (3 each, in the order of `cells`) the way round the axis over ω r (lattice).
+     *  The blades turn the air as they push it: by Euler's turbine rule c_θ = Δp / (ρ ω r), so a push across of
+     *  the push along × the axial speed / (ω r). */
+    swirl?: Float32Array;
+  };
   /** Forces on the solid counted over this last share of the steps (0: not counted). */
   tail?: number;
   /** Stop early once this settles (checked every 250 steps after the ramp: two checks within 0.3%). */
@@ -428,8 +437,10 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
   const ramp = Math.max(1, Math.round(steps / 3));
   const open: number[] = [];
   for (let i = 0; i < N; i++) if (kind[i] === OPEN) open.push(i);
-  const fanMask = inp.fan ? new Uint8Array(N) : null;
-  if (inp.fan && fanMask) for (const c of inp.fan.cells) fanMask[c] = 1;
+  const fanMask = inp.fan ? new Int32Array(N) : null;
+  if (inp.fan && fanMask) inp.fan.cells.forEach((c, k) => (fanMask[c] = k + 1));
+  const swirl = inp.fan?.swirl;
+  const perLayer = inp.fan ? inp.fan.cells.length / inp.fan.thick : 1;
   let fanF = 0;
   let fanFlux = 0;
   const forces: Vec3[] = [];
@@ -449,6 +460,8 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
     let fanAcc = 0;
     const fd = inp.fan?.dir;
     const Fx = fd ? fanF * fd[0] : 0, Fy = fd ? fanF * fd[1] : 0, Fz = fd ? fanF * fd[2] : 0;
+    // (The axial speed through the fan: its last flux over its cubes in a layer.)
+    const uAx = Math.max(0, fanFlux / perLayer);
     for (let z = 0; z < nz; z++)
       for (let y = 0; y < ny; y++) {
         const row = nx * (y + ny * z);
@@ -514,12 +527,22 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
             mz += v * CZ[q];
           }
           let ux = mx / rho, uy = my / rho, uz = mz / rho;
-          const pushed = fanMask !== null && fanMask[i] === 1;
+          const fk = fanMask !== null ? fanMask[i] - 1 : -1;
+          const pushed = fk >= 0;
+          let Fxi = Fx, Fyi = Fy, Fzi = Fz;
           if (pushed) {
+            if (swirl) {
+              // Spinning blades: the push round the axis (at most as big as the push along it).
+              const t = Math.min(1, uAx * Math.hypot(swirl[3 * fk], swirl[3 * fk + 1], swirl[3 * fk + 2])) * fanF;
+              const sl = Math.hypot(swirl[3 * fk], swirl[3 * fk + 1], swirl[3 * fk + 2]) || 1;
+              Fxi += (t * swirl[3 * fk]) / sl;
+              Fyi += (t * swirl[3 * fk + 1]) / sl;
+              Fzi += (t * swirl[3 * fk + 2]) / sl;
+            }
             // A fan's cube: the speed half way through the push (so what is measured is what moves).
-            ux += Fx / (2 * rho);
-            uy += Fy / (2 * rho);
-            uz += Fz / (2 * rho);
+            ux += Fxi / (2 * rho);
+            uy += Fyi / (2 * rho);
+            uz += Fzi / (2 * rho);
           }
           // The eddy viscosity from the non-equilibrium stress (Smagorinsky).
           let pxx = 0, pyy = 0, pzz = 0, pxy = 0, pxz = 0, pyz = 0;
@@ -594,7 +617,7 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
               // (In a fan's cube the equilibrium is at the speed half way through the push, so what it has off
               // equilibrium carries minus half the push as momentum: kept, as the plain collision keeps it -
               // dropped with the rest, the fan pushed with only about half its force.)
-              for (let q = 0; q < 19; q++) g[q * N + i] -= (1 - om) * 1.5 * W[q] * (CX[q] * Fx + CY[q] * Fy + CZ[q] * Fz);
+              for (let q = 0; q < 19; q++) g[q * N + i] -= (1 - om) * 1.5 * W[q] * (CX[q] * Fxi + CY[q] * Fyi + CZ[q] * Fzi);
             }
           } else for (let q = 0; q < 19; q++) g[q * N + i] = pop[q] - om * (pop[q] - eq[q]);
           if (pushed) {
@@ -603,7 +626,7 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
             for (let q = 0; q < 19; q++) {
               const cu = CX[q] * ux + CY[q] * uy + CZ[q] * uz;
               const sx = 3 * (CX[q] - ux) + 9 * cu * CX[q], sy = 3 * (CY[q] - uy) + 9 * cu * CY[q], sz = 3 * (CZ[q] - uz) + 9 * cu * CZ[q];
-              g[q * N + i] += (1 - om / 2) * W[q] * (sx * Fx + sy * Fy + sz * Fz);
+              g[q * N + i] += (1 - om / 2) * W[q] * (sx * Fxi + sy * Fyi + sz * Fzi);
             }
           }
           if (wk >= 0) {

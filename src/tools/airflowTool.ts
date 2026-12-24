@@ -68,6 +68,8 @@ export class AirflowTool implements Tool {
   private fanP = 30;
   private fanD = 0;
   private fanOut = false;
+  private fanRpm = 0;
+  private fanBack = false;
   // The work.
   private worker: Worker | null = null;
   private progress: number | null = null;
@@ -165,6 +167,8 @@ export class AirflowTool implements Tool {
           { type: "number", label: "Fan: pressure with the way shut (Pa)", value: this.fanP, kind: "number", min: 0.01, onInput: (v) => (this.fanP = v) },
           { type: "number", label: "Fan diameter (mm)", value: this.fanD, kind: "number", min: 0.1, onInput: (v) => (this.fanD = v) },
           { type: "toggle", label: "The fan blows out", value: this.fanOut, onChange: (v) => (this.fanOut = v) },
+          { type: "number", label: "Fan: blade speed (rpm; 0: the air is only pushed, not turned)", value: this.fanRpm, kind: "number", min: 0, onInput: (v) => (this.fanRpm = v) },
+          { type: "toggle", label: "The blades turn the other way", value: this.fanBack, onChange: (v) => (this.fanBack = v) },
         );
       else
         items.push(
@@ -231,7 +235,7 @@ export class AirflowTool implements Tool {
     const v = (x: number) => (Math.abs(x) < 0.01 ? x.toExponential(2) : x.toFixed(2));
     const word = { in: "Inlet", out: "Outlet", open: "Opening" } as const;
     const lines: string[] = [];
-    if (r.fan) lines.push(`${tr("The fan runs at")} ${v(r.fan.flow)} m³/h · ${v(r.fan.pressure)} Pa`);
+    if (r.fan) lines.push(`${tr("The fan runs at")} ${v(r.fan.flow)} m³/h · ${v(r.fan.pressure)} Pa${r.fan.swirl !== undefined ? ` · ${tr("the air goes round past it at")} ${v(r.fan.swirl)} m/s${this.real ? "" : ` (${tr("thick air slows the swirl down at once and costs flow: switch on real air for spinning blades")})`}` : ""}`);
     else lines.push(`${tr("Pressure drop inlet → outlet")} ${v(r.drop)} Pa`);
     const n: Record<string, number> = {};
     for (const o of r.openings) {
@@ -263,7 +267,7 @@ export class AirflowTool implements Tool {
         if (!f) return this.app.ui.toast("Tap the face of the opening the fan sits in", "error");
         const at = fanOnFace(f);
         const s = this.fanOut ? -1 : 1;
-        fan = { center: at.center, axis: [at.axis[0] * s, at.axis[1] * s, at.axis[2] * s], diameter: this.fanD || at.diameter, q0: this.fanQ, p0: this.fanP };
+        fan = { center: at.center, axis: [at.axis[0] * s, at.axis[1] * s, at.axis[2] * s], diameter: this.fanD || at.diameter, q0: this.fanQ, p0: this.fanP, ...(this.fanRpm > 0 ? { rpm: this.fanBack ? -this.fanRpm : this.fanRpm } : {}) };
       }
       job = { mode: "duct", meshes, n: Number(this.ductCells), openings, fan, real: this.real, ...(fan ? {} : this.letIn === "speed" ? { speed: this.speed } : { flow: this.flow }) };
     }

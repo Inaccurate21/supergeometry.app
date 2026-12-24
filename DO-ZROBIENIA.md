@@ -655,7 +655,12 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
       liczy się głównie ciśnienie, nie tarcie. Do zrobienia kiedyś: funkcja ścianowa przy oderwaniu strugi.
     - Cd sześcianu przy prawdziwym powietrzu 1,67 na siatce 8 sześcianików na bryłę (prawdziwy ~1,05 w otwartej
       przestrzeni, tu 11% tunelu zasłonięte) – na grubej siatce to nadal szacunek.
-    - wentylator to tarcza pchająca powietrze (bez wirowania łopatek); obracające się śmigło – kiedyś.
+    - [x] **wirujące łopatki wentylatora – zrobione 25.12**: pole „obroty łopatek” (i kierunek). Łopatki oprócz pchania
+      skręcają powietrze według równania Eulera dla maszyn wirnikowych (r·c_θ = Δp/(ρω), tak samo na każdym promieniu;
+      w środku piasta 25% średnicy). W oknie widać prędkość wiru za wentylatorem. Test: tuż za wentylatorem 2% od
+      Eulera, przeciwny kierunek daje wir w drugą stronę, a wir słabnie dalej w rurze. To model tarczy z wirem, nie
+      kształt łopatek – kąt i profil łopatek nie są brane pod uwagę. Przy gęstym powietrzu wir od razu się wytraca
+      i zabiera przepływ (okno to mówi).
 
 ## Z etapu 17 (23.12.2026) – świadome uproszczenia
 - [x] Zagnij ponownie (L78): wynik jako bryła dokładna – zrobione 23.12 (etap 23: płyta cięta wzdłuż linii pasa gięcia,

@@ -4,7 +4,7 @@
  *    the outlet; Dmuchnij at 10 m/s: the pressure drop, the inlet at about 10 m/s, as much out as in, lines drawn;
  * 2. smoke switched on: specks drawn, and they move;
  * 3. a fan on the bottom opening (both rings now open to the room): it runs at a flow under its free flow and a
- *    pressure under its most;
+ *    pressure under its most; with the blades spinning at 3000 rpm, how fast the air goes round past it said;
  * 4. round the bodies again, the wind at a 10° angle of attack: the lift and the side force said (the frame is askew);
  * 5. a finer grid round the bodies: said in the card, the drag coefficient in range.
  * The app is read from the page (read only); taps and typing are real.
@@ -144,7 +144,16 @@ await t.step(3, "A fan on the bottom opening: its working point under its free f
   const q = num(c, /Wentylator pracuje przy ([\d.,e+-]+) m³\/h/), p = num(c, /m³\/h · ([\d.,e+-]+) Pa/);
   check(fields.some((f) => /Średnica wentylatora/.test(f)), `fan fields: ${JSON.stringify(fields)}`);
   check(q > 0 && q < 20 && p > 0 && p < 30, `fan runs at ${q} m³/h, ${p} Pa (free 20 m³/h, most 30 Pa)`);
-  return c.replace(/\n/g, " | ");
+  check(!/wiruje/.test(c), "no swirl said while the blades do not spin");
+  // Spinning blades: 3000 rpm typed in, blown again - how fast the air goes round past the fan said.
+  await typeIn("Wentylator: obroty łopatek", 3000);
+  await click(P, btn(/^\s*Dmuchnij ponownie\s*$/));
+  await P.waitForFunction(() => /wiruje z prędkością/.test(document.body.innerText) && !/Liczenie/.test(document.body.innerText), null, { timeout: 240000 });
+  await sleep(800);
+  const c2 = await card();
+  const sw = num(c2, /wiruje z prędkością ([\d.,e+-]+) m\/s/);
+  check(sw > 0 && sw < 20, `the air goes round past the fan at ${sw} m/s`);
+  return c.replace(/\n/g, " | ") + " || " + c2.replace(/\n/g, " | ");
 });
 
 await t.step(4, "Round the bodies, the wind at 10° angle of attack: lift and side force said", async () => {

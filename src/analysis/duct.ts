@@ -29,6 +29,9 @@ export interface Fan {
   q0: number;
   /** Pressure with the way shut (Pa). */
   p0: number;
+  /** Spinning blades: turns a minute, right-handed round `axis` (negative: the other way). 0 or none: the fan only
+   *  pushes along its axis (a disc). */
+  rpm?: number;
 }
 
 /** The part's box in cubes: `n` along its longest side, `margin` cubes round it (identity frame). */
@@ -128,6 +131,8 @@ export interface DuctSetup {
   openings: { role: Opening["role"]; inner: number[]; lid: number[]; into: Vec3 }[];
   fanCells?: Int32Array;
   fanDir?: Vec3;
+  /** Per fan cube the way round its axis over its radius (cubes; spinning blades). */
+  fanRound?: Float32Array;
   fanThick: number;
 }
 
@@ -270,6 +275,27 @@ export function ductSetup(grid: Grid, meshes: Meshes, openings: Opening[], fan?:
     }
     if (cells.length < out.fanThick) throw new Error("the fan has no room there: it must sit inside the part");
     out.fanCells = Int32Array.from(cells);
+    // Per fan cube the way round the axis (right-handed) and its radius in cubes (for the blades' swirl).
+    if (fan.rpm) {
+      const round = new Float32Array(3 * cells.length);
+      const hub = (0.25 * fan.diameter) / 2 / grid.h;
+      cells.forEach((i, k) => {
+        const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
+        const p = toWorld(grid, [x + 0.5, y + 0.5, z + 0.5]);
+        const d: Vec3 = [p[0] - fan.center[0], p[1] - fan.center[1], p[2] - fan.center[2]];
+        const a = dot(d, ax);
+        const rv: Vec3 = [(d[0] - a * ax[0]) / grid.h, (d[1] - a * ax[1]) / grid.h, (d[2] - a * ax[2]) / grid.h];
+        const r = Math.hypot(rv[0], rv[1], rv[2]);
+        if (r < 1e-6) return;
+        // ax × r̂: the way round. Stored over its radius (at least the hub's: no endless push at the middle).
+        const t: Vec3 = [(ax[1] * rv[2] - ax[2] * rv[1]) / r, (ax[2] * rv[0] - ax[0] * rv[2]) / r, (ax[0] * rv[1] - ax[1] * rv[0]) / r];
+        const w = Math.sign(fan.rpm!) / Math.max(r, hub);
+        round[3 * k] = t[0] * w;
+        round[3 * k + 1] = t[1] * w;
+        round[3 * k + 2] = t[2] * w;
+      });
+      out.fanRound = round;
+    }
     // In grid terms (identity frame: as it is).
     out.fanDir = ax;
   }
@@ -311,7 +337,8 @@ export interface DuctResult {
   drop: number;
   /** Where the air goes fastest (world) and how fast (m/s). */
   fastest: { at: Vec3; speed: number };
-  fan?: { flow: number; pressure: number };
+  /** The fan's working point; with spinning blades also how fast the air goes round just past it (m/s). */
+  fan?: { flow: number; pressure: number; swirl?: number };
   /** Reynolds number the flow was worked out at, and the real one. */
   re: number;
   reReal: number;
@@ -383,6 +410,12 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
       }
     return s;
   };
+  // Spinning blades: the way round over ω r, ω in the lattice's time (a step is h / vref × the lattice speed).
+  let swirl: Float32Array | undefined;
+  if (set.fanRound && opt.fan?.rpm) {
+    const wLat = ((Math.abs(opt.fan.rpm) * 2 * Math.PI) / 60) * ((h * 1e-3 * ul) / vref);
+    swirl = set.fanRound.map((v) => v / wLat);
+  }
   const out = solveLattice({
     dims: grid.dims,
     kind,
@@ -393,7 +426,7 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
     regular: !!opt.real,
     walls,
     ...(law ? { wallDist: wallDistances(grid.dims, kind), mix2: mixingLengths(grid.dims, kind, 0.07 * widthCells) } : {}),
-    fan: set.fanCells && fanLat ? { cells: set.fanCells, dir: set.fanDir!, thick: set.fanThick, force: fanLat.force } : undefined,
+    fan: set.fanCells && fanLat ? { cells: set.fanCells, dir: set.fanDir!, thick: set.fanThick, force: fanLat.force, swirl } : undefined,
     settle: opt.fan ? undefined : settle,
     progress: opt.progress,
   });
@@ -444,6 +477,28 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
   const pick = seedsFrom.filter((_, k) => k % Math.max(1, Math.floor(seedsFrom.length / 60)) === 0);
   const seeds: Vec3[] = pick.map((i) => [(i % nx) + 0.5, (Math.floor(i / nx) % ny) + 0.5, Math.floor(i / (nx * ny)) + 0.5]);
   const lines = traceLines(r, seeds, (nx + ny + nz) * 8);
+  // Spinning blades: how fast the air goes round just past the fan (the layer after it, weighted by the flow).
+  let swirlSpeed: number | undefined;
+  if (opt.fan?.rpm) {
+    const ax = unit(opt.fan.axis);
+    let num = 0, den = 0;
+    for (let i = 0; i < N; i++) {
+      if (kind[i] !== AIRC) continue;
+      const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
+      const w = toWorld(grid, [x + 0.5, y + 0.5, z + 0.5]);
+      const d: Vec3 = [w[0] - opt.fan.center[0], w[1] - opt.fan.center[1], w[2] - opt.fan.center[2]];
+      const sa = dot(d, ax) / h;
+      if (sa < 1.5 + set.fanThick || sa >= 2.5 + set.fanThick) continue;
+      const rv: Vec3 = [d[0] - sa * h * ax[0], d[1] - sa * h * ax[1], d[2] - sa * h * ax[2]];
+      const rl = Math.hypot(rv[0], rv[1], rv[2]);
+      if (rl < 1e-9 || rl > opt.fan.diameter / 2) continue;
+      const t: Vec3 = [(ax[1] * rv[2] - ax[2] * rv[1]) / rl, (ax[2] * rv[0] - ax[0] * rv[2]) / rl, (ax[0] * rv[1] - ax[1] * rv[0]) / rl];
+      const ua = Math.max(0, u[3 * i] * ax[0] + u[3 * i + 1] * ax[1] + u[3 * i + 2] * ax[2]);
+      num += ua * (u[3 * i] * t[0] + u[3 * i + 1] * t[1] + u[3 * i + 2] * t[2]);
+      den += ua;
+    }
+    swirlSpeed = den > 0 ? Math.abs(num / den) * vref : 0;
+  }
   return {
     grid,
     dims: grid.dims,
@@ -454,7 +509,7 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
     openings: res,
     drop,
     fastest: { at: toWorld(grid, [bx + 0.5, by + 0.5, bz + 0.5]), speed: best * vref },
-    fan: out.fan && fanLat ? { flow: (out.fan.flux / ul) * vref * h * h * 1e-6 * 3600, pressure: (out.fan.force * set.fanThick / (ul * ul)) * AIR * vref * vref } : undefined,
+    fan: out.fan && fanLat ? { flow: (out.fan.flux / ul) * vref * h * h * 1e-6 * 3600, pressure: (out.fan.force * set.fanThick / (ul * ul)) * AIR * vref * vref, ...(swirlSpeed !== undefined ? { swirl: swirlSpeed } : {}) } : undefined,
     re: (ul * widthCells) / ((tau0 - 0.5) / 3),
     across: widthCells,
     reReal,
