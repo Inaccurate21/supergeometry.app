@@ -31,6 +31,10 @@ export interface DwgEnt {
 interface DwgViewport extends DwgEnt {
   status?: number;
   viewDirection?: { x?: number; y?: number; z?: number };
+  /** The point the view looks at (the drawing's units). */
+  targetPoint?: { x?: number; y?: number; z?: number };
+  /** (Bit 1: a perspective view.) */
+  statusBitFlags?: number;
   displayCenter?: { x?: number; y?: number };
   viewHeight?: number;
   /** (Radians.) */
@@ -745,9 +749,76 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
   const viewOf = (vp: DwgViewport, w: number, hh: number): { ents: Ent2D[]; at: V2; scale: number; rot: number } | null => {
     if ((vp.status ?? 1) <= 0) return null;
     const dir = vp.viewDirection;
+    // Looking at the drawing from a slant (a side or isometric view): the drawing, flat, seen that way - each point
+    // turned into the view's own frame (its x across, square to the drawing's up and the view's direction; its y up
+    // the view), lines staying lines, circles and ellipses becoming ellipses. From the side, edge on, or in
+    // perspective: a frame.
+    let src = model;
     if (dir && (Math.abs(dir.x ?? 0) > 1e-6 || Math.abs(dir.y ?? 0) > 1e-6)) {
-      leave("sheet views not looking straight down on the drawing (their frames drawn)");
-      return null;
+      const n = [num(dir.x), num(dir.y), num(dir.z)];
+      const L = Math.hypot(n[0], n[1], n[2]);
+      if (!(L > 0) || Math.abs(n[2] / L) < 1e-6 || (num(vp.statusBitFlags) & 1) !== 0) {
+        leave("sheet views looking along the drawing or in perspective (their frames drawn)");
+        return null;
+      }
+      const [nx, ny, nz] = n.map((v) => v / L);
+      // x of the view: Z × n; y: n × x.
+      const xl = Math.hypot(ny, nx);
+      const X = [-ny / xl, nx / xl, 0];
+      const Y = [ny * X[2] - nz * X[1], nz * X[0] - nx * X[2], nx * X[1] - ny * X[0]];
+      const tg = vp.targetPoint ?? {};
+      const t3 = [num(tg.x) * k, num(tg.y) * k, num(tg.z) * k];
+      // (The drawing is flat at z 0: a point (x, y) of it to the view.)
+      const P = ([x, y]: V2): V2 => [(x - t3[0]) * X[0] + (y - t3[1]) * X[1] - t3[2] * X[2], (x - t3[0]) * Y[0] + (y - t3[1]) * Y[1] - t3[2] * Y[2]];
+      const A = (v: V2): V2 => [v[0] * X[0] + v[1] * X[1], v[0] * Y[0] + v[1] * Y[1]];
+      const flip = X[0] * Y[1] - X[1] * Y[0] < 0;
+      let skipped = 0;
+      src = [];
+      // An ellipse round c' through c' + a cos t + b sin t: its axes, and the shift of its parameter.
+      const ellipseOf = (c: V2, a: V2, b: V2, t0: number, t1: number | null, x: Ent2D): Ent2D => {
+        const ab = a[0] * b[0] + a[1] * b[1], aa = a[0] ** 2 + a[1] ** 2, bb = b[0] ** 2 + b[1] ** 2;
+        const s = 0.5 * Math.atan2(2 * ab, aa - bb);
+        let u: V2 = [a[0] * Math.cos(s) + b[0] * Math.sin(s), a[1] * Math.cos(s) + b[1] * Math.sin(s)];
+        let v: V2 = [-a[0] * Math.sin(s) + b[0] * Math.cos(s), -a[1] * Math.sin(s) + b[1] * Math.cos(s)];
+        let back = false;
+        if (u[0] * v[1] - u[1] * v[0] < 0) (v = [-v[0], -v[1]]), (back = true);
+        if (Math.hypot(...v) > Math.hypot(...u)) {
+          // (The longer one as rx: turned a quarter.)
+          [u, v] = [v, [-u[0], -u[1]]];
+          return ellipseFrom(c, u, v, back ? -(t0 - s) + Math.PI / 2 : t0 - s - Math.PI / 2, t1 === null ? null : back ? -(t1 - s) + Math.PI / 2 : t1 - s - Math.PI / 2, back, x);
+        }
+        return ellipseFrom(c, u, v, back ? -(t0 - s) : t0 - s, t1 === null ? null : back ? -(t1 - s) : t1 - s, back, x);
+      };
+      const ellipseFrom = (c: V2, u: V2, v: V2, p0: number, p1: number | null, back: boolean, x: Ent2D): Ent2D => {
+        const like = structuredClone(x) as unknown as Record<string, unknown>;
+        for (const key of ["t", "pts", "bulge", "closed", "c", "r", "rx", "ry", "rot", "a0", "a1", "a", "b"]) delete like[key];
+        const e = { ...(like as object), t: "ellipse", c, rx: Math.hypot(...u), ry: Math.hypot(...v), rot: Math.atan2(u[1], u[0]) } as Ent2D & { a0?: number; a1?: number };
+        if (p1 !== null) [e.a0, e.a1] = back ? [p1, p0] : [p0, p1];
+        return e;
+      };
+      for (const x of model) {
+        if (x.t === "line") src.push({ ...structuredClone(x), a: P(x.a), b: P(x.b) });
+        else if (x.t === "pline") {
+          const k2 = x.pts.length;
+          const pts: V2[] = [];
+          if (!x.bulge?.some((g) => Math.abs(g) > 1e-12)) pts.push(...x.pts);
+          else {
+            for (let i = 0; i < (x.closed ? k2 : k2 - 1); i++) pts.push(...bulgePoints(x.pts[i], x.pts[(i + 1) % k2], x.bulge?.[i] ?? 0));
+            if (!x.closed) pts.push(x.pts[k2 - 1]);
+          }
+          src.push({ ...structuredClone(x), pts: pts.map(P), bulge: undefined });
+        } else if (x.t === "spline") src.push({ ...structuredClone(x), pts: x.pts.map(P) });
+        else if (x.t === "circle") src.push(ellipseOf(P(x.c), A([x.r, 0]), A([0, x.r]), 0, null, x));
+        else if (x.t === "arc") src.push(ellipseOf(P(x.c), A([x.r, 0]), A([0, x.r]), x.a0, x.a1, x));
+        else if (x.t === "ellipse") {
+          const [cs, sn] = [Math.cos(x.rot), Math.sin(x.rot)];
+          const whole = x.a0 === undefined || x.a1 === undefined;
+          src.push(ellipseOf(P(x.c), A([x.rx * cs, x.rx * sn]), A([-x.ry * sn, x.ry * cs]), x.a0 ?? 0, whole ? null : x.a1!, x));
+        } else if (x.t === "point") src.push({ ...structuredClone(x), p: P((x as { p: V2 }).p) } as Ent2D);
+        else skipped++;
+      }
+      void flip;
+      if (skipped) leave("texts, hatches, dimensions and blocks in a sheet's slanted view (left out of it)", skipped);
     }
     const vh = num(vp.viewHeight) * k;
     const dc = vp.displayCenter;
@@ -787,7 +858,7 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
       return [fromW([p[0] + d[0] * t0, p[1] + d[1] * t0]), fromW([p[0] + d[0] * t1, p[1] + d[1] * t1])];
     };
     const same = (a: V2, b: V2) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9;
-    for (const x of model) {
+    for (const x of src) {
       const pts = entPoints(x);
       if (!pts.length) continue;
       const n = pts.filter(inside).length;

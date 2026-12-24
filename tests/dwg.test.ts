@@ -473,7 +473,47 @@ const kinds = (es: Ent2D[]) => {
   check("an ellipse the window's side cuts: the half in the window, as a polyline along it", eP.length >= 1 && eP.every((p) => p.pts.every((q) => q[0] >= -7.5 - 1e-9 && Math.abs(((q[0] + 7.5) / 2) ** 2 + ((q[1] - 6) / 1) ** 2 - 1) < 1e-3)) && eP.some((p) => p.pts.some((q) => near(q[0], -5.5, 1e-3))), eP.map((p) => p.pts.length));
   check("a circle the window's edges cut: its part in the window, as arcs ending on the edges", arcs.length >= 1 && arcs.every((a) => nearV(a.c, [17, 0]) && [a.a0, (a.a0 + a.a1) / 2, a.a1].every((t) => inWin([17 + 2 * Math.cos(t), 2 * Math.sin(t)]))) && arcs.some((a) => near(17 + 2 * Math.cos(a.a0), 17.5) || near(17 + 2 * Math.cos(a.a1), 17.5)) && !r.left["curves a sheet's view cuts through (left out of the view)"], { arcs, left: r.left });
   check("a turned view: put in turned as much", near(views[1].rot, Math.PI / 2), views[1]);
-  check("a view from the side: its frame only, said", r.left["sheet views not looking straight down on the drawing (their frames drawn)"] === 1, r.left);
+  // (Changed on purpose, 24.12: views at a slant are drawn now - only one looking along the drawing is a frame.)
+  check("a view from the side, edge on to the drawing: its frame only, said", r.left["sheet views looking along the drawing or in perspective (their frames drawn)"] === 1, r.left);
+}
+
+// A view at a slant (isometric: looking along (-1, 1, -1), from (1, -1, 1)): the flat drawing seen that way. The
+// view's x runs along (1, 1, 0)/√2, its y up along (-1, 1, 2)/√6 - so a point (x, y) is at ((x + y)/√2, (y - x)/√6).
+{
+  const r = drawingToDraft(
+    db(
+      [
+        E("CIRCLE", { center: P(0, 0), radius: 5 }),
+        E("LINE", { startPoint: P(0, 0), endPoint: P(10, 0) }),
+        E("ARC", { center: P(0, 0), radius: 3, startAngle: 0, endAngle: Math.PI / 2 }),
+        E("TEXT", { text: "A", startPoint: P(1, 1), textHeight: 1 }),
+      ],
+      {
+        tables: {
+          LAYER: { entries: [{ name: "0", colorIndex: 7, lineType: "Continuous", lineweight: 31, plotFlag: 1 }] },
+          BLOCK_RECORD: { entries: [{ name: "*Paper_Space", handle: "P1", entities: [E("VIEWPORT", { viewportCenter: P(100, 100), width: 120, height: 80, viewportId: 2, status: 1, displayCenter: P(0, 0), viewHeight: 40, viewDirection: P(1, -1, 1), targetPoint: P(0, 0, 0) })] }] },
+        },
+        objects: { LAYOUT: [{ layoutName: "Izo", paperSpaceTableId: "P1" }] },
+      },
+    ),
+    id,
+  );
+  const sheet = only(r.ents, "insert").find((i) => r.blocks[i.block]?.description === "Izo");
+  const view = sheet ? only(r.blocks[sheet.block].ents, "insert")[0] : undefined;
+  const v = view ? r.blocks[view.block].ents : [];
+  const [s2, s6] = [Math.SQRT2, Math.sqrt(6)];
+  const ln = only(v, "line")[0];
+  check("isometric view: a line from (0, 0) to (10, 0) runs to (10/√2, -10/√6)", !!ln && nearV(ln.a, [0, 0]) && nearV(ln.b, [10 / s2, -10 / s6]), ln);
+  const el = only(v, "ellipse");
+  const circ = el.find((e) => e.a0 === undefined);
+  check("…a circle r 5: an ellipse, 5 across and 5/√3 high, level", !!circ && near(circ.rx, 5) && near(circ.ry, 5 / Math.sqrt(3)) && near(Math.abs(Math.sin(circ.rot)), 0) && nearV(circ.c, [0, 0]), circ);
+  // The arc's ends: (3, 0) and (0, 3) seen - (3/√2, -3/√6) and (3/√2, 3/√6).
+  const arc = el.find((e) => e.a0 !== undefined);
+  const at = (e: any, t: number) => [e.c[0] + e.rx * Math.cos(t) * Math.cos(e.rot) - e.ry * Math.sin(t) * Math.sin(e.rot), e.c[1] + e.rx * Math.cos(t) * Math.sin(e.rot) + e.ry * Math.sin(t) * Math.cos(e.rot)];
+  const ends = arc ? [at(arc, arc.a0!), at(arc, arc.a1!)] : [];
+  const mid = arc ? at(arc, (arc.a0! + (arc.a1! < arc.a0! ? arc.a1! + 2 * Math.PI : arc.a1!)) / 2) : [];
+  check("…a quarter arc r 3: an ellipse's arc from (3, 0) seen to (0, 3) seen, through its middle (3/√2·(1, 1)/… seen)", !!arc && nearV(ends[0], [3 / s2, -3 / s6]) && nearV(ends[1], [3 / s2, 3 / s6]) && nearV(mid, [3, 0]), { arc, ends, mid });
+  check("…the text left out of the slanted view, said", r.left["texts, hatches, dimensions and blocks in a sheet's slanted view (left out of it)"] === 1, r.left);
 }
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

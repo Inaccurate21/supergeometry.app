@@ -10396,6 +10396,7 @@
  "raster pictures (their files are not in the drawing: their frames drawn)": "obrazy rastrowe (ich pliki nie są w rysunku: narysowane ich ramki)",
  "multileaders that could not be read": "multiodnośniki, których nie dało się odczytać",
  "multilines that could not be read": "multilinie, których nie dało się odczytać",
- "sheet views not looking straight down on the drawing (their frames drawn)": "widoki arkusza niepatrzące prosto z góry na rysunek (narysowane ich ramki)",
- "curves a sheet's view cuts through (left out of the view)": "obiekty przecięte krawędzią widoku arkusza (pominięte w widoku: kreskowania, wymiary i podobne)"
+ "curves a sheet's view cuts through (left out of the view)": "obiekty przecięte krawędzią widoku arkusza (pominięte w widoku: kreskowania, wymiary i podobne)",
+ "sheet views looking along the drawing or in perspective (their frames drawn)": "widoki arkusza patrzące wzdłuż rysunku lub w perspektywie (narysowane same ich ramki)",
+ "texts, hatches, dimensions and blocks in a sheet's slanted view (left out of it)": "teksty, kreskowania, wymiary i bloki w ukośnym widoku arkusza (pominięte w nim)"
 }
