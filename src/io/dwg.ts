@@ -4,7 +4,7 @@
 // with their arcs, arcs, circles, ellipses, splines, points, texts, dimensions, hatches, blocks and their inserts, on
 // the file's layers with their colours and linetypes, sized in mm. Read only: a drawing is saved as DXF.
 
-import { bulgeArc, cross, dist, sub, TAU, pieceAt, pieceLen } from "../draft2d/geom";
+import { bulgeArc, cross, dist, sub, TAU, pieceAt, pieceLen, splinePoints } from "../draft2d/geom";
 import type { Block2D, Draft2D, Ent2D, HatchPattern, Layer2D, Linetype2D, V2 } from "../draft2d/types";
 
 // ---------------------------------------------------------------- what the reader gives (only what is used of it)
@@ -795,12 +795,34 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
       else if (x.t === "line") {
         const c = clip(x.a, x.b);
         if (c) picked.push({ ...structuredClone(x), id: newId(), a: c[0], b: c[1] });
-      } else if (x.t === "pline" && !x.bulge?.some((b) => Math.abs(b) > 1e-12)) {
-        // Its runs in the window, each unbroken stretch a polyline of its own.
-        const ring = x.closed ? [...x.pts, x.pts[0]] : x.pts;
+      } else if (x.t === "pline" || x.t === "spline" || x.t === "ellipse") {
+        // Its runs in the window, each unbroken stretch a polyline of its own (a curve: through points close along it).
+        let ring: V2[];
+        if (x.t === "pline" && !x.bulge?.some((b) => Math.abs(b) > 1e-12)) ring = x.closed ? [...x.pts, x.pts[0]] : x.pts;
+        else if (x.t === "pline") {
+          const k = x.pts.length;
+          ring = [];
+          for (let i = 0; i < (x.closed ? k : k - 1); i++) ring.push(...bulgePoints(x.pts[i], x.pts[(i + 1) % k], x.bulge?.[i] ?? 0));
+          ring.push(x.closed ? x.pts[0] : x.pts[k - 1]);
+        } else if (x.t === "spline") {
+          ring = splinePoints(x.pts, !!x.closed);
+          if (x.closed && ring.length) ring.push(ring[0]);
+        } else {
+          const t0 = x.a0 ?? 0;
+          let t1 = x.a1 ?? 2 * Math.PI;
+          while (t1 <= t0) t1 += 2 * Math.PI;
+          const [cs, sn] = [Math.cos(x.rot), Math.sin(x.rot)];
+          ring = Array.from({ length: 97 }, (_, i) => {
+            const t = t0 + ((t1 - t0) * i) / 96;
+            const [u, v] = [x.rx * Math.cos(t), x.ry * Math.sin(t)];
+            return [x.c[0] + u * cs - v * sn, x.c[1] + u * sn + v * cs] as V2;
+          });
+        }
+        const like = { ...structuredClone(x) } as Record<string, unknown>;
+        for (const key of ["t", "pts", "bulge", "closed", "c", "rx", "ry", "rot", "a0", "a1"]) delete like[key];
         let run: V2[] = [];
         const flush = () => {
-          if (run.length >= 2) picked.push({ ...structuredClone(x), id: newId(), pts: run, closed: false, bulge: undefined });
+          if (run.length >= 2) picked.push({ ...(like as object), id: newId(), t: "pline", pts: run } as Ent2D);
           run = [];
         };
         for (let i = 1; i < ring.length; i++) {
@@ -858,7 +880,7 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
         }
       } else if (n) cut++;
     }
-    if (cut) leave("curves a sheet's view cuts through (left out of the view: lines, polylines, circles and arcs are cut to it)", cut);
+    if (cut) leave("curves a sheet's view cuts through (left out of the view)", cut);
     return picked.length ? { ents: picked, at, scale, rot } : null;
   };
   let gap = 0;
