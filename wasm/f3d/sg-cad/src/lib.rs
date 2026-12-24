@@ -227,6 +227,7 @@ fn read_inside(f: &Files, got: &mut Got) {
 // ---- .rvt / .rfa
 mod rvt_mesh;
 mod rvt_build;
+pub mod xt_write;
 
 /// A project's (or family's) elements, each a mesh of the geometry the file keeps of it (else the mesh its record
 /// saves), named `level / Family:Type:id`; what is left out counted by reason. Materials: an element's colour where
@@ -639,6 +640,20 @@ pub extern "C" fn sg_read_cad(p: *mut u8, n: usize, q: *mut u8, m: usize) -> usi
     let name = String::from_utf8_lossy(&unsafe { Vec::from_raw_parts(q, m, m) }).into_owned();
     let ext = ext_of(&name);
     let out = read_cad(&ext, &name, bytes);
+    unsafe {
+        LAST = out;
+        #[allow(static_mut_refs)]
+        LAST.len()
+    }
+}
+
+/// Writes XT from the JSON (UTF-8) at `p`, `n` long (from sg_alloc, taken back here): binary when `text` is 0, else
+/// text. The result is at sg_out_ptr: a byte 1 then the file, or a byte 0 then why not (UTF-8).
+#[unsafe(no_mangle)]
+pub extern "C" fn sg_write_xt(p: *mut u8, n: usize, text: u32) -> usize {
+    let bytes = unsafe { Vec::from_raw_parts(p, n, n) };
+    let made = serde_json::from_slice::<serde_json::Value>(&bytes).map_err(|e| e.to_string()).and_then(|j| xt_write::write(&j)).and_then(|b| if text != 0 { xt_write::text_form(&b) } else { Ok(b) });
+    let out = match made { Ok(b) => { let mut o = vec![1u8]; o.extend(b); o } Err(e) => { let mut o = vec![0u8]; o.extend(e.into_bytes()); o } };
     unsafe {
         LAST = out;
         #[allow(static_mut_refs)]

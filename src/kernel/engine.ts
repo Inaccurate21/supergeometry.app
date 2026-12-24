@@ -1746,6 +1746,14 @@ export async function exportBodies(features: Feature[], format: ExportFormat, on
     });
     return new Blob([JSON.stringify(out)], { type: "application/json" });
   }
+  if (format === "x_t" || format === "x_b") {
+    // Exact, each body a body of the file with its colour (as on screen); a surface or a mesh is refused, with why.
+    const { xtDesc } = await import("../io/xtWrite");
+    const { writeXt } = await import("../io/f3dRead");
+    const rgb = (id: string) => (colors?.[id] && /^#[0-9a-f]{6}$/i.test(colors[id]) ? ([1, 3, 5].map((i) => parseInt(colors[id].slice(i, i + 2), 16) / 255) as [number, number, number]) : undefined);
+    const bytes = await writeXt(xtDesc(shapes.map(([id, shape]) => ({ shape, colour: rgb(id) }))), format === "x_t");
+    return new Blob([bytes as BlobPart], { type: format === "x_t" ? "text/plain" : "application/octet-stream" });
+  }
   // A body's colour goes into the STEP file with it, as it does into a 3MF: other programs show it. One with no
   // colour of its own is written in the app's own grey (left to the writer, every such body was marked red).
   // (The writer takes the colour's numbers for light as it is, not as a screen shows it, and writes them the

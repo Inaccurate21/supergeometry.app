@@ -349,6 +349,13 @@ export function buildF3dBody(body: FlatBody): BuiltBody {
     const loops = body.loops.slice(f.firstLoop, f.firstLoop + f.loopCount);
     if (s) {
       try {
+        if (!loops.length) {
+          // A face with no loops is its whole surface (a ball, a torus): made within its own bounds, seams and poles
+          // and all. (Given no wire, it was a face with nothing round it - a body of no volume.)
+          const whole = k(new oc.BRepBuilderAPI_MakeFace(s, 1e-7)).Face();
+          faces.push(f.reversed ? whole.Reversed() : whole);
+          return;
+        }
         const face = k(new oc.TopoDS_Face());
         builder.MakeFace(face, s, 1e-7);
         // (Loops as the file has them run round the face's own side; on a face turned against its surface, the
@@ -396,6 +403,13 @@ export function buildF3dBody(body: FlatBody): BuiltBody {
   let solid = false;
   const shells: any[] = [];
   for (const ex = k(new oc.TopExp_Explorer(shape, oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE)); ex.More(); ex.Next()) shells.push(oc.TopoDS.Shell(ex.Current()));
+  if (!shells.length && faces.length === 1 && body.shells.length === 1 && body.shells[0].closed) {
+    // (A body of one face closed on itself - a ball, a torus: sewing leaves it a face, made a shell of here.)
+    const one = k(new oc.TopoDS_Shell());
+    builder.MakeShell(one);
+    builder.Add(one, faces[0]);
+    shells.push(one);
+  }
   if (shells.length && body.shells.every((s) => s.closed)) {
     try {
       const fs = k(new oc.ShapeFix_Solid());
@@ -407,10 +421,16 @@ export function buildF3dBody(body: FlatBody): BuiltBody {
       });
       if (made.length === 1) shape = made[0];
       else {
-        const comp = k(new oc.TopoDS_Compound());
-        builder.MakeCompound(comp);
-        for (const m of made) builder.Add(comp, m);
-        shape = comp;
+        // Several shells: one solid of them all, put right - one inside another a cavity in it, turned inwards,
+        // apart from each other solids of their own. (Each made a solid by itself, a cavity came out as a second
+        // solid filling it: a hollow block read as the full one.)
+        const all = k(new oc.TopoDS_Solid());
+        builder.MakeSolid(all);
+        for (const m of made) for (const ex = k(new oc.TopExp_Explorer(m, oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE)); ex.More(); ex.Next()) builder.Add(all, ex.Current());
+        const put = k(new oc.ShapeFix_Solid());
+        put.Init(all);
+        put.Perform(k(new oc.Message_ProgressRange()));
+        shape = put.Solid();
       }
       const fix = k(new oc.ShapeFix_Shape(shape));
       fix.Perform(k(new oc.Message_ProgressRange()));

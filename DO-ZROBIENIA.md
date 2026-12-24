@@ -724,9 +724,16 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 - Sprawdzone tylko na plikach próbnych z testów czytnika (prawdziwych plików .rvt brak na wolnej licencji do testów).
 
 ## Z etapu 19 (23.12.2026) – inne pliki CAD: co zostało
-- XT: zapis (.x_b/.x_t) – nie ma (trzeba by przełożyć bryłę OCCT na węzły XT); pliki XT sprzed wersji 13 (ok. 2000 r.,
-  bez opisu schematu w pliku) – komunikat; postać tekstowa: pola użytkownika czytane przy każdym węźle (tak czyta się
-  do końca prawdziwy plik z nimi).
+- [x] (25.12) XT: zapis (.x_t i .x_b) – Plik → Eksportuj → XT / XT (binarny). Bryły dokładne: płaszczyzny, walce,
+  stożki, kule, torusy wprost; powierzchnie B-spline, obrotowe (dokładnie, jako B-spline) i wyciągnięte (dokładnie,
+  z biegunów krzywej); krawędzie: odcinki, okręgi, elipsy, B-spline (Béziery dokładnie jako B-spline); każde ciało
+  osobnym ciałem pliku z kolorem; wnęki (kilka powłok). Szwy i krawędzie zdegenerowane pomijane (plik ich nie ma).
+  Sprawdzone tylko naszym czytnikiem XT (zapis → odczyt: te same objętości do 1e-5): czy otworzą go inne programy –
+  niesprawdzone (brak ich tutaj). Inne powierzchnie (np. odsunięte) – przybliżone siatką punktów do 0,001 mm (ta
+  ścieżka nie ma testu: nie udało się tu zbudować takiej bryły). Przy okazji poprawione w czytniku: bryła z wnęką
+  wchodziła jako pełna (wnęka była drugą bryłą), ściana bez pętli (cała kula, torus) dawała ciało bez objętości.
+- XT: pliki sprzed wersji 13 (ok. 2000 r., bez opisu schematu w pliku) – komunikat; postać tekstowa: pola użytkownika
+  czytane przy każdym węźle (tak czyta się do końca prawdziwy plik z nimi).
 - .prt (NX) / .par / .psm (Solid Edge) / JT / .shapr: szukamy danych XT w środku (wprost, w strumieniach plików
   złożonych, spakowanych zlib, w .zip) – sprawdzone tylko na naszych plikach próbnych; prawdziwe pliki tych programów
   mogą trzymać bryły inaczej (np. w partycjach z deltami, w SQLite podzielone na strony) – wtedy komunikat. Bez

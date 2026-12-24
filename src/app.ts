@@ -3882,6 +3882,8 @@ export class App implements AppContext {
     item("m-paste", () => this.paste());
     item("m-stl", () => void this.export("stl"));
     item("m-step", () => void this.export("step"));
+    item("m-xt", () => void this.export("x_t"));
+    item("m-xb", () => void this.export("x_b"));
     item("m-3mf", () => void this.export3mf());
     item("m-slicer", () => void this.sendToSlicer());
     item("m-glb", () => void this.exportGLB());
@@ -5687,7 +5689,7 @@ export class App implements AppContext {
         blob = new Blob([stlOf(done) as BlobPart], { type: "application/sla" });
         if (keep < 1) this.ui.toast(`STL: ${after.toLocaleString()} triangles of ${before.toLocaleString()}`);
       }
-      await this.deliver(blob, `${this.exportName(take)}.${format === "step" ? "step" : "stl"}`, how);
+      await this.deliver(blob, `${this.exportName(take)}.${format === "step" || format === "x_t" || format === "x_b" ? format : "stl"}`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
     } finally {
@@ -5708,6 +5710,8 @@ type Delivery = "download" | "share" | "slicer";
 const MIME: Record<string, string> = {
   stl: "model/stl",
   step: "model/step",
+  x_t: "text/plain",
+  x_b: "application/octet-stream",
   "3mf": "model/3mf",
   glb: "model/gltf-binary",
   usdz: "model/vnd.usdz+zip",

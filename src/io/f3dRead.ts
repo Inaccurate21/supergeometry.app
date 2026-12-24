@@ -168,3 +168,22 @@ export async function readCadBodies(bytes: Uint8Array, name: string, wasm?: Uint
   }
   return decodeF3d(new Uint8Array(e.memory.buffer, e.sg_out_ptr(), n).slice());
 }
+
+/**
+ * An XT file of the solids `desc` describes (src/io/xtWrite.ts), written by the same module: binary (.x_b), or text
+ * (.x_t) when `text`. Refused with the writer's reason.
+ */
+export async function writeXt(desc: unknown, text: boolean, wasm?: Uint8Array): Promise<Uint8Array> {
+  const mod = wasm
+    ? await WebAssembly.compile(wasm as BufferSource)
+    : await (compiledCad ??= fetch(new URL("./f3d/sg_cad.wasm", import.meta.url)).then(async (r) => WebAssembly.compile(await r.arrayBuffer())));
+  const inst = await WebAssembly.instantiate(mod, {});
+  const e = inst.exports as { memory: WebAssembly.Memory; sg_alloc(n: number): number; sg_write_xt(p: number, n: number, text: number): number; sg_out_ptr(): number };
+  const json = new TextEncoder().encode(JSON.stringify(desc));
+  const p = e.sg_alloc(json.length);
+  new Uint8Array(e.memory.buffer, p, json.length).set(json);
+  const n = e.sg_write_xt(p, json.length, text ? 1 : 0);
+  const out = new Uint8Array(e.memory.buffer, e.sg_out_ptr(), n).slice();
+  if (out[0] !== 1) throw new Error(`the XT file couldn't be written: ${new TextDecoder().decode(out.subarray(1))}`);
+  return out.subarray(1);
+}
