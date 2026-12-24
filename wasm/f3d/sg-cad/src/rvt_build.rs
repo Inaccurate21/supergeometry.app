@@ -776,3 +776,104 @@ pub fn slab(b: &Building, s: &Slab) -> Option<Mesh> {
     for (a, b) in boundary { tri.push([b, a, a + n]); tri.push([b, a + n, b + n]); }
     Some(outward((all, tri)))
 }
+
+/// A straight stair run from its parameters (feet in, mm out), its steps between its start and end riser lines (in
+/// plan; elevations from `base`, its level's). Its risers: the run's rise in equal steps; its treads: the depths the
+/// file lists when they add up to the run's length, else equal. Each riser line is its riser's front. A monolithic run
+/// type: the steps' outline down to an underside parallel to the treads' nosing line, the type's structural depth
+/// below it (square to it), cut level with the run's bottom; else its type's treads (their nosing reaching over the
+/// riser below) and risers (standing on the tread below, or reaching down behind it), as one outline. Spiral runs and
+/// runs whose riser lines are not parallel lines: left out, said.
+pub fn stair_run(b: &Building, r: &bld::StairRun, type_id: Option<i64>, base: f64, notes: &mut Vec<String>) -> Option<Mesh> {
+    if r.spiral { notes.push(format!("stair run {}: a spiral run is left out", r.id)); return None; }
+    let (Some(Curve::Line { start: s0, end: s1 }), Some(Curve::Line { start: e0, end: e1 })) = (r.start.clone(), r.end.clone()) else {
+        notes.push(format!("stair run {}: its riser lines are not straight - left out", r.id));
+        return None;
+    };
+    let across = sub([s1[0], s1[1], 0.0], [s0[0], s0[1], 0.0]);
+    let width = dot(across, across).sqrt();
+    let a = unit(across)?;
+    let mid = |p: P3, q: P3| [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0, 0.0];
+    let run = sub(mid(e0, e1), mid(s0, s1));
+    let d = unit(run)?;
+    let end_dir = unit(sub([e1[0], e1[1], 0.0], [e0[0], e0[1], 0.0]))?;
+    if dot(a, d).abs() > 1e-6 || dot(a, end_dir).abs() < 1.0 - 1e-6 {
+        notes.push(format!("stair run {}: its riser lines are not square to its run - left out", r.id));
+        return None;
+    }
+    let n = r.risers as usize;
+    let rise = r.top - r.bottom;
+    if n < 2 || rise <= 1e-9 { notes.push(format!("stair run {}: no risers to build", r.id)); return None; }
+    let length = dot(run, run).sqrt();
+    let h = rise / n as f64;
+    let mut depths: Vec<f64> = if r.treads.len() == n - 1 && (r.treads.iter().sum::<f64>() - length).abs() < 1e-6 { r.treads.clone() } else { vec![length / (n - 1) as f64; n - 1] };
+    if depths.iter().any(|t| *t <= 1e-9) { depths = vec![length / (n - 1) as f64; n - 1]; }
+    let mut s = vec![0.0];
+    for t in &depths { s.push(s.last().unwrap() + t); }
+    // (The profile plane: x along the run from the start riser line, y up from the run's bottom; extruded across from
+    // the start line's start.)
+    let origin = [s0[0], s0[1], base + r.bottom];
+    let up = [0.0, 0.0, 1.0];
+    let parts = type_id.and_then(|t| b.stair_parts.get(&t)).copied().unwrap_or_default();
+    let (monolithic, depth) = type_id.and_then(|t| b.run_types.get(&t)).copied().unwrap_or((parts.monolithic, 0.0));
+    let mut shapes: Vec<Vec<Vec<[f64; 2]>>> = Vec::new();
+    if monolithic {
+        if depth <= 1e-9 { notes.push(format!("stair run {}: its type gives no structural depth - left out", r.id)); return None; }
+        // (The nosing line: through each tread's front, (s_k, (k + 1)·h), from (0, h) to (length, rise).)
+        let m = (rise - h) / length;
+        let under = |x: f64| h + m * x - depth * (1.0 + m * m).sqrt();
+        let mut p: Vec<[f64; 2]> = Vec::new();
+        let x0 = (depth * (1.0 + m * m).sqrt() - h) / m;
+        if x0 > 1e-9 { p.push([0.0, 0.0]); }
+        else { p.push([0.0, under(0.0)]); }
+        for k in 0..n - 1 { p.push([s[k], (k + 1) as f64 * h]); p.push([s[k + 1], (k + 1) as f64 * h]); }
+        p.push([length, rise]);
+        p.push([length, under(length).min(rise)]);
+        if x0 > 1e-9 && x0 < length { p.push([x0, 0.0]); }
+        p.dedup_by(|q, r| (q[0] - r[0]).hypot(q[1] - r[1]) < 1e-9);
+        shapes.push(vec![p]);
+    } else {
+        let rect = |x0: f64, x1: f64, y0: f64, y1: f64| vec![vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]];
+        let tread = parts.tread;
+        let tt = tread.unwrap_or(0.0);
+        if tread.is_none() && parts.riser.is_none() { notes.push(format!("stair run {}: its type has neither treads nor risers - left out", r.id)); return None; }
+        if let Some(tt) = tread {
+            for k in 0..n - 1 {
+                let back = s[k + 1] + if parts.tread_under_riser { parts.riser.unwrap_or(0.0) } else { 0.0 };
+                shapes.push(rect(s[k] - parts.nosing, back, (k + 1) as f64 * h - tt, (k + 1) as f64 * h));
+            }
+        }
+        if let Some(rt) = parts.riser {
+            for k in 0..n {
+                let top = if k == n - 1 { rise } else { (k + 1) as f64 * h - tt };
+                let bottom = if k == 0 { 0.0 } else if parts.tread_under_riser { k as f64 * h } else { k as f64 * h - tt };
+                if top - bottom > 1e-9 { shapes.push(rect(s[k], s[k] + rt, bottom, top)); }
+            }
+        }
+    }
+    // (Treads and risers touch along their edges: as one outline, one solid - boxes meeting only at edges make none.)
+    if !monolithic && shapes.len() > 1 {
+        let rects: Vec<Vec<[f64; 2]>> = shapes.iter().map(|x| x[0].clone()).collect();
+        shapes = rects.overlay(&Vec::<Vec<[f64; 2]>>::new(), OverlayRule::Subject, FillRule::NonZero);
+    }
+    let m = prism(&shapes, origin, d, up, a, 0.0, width);
+    (!m.1.is_empty()).then(|| outward(m))
+}
+
+/// A stair landing from its parameters (feet in, mm out): its boundary from its top (from `base`, its level's) down its
+/// type's thickness. Else why not.
+pub fn landing(b: &Building, l: &bld::Landing, type_id: Option<i64>, base: f64, notes: &mut Vec<String>) -> Option<Mesh> {
+    let thickness = type_id.and_then(|t| b.stair_parts.get(&t)).map(|p| p.thickness).unwrap_or(0.0);
+    if thickness <= 1e-9 { notes.push(format!("landing {}: its type gives no thickness - left out", l.id)); return None; }
+    let mut rings: Vec<Vec<[f64; 2]>> = l.boundary.iter().map(|lp| {
+        let mut r: Vec<[f64; 2]> = Vec::new();
+        for c in lp { for q in along(c) { let q = [q[0], q[1]]; if r.last().is_none_or(|x| (x[0] - q[0]).hypot(x[1] - q[1]) > 1e-9) { r.push(q); } } }
+        if r.len() > 1 && (r[0][0] - r[r.len() - 1][0]).hypot(r[0][1] - r[r.len() - 1][1]) < 1e-9 { r.pop(); }
+        r
+    }).filter(|r| r.len() >= 3).collect();
+    if rings.is_empty() { notes.push(format!("landing {}: its boundary did not read - left out", l.id)); return None; }
+    let area = |r: &Vec<[f64; 2]>| (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); a[0] * b[1] - b[0] * a[1] }).sum::<f64>().abs();
+    rings.sort_by(|x, y| area(y).total_cmp(&area(x)));
+    let top = base + l.top;
+    plan_prism(&rings, top, top - thickness).map(outward)
+}

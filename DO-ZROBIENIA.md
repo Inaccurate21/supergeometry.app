@@ -727,8 +727,18 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   liczona prostopadle do profilu (nie pionowo). W curved.rvt dach dwuspadowy 10 ft szeroki, 8 ft długi: 43,7214 ft³
   zgodnie z rachunkiem co do 1e-5, obrys po właściwej stronie. Profil nie w jednej pionowej płaszczyźnie albo z pionowym
   odcinkiem – komunikat. rvt20.test 40/40, przeglądarka rvt20 5/5, cad19 50/50.
-- Zostało: schody, balustrady, ściany kurtynowe i same rodziny (meble, drzwi, okna) bez geometrii
-  w pliku – policzone jako „znane tylko jako prostopadłościan obrysu”.
+- [x] 26.12: **schody bez zapisanej geometrii** budowane z wymiarów: bieg prosty między liniami pierwszej i ostatniej
+  podstopnicy (podstopnice równe, głębokości stopni z pliku, gdy sumują się do długości biegu); typ monolityczny – obrys
+  stopni do spodu równoległego do linii noska, głębokość konstrukcyjna pod nią (prostopadle), ucięty na poziomie dołu
+  biegu; inaczej stopnice (z noskiem nad podstopnicą niżej) i podstopnice (na stopnicy niżej albo za nią) jako jedna
+  bryła; spocznik – obrys od góry w dół o grubość jego typu. Sam element schodów – liczony jako „zbudowane przez biegi
+  i spoczniki”. W curved.rvt: schody w U (bieg, spocznik, bieg; biegi po 23,286 ft³, spocznik 32 ft³) i schody ze
+  stopnic i podstopnic (2,52 ft³) – zgodnie z rachunkiem. Komunikat w aplikacji: „ściany, stropy, dachy i schody
+  zbudowane z wymiarów”. rvt20.test 51/51, przeglądarka rvt20 5/5, cad19 50/50.
+  Przyjęte bez prawdziwej próbki: wysokości biegu od poziomu elementu, linia podstopnicy = jej przód.
+- Zostało: biegi spiralne i biegi o nierównoległych liniach podstopnic (komunikat), policzki/belki schodów, balustrady,
+  ściany kurtynowe i same rodziny (meble, drzwi, okna) bez geometrii w pliku – policzone jako „znane tylko jako
+  prostopadłościan obrysu”.
 - Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.
 - Elementy przychodzą jako siatki (nie bryły dokładne); linki do innych plików .rvt pominięte.
 - Sprawdzone tylko na plikach próbnych z testów czytnika (prawdziwych plików .rvt brak na wolnej licencji do testów).

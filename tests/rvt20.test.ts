@@ -139,6 +139,22 @@ check("…door and window themselves (only their boxes known) left out and count
   check("…cut where their faces meet: outside (70 − 0.433, −0.25), inside (70 + 0.433, 0.25), on both walls", [g, hw].every((m) => !!m && hasPoint(m.triangles, 70 - k, -0.25) && hasPoint(m.triangles, 70 + k, 0.25)), show(c));
   check("…wall 62 ends on wall 60's side: y −6 to −0.25, 28.75 ft³", !!tw && near(vol(tw.triangles), 28.75 * FT ** 3, 5e-5) && boxIs(box(tw.triangles), [74.75 * FT, -6 * FT, 0, 75.25 * FT, -0.25 * FT, 10 * FT]), show(c));
   check("…nothing said of the joints", !c.notes.some((n) => /wall 6[012]/.test(n)), show(c));
+  // Stairs (26.12), no geometry kept, built from their parameters. A monolithic U: run 67 from x 90 to 97 (4 ft wide),
+  // 8 risers of 0.625 ft up to 5 ft, treads 1 ft; its type's structural depth 1 ft square to the nosing line (slope
+  // 0.625, through each tread's front) - the steps' area 0.625 · (1 + … + 7) less what lies under the underside (from
+  // where it meets the floor to x 7), × 4 ft; landing 68, 4 × 8 ft, 1 ft thick under its top at 5 ft; run 69 the same
+  // back, 5 to 10 ft. Stair 72: 5 risers of 0.6 ft, treads 0.9 deep, 0.15 thick reaching 0.1 over the riser below,
+  // risers 0.08 thick reaching down behind the tread below: 4 · 1.0 · 0.15 · 3 + (0.45 + 3 · 0.6 + 0.75) · 0.08 · 3.
+  const h = 0.625, slope = 0.625, under = (x: number) => h + slope * x - Math.hypot(1, slope), x0 = (Math.hypot(1, slope) - h) / slope;
+  const runWant = (0.625 * 28 - 0.5 * (7 - x0) * under(7)) * 4 * FT ** 3;
+  const r1 = by(c, 67), ld = by(c, 68), r2 = by(c, 69), rb = by(c, 73);
+  check(`…stair run 67: ${(vol(r1?.triangles ?? new Float32Array()) / FT ** 3).toFixed(4)} ft³ of ${(runWant / FT ** 3).toFixed(4)}, x 90 to 97, y 0 to 4, up to 5 ft`, !!r1 && near(vol(r1.triangles), runWant, 1e-5) && boxIs(box(r1.triangles), [90 * FT, 0, 0, 97 * FT, 4 * FT, 5 * FT]), show(c));
+  check("…its steps: a tread's front at each riser line, 0.625 ft up per tread", !!r1 && [1, 2, 3, 4, 5, 6, 7].every((k) => { const t = r1.triangles; for (let i = 0; i < t.length; i += 3) if (Math.abs(t[i] - (90 + k - 1) * FT) < 0.01 && Math.abs(t[i + 2] - k * h * FT) < 0.01) return true; return false; }), show(c));
+  check("…landing 68: 4 × 8 × 1 ft under its top at 5 ft", !!ld && near(vol(ld.triangles), 32 * FT ** 3, 1e-5) && boxIs(box(ld.triangles), [97 * FT, 0, 4 * FT, 101 * FT, 8 * FT, 5 * FT]), show(c));
+  check("…run 69 the same, back from the landing, 5 to 10 ft", !!r2 && near(vol(r2.triangles), runWant, 1e-5) && boxIs(box(r2.triangles), [90 * FT, 4 * FT, 5 * FT, 97 * FT, 8 * FT, 10 * FT]), show(c));
+  // (34 m out, its volume within 5e-5 as the joints'.)
+  check("…stair 72's treads and risers, one solid: 2.52 ft³, from x 109.9 (the first nosing) to 113.68 (the last riser's back)", !!rb && near(vol(rb.triangles), 2.52 * FT ** 3, 5e-5) && boxIs(box(rb.triangles), [109.9 * FT, 0, 0, 113.68 * FT, 3 * FT, 3 * FT]), show(c));
+  check("…all closed and facing out; the stairs themselves counted as built by their parts, nothing said", [r1, ld, r2, rb].every((m) => !!m && closed(m.triangles) && vol(m.triangles) > 0) && c.counts["stairs (built as their runs and landings)"] === 2 && !c.notes.some((n) => /stair|landing/.test(n)), show(c));
   check("…the platform itself: 25 ft³, its top 2 ft up; nothing said of either", !!platform && near(vol(platform.triangles), 25 * FT ** 3, 1e-5) && !c.notes.some((n) => /wall 53|element 52/.test(n)), show(c));
 }
 

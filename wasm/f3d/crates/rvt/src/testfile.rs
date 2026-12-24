@@ -751,6 +751,26 @@ pub mod building {
     pub const WALL_G: i64 = 60;
     pub const WALL_H: i64 = 61;
     pub const WALL_I: i64 = 62;
+    /// (superGeometry) [`curved`]'s stairs (no geometry kept, built from
+    /// their parameters). A monolithic U: run 67 from the riser line x = 90
+    /// (y 0 to 4) 8 risers up to 5 ft, its treads 1 ft deep, to x = 97;
+    /// landing 68 x 97 to 101, y 0 to 8, its top 5 ft, 1 ft thick; run 69
+    /// back from x = 97 (y 4 to 8) to x = 90, 5 to 10 ft. Its run type's
+    /// structural depth: 1 ft. And stair 72 of treads and risers: run 73
+    /// from x = 110 (y 0 to 3), 5 risers up to 3 ft, treads 0.9 ft deep,
+    /// 0.15 thick reaching 0.1 over the riser below, risers 0.08 thick
+    /// reaching down behind the tread below.
+    pub const STAIR_TYPE: i64 = 63;
+    pub const RUN_TYPE: i64 = 64;
+    pub const LANDING_TYPE: i64 = 65;
+    pub const STAIR: i64 = 66;
+    pub const RUN_1: i64 = 67;
+    pub const LANDING_1: i64 = 68;
+    pub const RUN_2: i64 = 69;
+    pub const STAIR_B_TYPE: i64 = 70;
+    pub const RUN_B_TYPE: i64 = 71;
+    pub const STAIR_B: i64 = 72;
+    pub const RUN_B: i64 = 73;
     /// The house's element table's ids: the project's and its own.
     pub const HOUSE: [i64; 7] = [
         ROOF_TYPE,
@@ -802,6 +822,13 @@ pub mod building {
         geometry: u16,
         extrusion_roof: u16,
         roof_helper: u16,
+        stairs_type: u16,
+        run_type: u16,
+        landing_type: u16,
+        stairs: u16,
+        run: u16,
+        tread_info: u16,
+        landing: u16,
     }
 
     /// A container of owned pointers.
@@ -1126,7 +1153,65 @@ pub mod building {
                 ("m_endParams", array(F64, 2)),
             ],
         );
+        // (superGeometry) Stairs (mitcad#333's fields): a stair and its type
+        // naming its run and landing types, runs and landings.
+        let stairs_type = w.class(
+            "StairsType",
+            Some(symbol),
+            &[("m_runTypeId", eid()), ("m_landingTypeId", eid())],
+        );
+        let run_type = w.class(
+            "StairsRunType",
+            Some(symbol),
+            &[
+                ("m_hasMonolithicSupport", word(BOOL)),
+                ("m_structuralDepth", word(F64)),
+                ("m_hasTread", word(BOOL)),
+                ("m_treadThickness", word(F64)),
+                ("m_hasRiser", word(BOOL)),
+                ("m_riserThickness", word(F64)),
+                ("m_nosingLength", word(F64)),
+                ("m_riserTreadConnection", word(U32)),
+            ],
+        );
+        let landing_type = w.class(
+            "StairsLandingType",
+            Some(symbol),
+            &[("m_hasMonolithicSupport", word(BOOL)), ("m_thickness", word(F64))],
+        );
+        let stairs = w.class("StairsElement", Some(element), &[("m_typeId", eid())]);
+        let tread_info = w.class("StairsTreadInfo", None, &[("m_actDepth", word(F64))]);
+        let run = w.class(
+            "StairsRun",
+            Some(element),
+            &[
+                ("m_stairsId", eid()),
+                ("m_bottomElevation", word(F64)),
+                ("m_topElevation", word(F64)),
+                ("m_baseRiserIndex", word(U32)),
+                ("m_topRiserIndex", word(U32)),
+                ("m_stairsTreadInfoArr", word(POINTERS)),
+                ("m_oStartRiser", word(OWNED)),
+                ("m_oEndRiser", word(OWNED)),
+            ],
+        );
+        let landing = w.class(
+            "StairsLanding",
+            Some(element),
+            &[
+                ("m_stairsId", eid()),
+                ("m_baseElevation", word(F64)),
+                ("m_oBoundary", word(OWNED)),
+            ],
+        );
         let tags = Tags {
+            stairs_type,
+            run_type,
+            landing_type,
+            stairs,
+            run,
+            tread_info,
+            landing,
             outline,
             parents,
             header,
@@ -1281,6 +1366,81 @@ pub mod building {
         if let Some((roof, top)) = attach {
             // `m_ids`, then `m_baseOrTop` (1: its top, 0: its base).
             b.u32(1).id(roof).u32(top);
+        }
+        b.out
+    }
+
+    /// (superGeometry) A stair type naming its run and landing types.
+    fn stairs_type(t: &Tags, id: i64, name: &str, run: i64, landing: i64) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.stairs_type);
+        element(&mut b, t, false, id, -1);
+        b.pointer(t.symbol_info).id(run).id(landing);
+        b.text(name);
+        b.out
+    }
+
+    /// (superGeometry) A run type: monolithic with its structural depth, or
+    /// its treads (thickness, nosing) and risers (thickness), the risers
+    /// standing on the treads below (`on_tread`) or reaching down behind.
+    fn run_type(t: &Tags, id: i64, name: &str, monolithic: Option<f64>, tread: Option<(f64, f64)>, riser: Option<f64>, on_tread: bool) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.run_type);
+        element(&mut b, t, false, id, -1);
+        b.pointer(t.symbol_info);
+        b.flag(monolithic.is_some()).f64s(&[monolithic.unwrap_or(0.0)]);
+        b.flag(tread.is_some()).f64s(&[tread.map_or(0.0, |x| x.0)]);
+        b.flag(riser.is_some()).f64s(&[riser.unwrap_or(0.0)]);
+        b.f64s(&[tread.map_or(0.0, |x| x.1)]).u32(u32::from(on_tread));
+        b.text(name);
+        b.out
+    }
+
+    /// (superGeometry) A landing type of a thickness.
+    fn landing_type(t: &Tags, id: i64, name: &str, thickness: f64) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.landing_type);
+        element(&mut b, t, false, id, -1);
+        b.pointer(t.symbol_info).flag(true).f64s(&[thickness]);
+        b.text(name);
+        b.out
+    }
+
+    /// (superGeometry) A stair of a type, on the ground level.
+    fn stairs(t: &Tags, id: i64, type_id: i64) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.stairs);
+        element(&mut b, t, false, id, LEVEL_GROUND);
+        b.id(type_id);
+        b.out
+    }
+
+    /// (superGeometry) A stair run of a stair: from `bottom` to `top` in
+    /// `risers`, its treads' depths, its start and end riser lines (plan).
+    fn run(t: &Tags, id: i64, stair: i64, bottom: f64, top: f64, risers: u32, treads: &[f64], start: [[f64; 2]; 2], end: [[f64; 2]; 2]) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.run);
+        element(&mut b, t, false, id, LEVEL_GROUND);
+        b.id(stair).f64s(&[bottom, top]).u32(0).u32(risers);
+        b.u32(treads.len() as u32);
+        for _ in treads {
+            b.pointer(t.tread_info);
+        }
+        b.pointer(t.line).pointer(t.line);
+        for d in treads {
+            b.f64s(&[*d]);
+        }
+        line_at(&mut b, start[0], start[1], bottom);
+        line_at(&mut b, end[0], end[1], bottom);
+        b.out
+    }
+
+    /// (superGeometry) A landing of a stair: its boundary (plan) at its top.
+    fn landing(t: &Tags, id: i64, stair: i64, top: f64, boundary: &[[f64; 2]]) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.landing);
+        element(&mut b, t, false, id, LEVEL_GROUND);
+        b.id(stair).f64s(&[top]).pointer(t.curve_loop);
+        b.u32(boundary.len() as u32);
+        for _ in boundary {
+            b.pointer(t.line);
+        }
+        for i in 0..boundary.len() {
+            line_at(&mut b, boundary[i], boundary[(i + 1) % boundary.len()], top);
         }
         b.out
     }
@@ -1748,6 +1908,37 @@ pub mod building {
         }
         if curved {
             declared.extend([WALL_D, DOOR_D, FLOOR_E, WALL_E, WALL_F, VOID_TYPE, WINDOW_F, NICHE_TYPE, NICHE_G, ROOF_X, WALL_G, WALL_H, WALL_I]);
+            declared.extend([STAIR_TYPE, RUN_TYPE, LANDING_TYPE, STAIR, RUN_1, LANDING_1, RUN_2, STAIR_B_TYPE, RUN_B_TYPE, STAIR_B, RUN_B]);
+            let (st, runs, lands) = (-2_000_120, -2_000_919, -2_000_920);
+            records.extend([
+                (STAIR_TYPE, header(&t, st, t.stairs_type, None), stairs_type(&t, STAIR_TYPE, "Monolithic Stair", RUN_TYPE, LANDING_TYPE)),
+                (RUN_TYPE, header(&t, runs, t.run_type, None), run_type(&t, RUN_TYPE, "Monolithic Run", Some(1.0), None, None, false)),
+                (LANDING_TYPE, header(&t, lands, t.landing_type, None), landing_type(&t, LANDING_TYPE, "Landing 12", 1.0)),
+                (STAIR, header(&t, st, t.stairs, Some([90.0, 0.0, 0.0, 101.0, 8.0, 10.0])), stairs(&t, STAIR, STAIR_TYPE)),
+                (
+                    RUN_1,
+                    header(&t, runs, t.run, Some([90.0, 0.0, 0.0, 97.0, 4.0, 5.0])),
+                    run(&t, RUN_1, STAIR, 0.0, 5.0, 8, &[1.0; 7], [[90.0, 0.0], [90.0, 4.0]], [[97.0, 0.0], [97.0, 4.0]]),
+                ),
+                (
+                    LANDING_1,
+                    header(&t, lands, t.landing, Some([97.0, 0.0, 4.0, 101.0, 8.0, 5.0])),
+                    landing(&t, LANDING_1, STAIR, 5.0, &[[97.0, 0.0], [101.0, 0.0], [101.0, 8.0], [97.0, 8.0]]),
+                ),
+                (
+                    RUN_2,
+                    header(&t, runs, t.run, Some([90.0, 4.0, 5.0, 97.0, 8.0, 10.0])),
+                    run(&t, RUN_2, STAIR, 5.0, 10.0, 8, &[1.0; 7], [[97.0, 8.0], [97.0, 4.0]], [[90.0, 8.0], [90.0, 4.0]]),
+                ),
+                (STAIR_B_TYPE, header(&t, st, t.stairs_type, None), stairs_type(&t, STAIR_B_TYPE, "Assembled Stair", RUN_B_TYPE, -1)),
+                (RUN_B_TYPE, header(&t, runs, t.run_type, None), run_type(&t, RUN_B_TYPE, "Treads and Risers", None, Some((0.15, 0.1)), Some(0.08), false)),
+                (STAIR_B, header(&t, st, t.stairs, Some([109.9, 0.0, 0.0, 113.68, 3.0, 3.0])), stairs(&t, STAIR_B, STAIR_B_TYPE)),
+                (
+                    RUN_B,
+                    header(&t, runs, t.run, Some([109.9, 0.0, 0.0, 113.68, 3.0, 3.0])),
+                    run(&t, RUN_B, STAIR_B, 0.0, 3.0, 5, &[0.9; 4], [[110.0, 0.0], [110.0, 3.0]], [[113.6, 0.0], [113.6, 3.0]]),
+                ),
+            ]);
             let (c60, s60) = (0.5, 3f64.sqrt() / 2.0);
             let mitre = [(WALL_G, 0), (WALL_H, 0)];
             records.extend([
