@@ -358,23 +358,25 @@ await item(101, "Ekran › Rozmiar interfejsu: − i + zmieniają skalę, 100% w
   await tTapAny(r.locator(".scale-value"));
   await sleep(500);
   check((await val()) === "100%" && (await scale()) === "1", `the value tapped: ${await val()}, the scale ${await scale()}`);
+  // (Changed 21.12, approved: + is turned back when the top bar would no longer fit - More, the only way back to this
+  // setting, would be off the screen. On this tablet's screen it does not fit at 110%, so + says so and stays at
+  // 100%. Before, the test wanted 110% and then checked the bar.)
+  const said = () => p.evaluate(() => document.body.innerText.includes("Większy rozmiar nie mieści się na tym ekranie"));
   await press("+");
+  // (Turned back 0.4 s after the press.)
+  await sleep(600);
   const big = await val();
-  check(big === "110%" && (await scale()) === "1.1", `after +: ${big}, the scale ${await scale()}`);
-  await tClose();
-  await tReload();
-  check((await scale()) === "1.1", `110% after a reload: the scale ${await scale()}`);
-  // Bigger than 100%: is the top bar still on the screen (More is the way back to this setting)?
+  const told = await said();
   const bar = await p.evaluate(() => {
     const w = visualViewport.width;
     return [...document.querySelectorAll("button.text-btn")].filter((b) => b.getClientRects().length && b.closest("#topbar")).map((b) => ({ t: b.innerText.trim(), off: b.getBoundingClientRect().right > w + 1 })).filter((b) => b.off).map((b) => b.t);
   });
   const w = await p.evaluate(() => Math.round(visualViewport.width));
-  // (This page is done with: the next tablet item starts on a fresh one, at 100%.)
-  await T.browser.close();
-  T = null;
-  check(!bar.length, `at 110% the page is ${w} px wide and the top bar's ${bar.join(", ")} are off the screen: More cannot be tapped, so this setting cannot be reached to undo it`);
-  return `−: 90%, 80% (the page's scale 0.8), kept after a reload; the value tapped: 100%; +: 110%, kept. Titles: ${titles}`;
+  check(big === "100%" && told, `after + on a screen the bar does not fit at 110%: ${big}, told so: ${told}`);
+  check(!bar.length, `the page is ${w} px wide and the top bar's ${bar.join(", ")} are off the screen: More cannot be tapped, so this setting cannot be reached to undo it`);
+  // (The page is left at 100% - + was turned back - so the next tablet items go on with it. Closing it here, as when
+  // it ended at 110%, left the item's own check of page errors nothing to read.)
+  return `−: 90%, 80% (the page's scale 0.8), kept after a reload; the value tapped: 100%; +: turned back with a word (the top bar would not fit), the bar all on the screen. Titles: ${titles}`;
 }, { tablet: true });
 
 await item(102, "Ekran › Motyw › Jasny: jasny wygląd po ponownym starcie, zostaje", async () => {
@@ -704,6 +706,22 @@ await item(118, "Sterowanie › Mysz › Kółko do przodu oddala: odwraca kieru
 /** The slider of a row set by the mouse: a click at the place on its track for `v`. */
 async function slideTo(loc, v, page = P()) {
   const s = loc.locator('input[type="range"]');
+  // Scrolled into sight first, with the mouse wheel over the list, as a person does: a slider low in the list lies
+  // below the window's bottom edge, and the click landed on the shade behind the window, which closes it (poz. 119
+  // timed out on that - the test's fault, not the app's).
+  for (let i = 0; i < 12; i++) {
+    const r = await s.evaluate((el) => {
+      let p = el.parentElement;
+      while (p && !(p.scrollHeight > p.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
+      const b = el.getBoundingClientRect();
+      const w = (p ?? el.closest(".app-settings") ?? document.body).getBoundingClientRect();
+      return { top: b.top, bottom: b.bottom, vt: Math.max(0, w.top), vb: Math.min(innerHeight, w.bottom), x: w.left + w.width / 2, y: (w.top + w.bottom) / 2 };
+    });
+    if (r.top >= r.vt && r.bottom <= r.vb - 2) break;
+    await page.mouse.move(r.x, r.y);
+    await page.mouse.wheel(0, r.bottom > r.vb - 2 ? 120 : -120);
+    await sleep(250);
+  }
   const [min, max] = await s.evaluate((e) => [Number(e.min), Number(e.max)]);
   const b = await s.boundingBox();
   // (The thumb's half width at each end: the track runs between.)

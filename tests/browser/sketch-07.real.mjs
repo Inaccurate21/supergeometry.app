@@ -874,10 +874,10 @@ async function pointsList(as, closed, clip) {
   await menu(P(), "Rysuj", "Punkty z listy");
   await sleep(500);
   check(await P().locator(".dialog:visible").count(), "no window");
-  const f = P().locator(".dialog:visible label", { hasText: /Jako/ }).locator('[role="textbox"], input:not([type="checkbox"])').first();
-  await click(P(), f);
-  await P().keyboard.press("Control+a");
-  await P().keyboard.type(as);
+  // (Changed 21.12, approved: "Jako" is a row of buttons - Krzywa / Linie / Punkty - not a box to type the word in.
+  // The test typed "curve", "linie"…; now it presses the button.)
+  const word = { curve: "Krzywa", lines: "Linie", points: "Punkty" }[as];
+  await click(P(), P().locator(".dialog:visible .dialog-field", { hasText: /Jako/ }).locator(".choice button", { hasText: new RegExp(`^\\s*${word}\\s*$`) }).first());
   if (closed) await click(P(), P().locator(".dialog:visible label", { hasText: /Zamknięta/ }).locator('input[type="checkbox"]').first());
   if (clip) await click(P(), P().locator(".dialog:visible label", { hasText: /Ze schowka/ }).locator('input[type="checkbox"]').first());
   const en = await english();
@@ -890,7 +890,7 @@ async function pointsList(as, closed, clip) {
 }
 await item(371, "Szkic › Punkty z listy – krzywa, linie, punkty, zamknięta (z pliku)", async () => {
   const out = [];
-  for (const [as, closed, want] of [["curve", false, "spline"], ["curve", true, "spline"], ["lines", false, "polyline"], ["linie", true, "polyline"], ["points", false, "point"], ["punkty", false, "point"]]) {
+  for (const [as, closed, want] of [["curve", false, "spline"], ["curve", true, "spline"], ["lines", false, "polyline"], ["lines", true, "polyline"], ["points", false, "point"]]) {
     const m = await pointsList(as, closed, false);
     const k = kinds(m);
     const ok = m.length && m.every((e) => e.kind === want) && (want !== "point" ? m[0].points.length === 4 && !!m[0].closed === closed : m.length === 4);
@@ -900,7 +900,7 @@ await item(371, "Szkic › Punkty z listy – krzywa, linie, punkty, zamknięta 
   }
   const bad = out.filter((o) => !o.ok);
   check(!bad.length, `not as asked: ${JSON.stringify(bad)}`);
-  return `a CSV of 4 points (X;Y, a heading line): ${out.map((o) => `"${o.as}"${o.closed ? " zamknięta" : ""} → ${o.k}`).join("; ")}`;
+  return `a CSV of 4 points (X;Y, a heading line): ${out.map((o) => `${o.as}${o.closed ? " zamknięta" : ""} → ${o.k}`).join("; ")}`;
 }, { perms: true });
 await item(372, "Szkic › Punkty z listy – ze schowka", async () => {
   await P().context().grantPermissions(["clipboard-read", "clipboard-write"]);
