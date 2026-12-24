@@ -7,6 +7,7 @@ import { check, done } from "./kit";
 import { tr } from "../src/i18n";
 import { FITS } from "../src/doc/iso286";
 import { drawingOptions } from "../src/bim/drawingSheet";
+import { withinLimits } from "../src/ui/choices";
 
 check("a warning with its number, after the ⚠ mark: translated, the mark kept", tr("⚠ Nothing on it overhangs more than 45°: it needs no supports") === "⚠ Nic na niej nie wisi bardziej niż 45°: nie potrzebuje podpór", tr("⚠ Nothing on it overhangs more than 45°: it needs no supports"));
 check("...one kept whole in the list still the list's own", tr("⚠ The two points are the same - pick another") === "⚠ Te dwa punkty są takie same - wybierz inny");
@@ -18,6 +19,9 @@ check("the Lip's error on its warning line comes out Polish", tr("⚠ " + lip).s
 check("...and a flange's", tr("A flange goes on a straight edge") === "Kołnierz dodaje się na prostej krawędzi");
 // A tool waiting for its part: the whole name in Polish, not its first word by another pattern ("Surface {0}",
 // "Rotate {0}") with the rest left in English (tool tests, batch 2).
+// A value typed past its limits (sketch-07 poz. 361: "Sides: 3 is the least it takes" came out half English).
+check("a count kept at its least: in Polish, the box's name too", tr(withinLimits(2, { min: 3, max: 64 }, "Sides").said!) === "Boki: 3 to najmniej, ile można", tr(withinLimits(2, { min: 3, max: 64 }, "Sides").said!));
+check("...and at its most", tr(withinLimits(80, { min: 3, max: 64 }, "Sides").said!) === "Boki: 64 to najwięcej, ile można", tr(withinLimits(80, { min: 3, max: 64 }, "Sides").said!));
 check("Surface Texture: tap the model", tr("Surface Texture: tap the model") === "Chropowatość: kliknij model", tr("Surface Texture: tap the model"));
 check("Rotate Around Axis: tap the model", tr("Rotate Around Axis: tap the model") === "Obróć wokół osi: kliknij model", tr("Rotate Around Axis: tap the model"));
 check("Finish picking first: On face", tr("Finish picking first: On face") === "Najpierw dokończ wybieranie: Na ścianie", tr("Finish picking first: On face"));

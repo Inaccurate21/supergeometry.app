@@ -10419,5 +10419,7 @@
  "Wrap goes on a straight round face (a cylinder) or a cone, and this face is flat": "Owinięcie idzie na prostą okrągłą ścianę (walec) albo na stożek, a ta ściana jest płaska",
  "Wrap goes on a straight round face (a cylinder) or a cone, and this face is curved, not a straight round face": "Owinięcie idzie na prostą okrągłą ścianę (walec) albo na stożek, a ta ściana jest wygięta, nie jest prostą okrągłą ścianą",
  "Wrap goes on a straight round face (a cylinder) or a cone, and the face it was built on is not one any more - it is flat now": "Owinięcie idzie na prostą okrągłą ścianę (walec) albo na stożek, a ściana, na której powstało, już taka nie jest – jest teraz płaska",
- "Wrap goes on a straight round face (a cylinder) or a cone, and the face it was built on is not one any more - it is curved now": "Owinięcie idzie na prostą okrągłą ścianę (walec) albo na stożek, a ściana, na której powstało, już taka nie jest – jest teraz wygięta"
+ "Wrap goes on a straight round face (a cylinder) or a cone, and the face it was built on is not one any more - it is curved now": "Owinięcie idzie na prostą okrągłą ścianę (walec) albo na stożek, a ściana, na której powstało, już taka nie jest – jest teraz wygięta",
+ "{0}: {1} is the least it takes": "{0}: {1} to najmniej, ile można",
+ "{0}: {1} is the most it takes": "{0}: {1} to najwięcej, ile można"
 }
