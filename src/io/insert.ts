@@ -17,6 +17,7 @@ import { DIALOG_ACTION } from "../ui/dialogAction";
 import { read3mf } from "./formats";
 import { parseSVG } from "./svg";
 import { stepColours } from "./stepColours";
+import { withLooks } from "../doc/looks";
 import { stlBadPoint } from "../kernel/meshRound";
 import { makeF3dSketches, withF3dTexts, type F3dSketchJson, type MadeSketches } from "./f3dSketch";
 import { makeF3dSteps, sameBodies, type F3dStepJson, type FacesAt, type MadeSteps } from "./f3dSteps";
@@ -271,6 +272,15 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
           if (!mine) d.variables = [...d.variables, v];
           else if (mine.expr.trim() !== v.expr.trim()) clashes.push(v.name);
         }
+        // (Its bodies' colours as the file shows them, and their faces painted apart.)
+        shapeSteps.forEach((st, i) => {
+          const sh = shapes[i] as F3dPaint;
+          if (sh.colour) d.colors = { ...d.colors, [st.id]: sh.colour };
+          for (const f of sh.faceColours ?? []) {
+            const face = { body: st.id, center: f.center, normal: f.normal, area: f.area };
+            d.faceLooks = withLooks(d.faceLooks, [face], () => ({ face, color: f.colour }));
+          }
+        });
         if (hiddenSketches.length || hiddenShapes.length) d.hidden = [...new Set([...d.hidden, ...hiddenSketches, ...hiddenShapes])];
         if (steps.length < 2) return;
         const ids = steps.map((s) => s.id);
@@ -989,9 +999,10 @@ export function cadRefusal(notes: string[]): string {
  * An .f3d file's bodies (the exact solids, made by the engine from the file's B-rep), each as BRep text - named
  * after the file, numbered. What could not be made exactly, and bodies left out as hidden, are told.
  */
-async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: { name: string; brep: Uint8Array; hidden?: boolean }[]; made: MadeSketches; rebuilt?: MadeSteps; why?: string }> {
+type F3dPaint = { colour?: string; faceColours?: { center: [number, number, number]; normal: [number, number, number]; area: number; colour: string }[] };
+async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: ({ name: string; brep: Uint8Array; hidden?: boolean } & F3dPaint)[]; made: MadeSketches; rebuilt?: MadeSteps; why?: string }> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const got = await app.kernel.query<{ bodies: { brep: string; solid: boolean; design?: string; path?: string; volume: number; box: number[]; hidden?: boolean }[]; notes: string[]; hidden: number; hiddenIn?: number; missing: number; refused?: string; sketches?: F3dSketchJson[]; parameters?: Parameters<typeof makeF3dSketches>[1]; steps?: F3dStepJson[]; atHome?: boolean }>([], "f3d", { bytes });
+  const got = await app.kernel.query<{ bodies: ({ brep: string; solid: boolean; design?: string; path?: string; volume: number; box: number[]; hidden?: boolean } & F3dPaint)[]; notes: string[]; hidden: number; hiddenIn?: number; missing: number; refused?: string; sketches?: F3dSketchJson[]; parameters?: Parameters<typeof makeF3dSketches>[1]; steps?: F3dStepJson[]; atHome?: boolean }>([], "f3d", { bytes });
   if (got.refused) throw new Error(got.refused);
   // (Hidden in the file: brought in hidden, where they stand - the eye in Items shows them.)
   if (got.hiddenIn) app.ui.toast(`${file.name}: bodies hidden in the file came in hidden: ${got.hiddenIn} (the eye in the browser shows them)`);
@@ -1010,7 +1021,7 @@ async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: { name:
     const base = baseOf(b);
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
-    return { name: (count.get(base) ?? 1) > 1 ? `${base} ${n}` : base, brep: new TextEncoder().encode(b.brep), hidden: !!b.hidden };
+    return { name: (count.get(base) ?? 1) > 1 ? `${base} ${n}` : base, brep: new TextEncoder().encode(b.brep), hidden: !!b.hidden, colour: b.colour, faceColours: b.faceColours };
   });
   const made = makeF3dSketches(got.sketches ?? [], got.parameters);
   await withF3dTexts(made);
@@ -1239,7 +1250,7 @@ async function boardModels(app: AppContext, k: Awaited<ReturnType<typeof kicadSt
 
 /** The Gerber files picked painted on the board's top and underside (one image a side). Whether any was. */
 async function boardGerbers(app: AppContext, k: Awaited<ReturnType<typeof kicadSteps>>, files: File[]): Promise<boolean> {
-  const [{ readGerber, layerKind, paintGerber }, { withLooks }, { tr }] = await Promise.all([import("./gerber"), import("../doc/looks"), import("../i18n")]);
+  const [{ readGerber, layerKind, paintGerber }, { tr }] = await Promise.all([import("./gerber"), import("../i18n")]);
   const layers = [] as (ReturnType<typeof readGerber> & { name: string })[];
   for (const f of files) {
     try {

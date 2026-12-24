@@ -6,7 +6,8 @@
 // sewn and a closed shell becomes a solid. A face on a surface this can't make (or a procedural blend with no
 // approximation stored) is filled across its edges, so the body stays closed: told in the notes.
 
-import { cast, getOC, type Shape3D } from "replicad";
+import { cast, getOC, makeVertex, type Face, type Shape3D } from "replicad";
+import { areaProperties } from "./ocFree";
 import { stretchShape } from "./stretch";
 import type { FlatBody, FlatGeometry } from "../io/f3dRead";
 
@@ -464,6 +465,55 @@ export interface F3dBody {
   path?: string;
   /** Hidden in the file (its light bulb off, or a component's it is in): it comes in hidden, where it stands. */
   hidden?: boolean;
+  /** Its colour as the file shows it (its appearance's, else its material's), "#rrggbb". */
+  colour?: string;
+  /** Its faces the file gives a look of their own: each face (as a face is told apart: middle, normal, area) and colour. */
+  faceColours?: { center: [number, number, number]; normal: [number, number, number]; area: number; colour: string }[];
+}
+
+type Paint = { colour?: string | null; faces?: { colour: string; at: number[]; n: number[] }[] } | null;
+
+/**
+ * The faces of a placed body that the file paints apart: each found by its point (moved where the body stands) lying
+ * on it, its normal there the file's; told apart as the app tells faces apart (middle, normal, area).
+ */
+export function paintedFaces(shape: unknown, paint: Paint, m: number[]): NonNullable<F3dBody["faceColours"]> {
+  const out: NonNullable<F3dBody["faceColours"]> = [];
+  if (!paint?.faces?.length) return out;
+  const oc = getOC();
+  const faces = (shape as { faces: Face[] }).faces;
+  const at = (p: number[]) => [0, 1, 2].map((r) => m[r * 4] * p[0] + m[r * 4 + 1] * p[1] + m[r * 4 + 2] * p[2] + m[r * 4 + 3]);
+  const turn = (n: number[]) => { const v = [0, 1, 2].map((r) => m[r * 4] * n[0] + m[r * 4 + 1] * n[1] + m[r * 4 + 2] * n[2]); const l = Math.hypot(v[0], v[1], v[2]) || 1; return v.map((x) => x / l); };
+  const seen = new Set<number>();
+  for (const f of paint.faces) {
+    const p = at(f.at), n = turn(f.n);
+    const v = makeVertex(p as [number, number, number]);
+    let best: { i: number; d: number } | null = null;
+    faces.forEach((face, i) => {
+      if (seen.has(i)) return;
+      const ds = new oc.BRepExtrema_DistShapeShape(v.wrapped, face.wrapped);
+      try {
+        if (ds.IsDone() && ds.Value() < 1e-2 && (!best || ds.Value() < best.d)) {
+          // (Of faces the point touches - at an edge, two - the one facing as the file's normal says.)
+          let fn: number[] = n;
+          try { fn = face.normalAt(p as never).toTuple(); } catch { /* the face's own normal unknown here: taken as given */ }
+          if (fn[0] * n[0] + fn[1] * n[1] + fn[2] * n[2] > 0.9) best = { i, d: ds.Value() };
+        }
+      } finally {
+        ds.delete();
+      }
+    });
+    v.delete();
+    if (!best) continue;
+    const i = (best as { i: number }).i;
+    seen.add(i);
+    const face = faces[i];
+    const { area, center } = areaProperties(face);
+    const fn = face.normalAt().toTuple();
+    const l = Math.hypot(fn[0], fn[1], fn[2]) || 1;
+    out.push({ center: center as [number, number, number], normal: [fn[0] / l, fn[1] / l, fn[2] / l], area, colour: f.colour });
+  }
+  return out;
 }
 
 /** A row-major 4 x 4 (mm) applied to a shape: a moved copy (the identity: the shape itself; null: it would not stretch). */
@@ -585,13 +635,17 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
   });
   // (A row with no body: an occurrence of a design that is not in the file.)
   const missing = got.placed.filter((p) => p.body >= got.bodies.length).length;
+  // (Each body's paint as the file shows it: see wasm/f3d paint_of.)
+  const paints = Array.isArray(got.extra.paint) ? (got.extra.paint as unknown[]) : [];
   const place = (p: { body: number; path: string; matrix: number[] }, hidden: boolean) => {
     const b = built[p.body];
     // (An occurrence's placement is a turn and a move: never null here.)
     const shape = cast((placedCopy(b.shape, p.matrix) ?? b.shape) as never) as unknown as { boundingBox: { bounds: [number[], number[]] }; serialize(): string };
     const [lo, hi] = shape.boundingBox.bounds;
     const path = f3dBodyLabel(p.path);
-    return { shape, solid: b.solid, box: [...lo, ...hi], design: b.design, path, hidden };
+    const paint = (paints[p.body] ?? null) as Paint;
+    const faceColours = paintedFaces(shape, paint, p.matrix);
+    return { shape, solid: b.solid, box: [...lo, ...hi], design: b.design, path, hidden, colour: paint?.colour ?? undefined, faceColours };
   };
   let made = got.placed.filter((p) => p.body < got.bodies.length).map((p) => place(p, false));
   // The bodies the file hides: made too, where they stand, to come in hidden (the whole design there to show).
@@ -622,7 +676,7 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
   }
   const check = { shown: got.shown.length, matched: got.shown.length ? matching(made).size : 0 };
   return {
-    bodies: [...made, ...hiddenMade].map((m) => ({ brep: m.shape.serialize(), solid: m.solid, box: m.box, volume: m.solid ? measureVolume(m.shape as never) : 0, ...(m.design ? { design: m.design } : {}), ...(m.path ? { path: m.path } : {}), ...(m.hidden ? { hidden: true } : {}) })),
+    bodies: [...made, ...hiddenMade].map((m) => ({ brep: m.shape.serialize(), solid: m.solid, box: m.box, volume: m.solid ? measureVolume(m.shape as never) : 0, ...(m.design ? { design: m.design } : {}), ...(m.path ? { path: m.path } : {}), ...(m.hidden ? { hidden: true } : {}), ...(m.colour ? { colour: m.colour } : {}), ...(m.faceColours.length ? { faceColours: m.faceColours } : {}) })),
     notes,
     hidden: all - made.length,
     hiddenIn: hiddenMade.length,

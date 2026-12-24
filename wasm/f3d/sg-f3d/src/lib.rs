@@ -27,6 +27,8 @@ pub fn read_f3d(bytes: Vec<u8>) -> Vec<u8> {
     let mut placed = Placed::default();
     let mut design_read = false;
     let mut read: Vec<Doc> = Vec::new();
+    // Each body's paint (see paint_of; null: none), by its index.
+    let mut paints: Vec<Value> = Vec::new();
     match F3dFile::from_bytes(bytes) {
         Err(e) => notes.push(format!("not an .f3d file: {e}")),
         Ok(doc) => {
@@ -47,7 +49,7 @@ pub fn read_f3d(bytes: Vec<u8>) -> Vec<u8> {
                     }
                 }
             }
-            read = docs.iter().map(|(prefix, d)| read_doc(d, prefix, &mut bodies, &mut notes, &mut shown)).collect();
+            read = docs.iter().map(|(prefix, d)| read_doc(d, prefix, &mut bodies, &mut notes, &mut shown, &mut paints)).collect();
             design_read = read.iter().any(|d| d.design.is_some());
             // Each design placed: the root one (or each one, of a package with no root) and those it brings in
             // through its occurrences; a design of the package that none brings in, on its own.
@@ -109,7 +111,7 @@ pub fn read_f3d(bytes: Vec<u8>) -> Vec<u8> {
     let steps: Vec<Value> = if read.len() == 1 { read[0].design.as_ref().map(|d| d.steps.clone()).unwrap_or_default() } else { Vec::new() };
     // The hidden bodies, where they would stand (each: body index, path, row-major 4 x 4 in mm).
     let hidden: Vec<Value> = placed.hidden.iter().map(|(i, name, m)| serde_json::json!({ "body": i, "path": name, "matrix": m.to_vec() })).collect();
-    o.str(&serde_json::json!({ "sketches": sketches, "parameters": parameters, "steps": steps, "hidden": hidden }).to_string());
+    o.str(&serde_json::json!({ "sketches": sketches, "parameters": parameters, "steps": steps, "hidden": hidden, "paint": paints }).to_string());
     o.0
 }
 
@@ -185,6 +187,8 @@ struct Design {
     parameters: Value,
     /// Its timeline's other steps, as the dump gives them (each with its "index" in the timeline).
     steps: Vec<Value>,
+    /// Per body (blob, record): its colour as the file shows it, and its faces painted apart (see `paint_of`).
+    paint: HashMap<(String, usize), Value>,
 }
 
 /// What was placed: each body (index, path, where), and each sketch of a placed component once, where its first
@@ -309,6 +313,64 @@ fn occurrences(list: &Value, names: &HashMap<u64, String>, ext: &HashMap<String,
     }).collect()).unwrap_or_default()
 }
 
+/// An appearance's colour, "#rrggbb": the colour its kind of look is drawn in (a plain look's diffuse colour, an opaque
+/// one's albedo, a metal's reflectance, ...); a material's: its appearance's (one of its aspects). None: none found.
+fn asset_colour(id: &str, assets: &HashMap<String, &Value>, depth: u32) -> Option<String> {
+    let a = assets.get(id)?;
+    let p = &a["properties"];
+    let rgb = |k: &str| -> Option<[f64; 3]> {
+        let c = p[k].as_array()?;
+        if c.len() < 3 { return None; }
+        Some([c[0].as_f64()?, c[1].as_f64()?, c[2].as_f64()?])
+    };
+    let schema = a["schema"].as_str().unwrap_or("");
+    let keys: &[&str] = match schema {
+        "GenericSchema" => &["generic_diffuse"],
+        "PrismOpaqueSchema" => &["opaque_albedo"],
+        "PrismMetalSchema" => &["metal_f0"],
+        "PrismLayeredSchema" => &["layered_diffuse", "layered_f0"],
+        "PrismTransparentSchema" => &["transparent_color"],
+        "PrismGlazingSchema" => &["glazing_transmission_color"],
+        "PrismMetallicPaintSchema" => &["metallicpaint_base_color"],
+        "PrismWoodSchema" => &["wood_early_color", "surface_albedo"],
+        _ => &[],
+    };
+    if let Some(c) = keys.iter().find_map(|k| rgb(k)) {
+        let h = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+        return Some(format!("#{:02x}{:02x}{:02x}", h(c[0]), h(c[1]), h(c[2])));
+    }
+    // A material: the colour of the look among its aspects.
+    if depth < 2 {
+        for x in a["connections"]["physmat_aspects"].as_array().into_iter().flatten() {
+            if let Some(c) = x.as_str().and_then(|x| asset_colour(x, assets, depth + 1)) { return Some(c); }
+        }
+    }
+    None
+}
+
+/// A body's paint, as the file shows it: {"colour": "#rrggbb" - its appearance's, else its material's; "faces":
+/// [{"colour", "at": a point on the face, "n": its normal there}] - faces given a look of their own (in the body's
+/// component's coordinates, mm)}. None: no colour and no face painted.
+fn paint_of(b: &Value, assets: &HashMap<String, &Value>) -> Option<Value> {
+    let colour = b["appearance"]["asset"].as_str().and_then(|a| asset_colour(a, assets, 0))
+        .or_else(|| b["material"]["asset"].as_str().and_then(|a| asset_colour(a, assets, 0)));
+    let mut faces = Vec::new();
+    for f in b["faces"].as_array().into_iter().flatten() {
+        let c = f["color"].as_array().filter(|c| c.len() >= 3).and_then(|c| Some([c[0].as_f64()?, c[1].as_f64()?, c[2].as_f64()?]))
+            .map(|c| { let h = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8; format!("#{:02x}{:02x}{:02x}", h(c[0]), h(c[1]), h(c[2])) })
+            .or_else(|| f["appearance"]["asset"].as_str().and_then(|a| asset_colour(a, assets, 0)));
+        let Some(c) = c else { continue };
+        for at in f["faces"].as_array().into_iter().flatten() {
+            let v3 = |k: &str| -> Option<Vec<f64>> { let a = at[k].as_array()?; (a.len() == 3).then(|| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>()).filter(|v| v.len() == 3) };
+            if let (Some(p), Some(n)) = (v3("point_on_face"), v3("normal_at_point")) {
+                faces.push(serde_json::json!({ "colour": c, "at": p.iter().map(|x| x * 10.0).collect::<Vec<_>>(), "n": n }));
+            }
+        }
+    }
+    if colour.is_none() && faces.is_empty() { return None; }
+    Some(serde_json::json!({ "colour": colour, "faces": faces }))
+}
+
 /// The design segment read: components, occurrences, and per body (blob, record): its component, name and light
 /// bulb. `None` where the file has none, or it could not be read. `history`: whether the file's current bodies are
 /// in history blobs (.smbh); without them (some files keep only .smb blobs) the .smb blobs' bodies are the current
@@ -361,6 +423,8 @@ fn read_design(doc: &F3dFile, history: bool) -> Option<(Design, HashMap<(String,
     }
     // Per body: (blob, record) -> component, name, on show (its light bulb, and its component's Bodies folder's).
     let mut looks = HashMap::new();
+    let mut paint = HashMap::new();
+    let assets: HashMap<String, &Value> = lv["assets"].as_array().into_iter().flatten().filter_map(|a| Some((a["id"].as_str()?.to_string(), a))).collect();
     let mut every_shown_found = true;
     for b in lv["bodies"].as_array().into_iter().flatten() {
         let bulb = b["light_bulb"].as_bool();
@@ -369,6 +433,7 @@ fn read_design(doc: &F3dFile, history: bool) -> Option<(Design, HashMap<(String,
                 let comp = blob_comp.get(blob).copied();
                 let bulb = if comp.is_some_and(|c| folder_off.contains(&c)) { Some(false) } else { bulb };
                 looks.insert((blob.to_string(), rec as usize), (comp, b["name"].as_str().unwrap_or("").to_string(), bulb));
+                if let Some(p) = paint_of(b, &assets) { paint.insert((blob.to_string(), rec as usize), p); }
             }
             (Some(blob), _) if history && blob.ends_with(".smb") => {}
             _ => { if bulb != Some(false) { every_shown_found = false; } }
@@ -395,11 +460,11 @@ fn read_design(doc: &F3dFile, history: bool) -> Option<(Design, HashMap<(String,
         if let Some(m) = s.as_object_mut() { m.remove("referencePlane"); }
         sketches.push(s);
     }
-    Some((Design { root, occurrences: occ, sketches, parameters: v["parameters"].clone(), steps }, looks, every_shown_found))
+    Some((Design { root, occurrences: occ, sketches, parameters: v["parameters"].clone(), steps, paint }, looks, every_shown_found))
 }
 
 /// One design's current bodies (and its display meshes' boxes), its blob names after `prefix`.
-fn read_doc(doc: &F3dFile, prefix: &str, bodies: &mut Vec<(String, FlatBody)>, notes: &mut Vec<String>, shown: &mut Vec<([f64; 6], f64)>) -> Doc {
+fn read_doc(doc: &F3dFile, prefix: &str, bodies: &mut Vec<(String, FlatBody)>, notes: &mut Vec<String>, shown: &mut Vec<([f64; 6], f64)>, paints: &mut Vec<Value>) -> Doc {
     let options = convert::Options::default();
     // The design's current bodies are the top-level bodies of its history blobs (.smbh); the other blobs
     // (.smb) keep sketch profiles and earlier states. A file with no history blob: its blobs' bodies.
@@ -439,6 +504,7 @@ fn read_doc(doc: &F3dFile, prefix: &str, bodies: &mut Vec<(String, FlatBody)>, n
                     for i in &cb.issues { notes.push(format!("{}: {i}", b.entry)); }
                     mine.push((bodies.len() as u32, comp, name, bulb != Some(false)));
                     bodies.push((format!("{prefix}{}", b.entry), FlatBody::from_body(&cb.body)));
+                    paints.push(design.as_ref().and_then(|d| d.0.paint.get(&(file.clone(), cb.record)).cloned()).unwrap_or(Value::Null));
                 }
             }
         }
@@ -450,3 +516,34 @@ fn read_doc(doc: &F3dFile, prefix: &str, bodies: &mut Vec<(String, FlatBody)>, n
 const BODY_MAP: &str = "74CA4562-59F8-4C97-8AD1-F8297C21F9AA";
 const BLOB_HOLDER: &str = "CD57BC48-50EC-47DC-975A-FB6DEA72F4DA";
 const COMPONENT: &str = "E03784ED-5E19-4E14-B9F2-3B07017018CD";
+
+#[cfg(test)]
+mod paint_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn colour_of_a_look_a_material_and_a_painted_face() {
+        let assets_v = vec![
+            json!({ "id": "G", "schema": "GenericSchema", "properties": { "generic_diffuse": [1.0, 0.0, 0.0, 1.0] } }),
+            json!({ "id": "O", "schema": "PrismOpaqueSchema", "properties": { "opaque_albedo": [0.2, 0.4, 0.6, 1.0] } }),
+            json!({ "id": "M", "schema": "PrismMetalSchema", "properties": { "metal_f0": [0.5, 0.5, 0.5, 1.0] } }),
+            json!({ "id": "P", "schema": "PhysMatSchema", "properties": {}, "connections": { "physmat_aspects": ["X", "M"] } }),
+        ];
+        let assets: HashMap<String, &Value> = assets_v.iter().map(|a| (a["id"].as_str().unwrap().to_string(), a)).collect();
+        assert_eq!(asset_colour("G", &assets, 0).as_deref(), Some("#ff0000"));
+        assert_eq!(asset_colour("O", &assets, 0).as_deref(), Some("#336699"));
+        // A material: its look's colour.
+        assert_eq!(asset_colour("P", &assets, 0).as_deref(), Some("#808080"));
+        assert_eq!(asset_colour("none", &assets, 0), None);
+        // A body: its look first, its material only without one; a face painted apart, its point in mm.
+        let b = json!({ "appearance": { "asset": "O" }, "material": { "asset": "P" },
+            "faces": [{ "color": [0.0, 1.0, 0.0, 1.0], "faces": [{ "point_on_face": [1.0, 2.0, 3.0], "normal_at_point": [0.0, 0.0, 1.0] }] }] });
+        let p = paint_of(&b, &assets).unwrap();
+        assert_eq!(p["colour"], "#336699");
+        assert_eq!(p["faces"][0]["colour"], "#00ff00");
+        assert_eq!(p["faces"][0]["at"], json!([10.0, 20.0, 30.0]));
+        assert_eq!(paint_of(&json!({ "material": { "asset": "P" } }), &assets).unwrap()["colour"], "#808080");
+        assert!(paint_of(&json!({}), &assets).is_none());
+    }
+}

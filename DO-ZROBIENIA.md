@@ -14,6 +14,8 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
   - Błędy: 702 ściany wyciągnięte z krzywej splajn były „wypełniane w poprzek krawędzi” (wolno i niedokładnie) – krzywa była brana poza swoim zakresem. Teraz 0 uwag do pliku. Test: f3dExtrusion.test.
   - Szybkość: ukryte bryły nie są rysowane, dopóki się ich nie pokaże (1,8 mln trójkątów rysowanych na nic). Pomiar w przeglądarce na tym pliku: wcześniej ponad 12 min, teraz ok. 104 s od wyboru pliku do narysowania widocznych części (sama budowa brył w jądrze to ok. 60 s – naprawy ścian, bez nich wyniki gorsze, sprawdzone).
   - Nazwy: części z pliku nie są tłumaczone („Pin” to nie „Kołek”), a bryły projektu z własną nazwą (Filament, Rurka PTFE) ją zachowują.
+- [x] Kolory z .f3d (prośba 24.12): bryła dostaje kolor ze swojego wyglądu, a bez niego z materiału (stal, aluminium, plastik…); ściany pomalowane osobno – swój kolor na swojej ścianie. Plik właściciela: 130/130 brył z kolorem, 10 pomalowanych ścian „Silnika” odnalezionych. Testy: cargo test paint (czytnik), f3dPaint.test (ściany).
+  - [ ] Jeszcze nie: kolor nadany całemu wystąpieniu komponentu (nadpisuje kolory brył) oraz kolory brył, gdy plik wczytuje się jako kroki (z historią) – tam bryły na razie w kolorze domyślnym.
 - [x] Oś czasu – opcja: Ustawienia aplikacji › Ekran › „Oś czasu u dołu” (domyślnie wyłączona). Kroki w rzędzie nad dolnym paskiem, klik otwiera krok, znacznik przeciągnięty wstecz = punkt zatrzymania z Historii – 8c9875ba, test timeline23 (5/5).
 
 ## Decyzje właściciela 2026-12-21 (sprawy z testów drugiej kolejki)
