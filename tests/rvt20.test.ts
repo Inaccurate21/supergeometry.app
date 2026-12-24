@@ -86,7 +86,7 @@ check("…on the upper level, named by family and type", roof?.name === "Upper /
 check("…the door's cut counted; the window's type has no cut - said, counted", h.counts["openings cut"] === 1 && h.notes.includes("insert 49 in wall 31: its type has neither cut loops nor void geometry"), show(h));
 check("…door and window themselves (only their boxes known) left out and counted", h.counts["only a box known (left out)"] === 3, show(h));
 
-// The curved house (25.12): the house with half a circle of wall besides - radius 10 ft round (10, 30), 6 in thick, 10 ft
+// The curved house (25.12): the house with half a circle of wall besides (and a platform with a wall standing on it) - radius 10 ft round (10, 30), 6 in thick, 10 ft
 // high - and the house's 3 × 7 ft door at its middle (10, 40), cutting along the radius there.
 {
   const c = await read("curved.rvt");
@@ -101,6 +101,11 @@ check("…door and window themselves (only their boxes known) left out and count
   const crossing = (t: Float32Array, z: number) => { for (let i = 0; i < t.length; i += 9) { const zs = [t[i + 2], t[i + 5], t[i + 8]], xs = [t[i], t[i + 3], t[i + 6]]; if (Math.min(...zs) <= z * FT && Math.max(...zs) >= z * FT && Math.min(...xs) <= 10 * FT && Math.max(...xs) >= 10 * FT && Math.min(t[i + 1], t[i + 4], t[i + 7]) > 39 * FT) return true; } return false; };
   check("…an opening at the door (no wall 3.5 ft up at x 10), wall above it (8.5 ft up)", !!arc && !crossing(arc.triangles, 3.5) && crossing(arc.triangles, 8.5), show(c));
   check("…both doors' cuts counted, nothing said of the curved wall", c.counts["openings cut"] === 2 && !c.notes.some((n) => /wall 50/.test(n)), show(c));
+  // A platform 10 × 5 ft, its top 2 ft up, and a wall along its middle from the ground level, its base attached to the
+  // platform: standing on it, 2 to 10 ft - 10 · 0.5 · 8 = 40 ft³; the platform 10 · 5 · 0.5 = 25 ft³.
+  const onIt = by(c, 53), platform = by(c, 52);
+  check("…the wall with its base attached to the platform stands on it: 2 to 10 ft, 40 ft³", !!onIt && near(vol(onIt.triangles), 40 * FT ** 3, 1e-5) && boxIs(box(onIt.triangles), [30 * FT, 2.25 * FT, 2 * FT, 40 * FT, 2.75 * FT, 10 * FT]), show(c));
+  check("…the platform itself: 25 ft³, its top 2 ft up; nothing said of either", !!platform && near(vol(platform.triangles), 25 * FT ** 3, 1e-5) && !c.notes.some((n) => /wall 53|element 52/.test(n)), show(c));
 }
 
 // Damaged

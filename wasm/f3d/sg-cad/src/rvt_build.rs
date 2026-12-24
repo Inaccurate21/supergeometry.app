@@ -264,6 +264,12 @@ pub fn wall(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> O
     if !w.profile.is_empty() { return None; }
     let base = w.base?;
     let height = w.height.filter(|h| *h > 0.0).or_else(|| w.top_level.and_then(|l| model.level(l)).map(|l| l.elevation - base)).filter(|h| *h > 0.0)?;
+    // A base attached to floors: on their top (the wall's own top kept where it was).
+    let (base, height) = match attached_base(b, w, notes) {
+        Some(z) if base + height - z > 1e-6 => (z, base + height - z),
+        Some(_) => { notes.push(format!("wall {}: its base attached above its own top keeps its own base", w.id)); (base, height) }
+        None => (base, height),
+    };
     let h = w.type_id.and_then(|t| b.width(t))? / 2.0;
     let [lo, hi] = match w.faces { Some([lo, hi]) if ((hi - lo) - 2.0 * h).abs() < 1e-4 => [lo, hi], _ => [-h, h] };
     let p = along(&w.curve);
@@ -418,7 +424,7 @@ fn attached_top(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) 
     let _ = model;
     let mut out = Vec::new();
     for a in &w.attachments {
-        if !a.top { notes.push(format!("wall {}: a base attached to another element keeps its own height", w.id)); continue; }
+        if !a.top { continue; }
         for id in &a.elements {
             let Some(s) = b.slabs.get(id) else { notes.push(format!("wall {}: its top attached to element {id} (no roof or floor) keeps its own height", w.id)); continue };
             if s.class.contains("Roof") {
@@ -437,6 +443,25 @@ fn attached_top(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) 
         }
     }
     out
+}
+
+/// Where a wall's base attached to floors, pads or ceilings goes: the highest of their tops. Attached to anything else
+/// (a roof, a reference plane), said and left.
+fn attached_base(b: &Building, w: &Wall, notes: &mut Vec<String>) -> Option<f64> {
+    let mut z: Option<f64> = None;
+    for a in w.attachments.iter().filter(|a| !a.top) {
+        for id in &a.elements {
+            match b.slabs.get(id) {
+                Some(s) if !s.class.contains("Roof") => match s.top.or_else(|| s.loops.first()?.first().map(|c| c.start()[2])) {
+                    Some(t) => z = Some(z.map_or(t, |z: f64| z.max(t))),
+                    None => notes.push(format!("wall {}: its base attached to element {id}, whose top is not known, keeps its own base", w.id)),
+                },
+                Some(_) => notes.push(format!("wall {}: a base attached to roof {id} keeps its own base", w.id)),
+                None => notes.push(format!("wall {}: its base attached to element {id} (no floor) keeps its own base", w.id)),
+            }
+        }
+    }
+    z
 }
 
 /// A roof's slopes: per normal (up) of its layer faces, its upper and lower plane's offset along it, as MitCad's

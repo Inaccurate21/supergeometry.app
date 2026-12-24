@@ -729,6 +729,11 @@ pub mod building {
     pub const WALL_D: i64 = 50;
     pub const DOOR_D: i64 = 51;
     pub const ARC_RADIUS: f64 = 10.0;
+    /// (superGeometry) [`curved`]'s platform (a floor, its top at
+    /// [`PLATFORM`]) and the wall standing on it, its base attached to it.
+    pub const FLOOR_E: i64 = 52;
+    pub const WALL_E: i64 = 53;
+    pub const PLATFORM: f64 = 2.0;
     /// The house's element table's ids: the project's and its own.
     pub const HOUSE: [i64; 7] = [
         ROOF_TYPE,
@@ -1133,6 +1138,20 @@ pub mod building {
         corner: &[(i64, u32)],
         roof: Option<i64>,
     ) -> Vec<u8> {
+        wall_attached(t, id, start, end, corner, roof.map(|r| (r, 1)))
+    }
+
+    /// A wall as [`wall`], its top (`1`) or (superGeometry) its base (`0`)
+    /// attached to an element.
+    fn wall_attached(
+        t: &Tags,
+        id: i64,
+        start: [f64; 3],
+        end: [f64; 3],
+        corner: &[(i64, u32)],
+        attach: Option<(i64, u32)>,
+    ) -> Vec<u8> {
+        let roof = attach.map(|a| a.0);
         let mut b = Bytes::new(8, t.wall);
         element(&mut b, t, true, id, LEVEL_GROUND);
         b.id(WALL_TYPE).id(LEVEL_UPPER).pointer(t.driver);
@@ -1162,9 +1181,9 @@ pub mod building {
         b.f64s(&start)
             .f64s(&[d[0] / l, d[1] / l, d[2] / l])
             .f64s(&[0.0, l]);
-        if let Some(roof) = roof {
-            // `m_ids`, then `m_baseOrTop` (1: its top).
-            b.u32(1).id(roof).u32(1);
+        if let Some((roof, top)) = attach {
+            // `m_ids`, then `m_baseOrTop` (1: its top, 0: its base).
+            b.u32(1).id(roof).u32(top);
         }
         b.out
     }
@@ -1527,7 +1546,34 @@ pub mod building {
             ]);
         }
         if curved {
-            declared.extend([WALL_D, DOOR_D]);
+            declared.extend([WALL_D, DOOR_D, FLOOR_E, WALL_E]);
+            // A platform: 10 × 5 at (30, 0), its top at PLATFORM ft, half a foot thick; a wall along its middle from
+            // the ground level, its base attached to the platform (so standing on it, up to its own top).
+            let mut platform = Bytes::new(8, t.floor);
+            element(&mut platform, &t, false, FLOOR_E, LEVEL_GROUND);
+            platform.id(FLOOR_TYPE).f64s(&[PLATFORM, PLATFORM - 0.5]).pointer(t.cells);
+            platform.u32(1).pointer(t.helper);
+            platform.u32(1).pointer(t.curve_loop);
+            platform.u32(4);
+            for _ in 0..4 {
+                platform.pointer(t.line);
+            }
+            let c = [[30.0, 0.0], [40.0, 0.0], [40.0, 5.0], [30.0, 5.0]];
+            for i in 0..4 {
+                line_at(&mut platform, c[i], c[(i + 1) % 4], PLATFORM);
+            }
+            records.extend([
+                (
+                    FLOOR_E,
+                    header(&t, floors, t.floor, Some([30.0, 0.0, PLATFORM - 0.5, 40.0, 5.0, PLATFORM])),
+                    platform.out,
+                ),
+                (
+                    WALL_E,
+                    header(&t, OST_WALLS, t.wall, Some([30.0, 2.25, PLATFORM, 40.0, 2.75, HEIGHT])),
+                    wall_attached(&t, WALL_E, [30.0, 2.5, 0.0], [40.0, 2.5, 0.0], &[], Some((FLOOR_E, 0))),
+                ),
+            ]);
             let doors = crate::categories::OST_DOORS;
             let r = ARC_RADIUS;
             records.extend([

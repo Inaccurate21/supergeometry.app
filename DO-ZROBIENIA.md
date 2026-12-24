@@ -700,7 +700,10 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   dla ściany łukowej). Nowy plik próbny curved.rvt (domek z półokrągłą ścianą o promieniu 10 ft i drzwiami 3×7 ft
   pośrodku – z naszego generatora, MIT): objętość 146,47 ft³ wobec 146,66 z rachunku (−0,12% przez cięciwy pasków),
   siatka zamknięta, w miejscu drzwi pusto, nad nimi ściana. rvt20.test 33/33, cad19 50/50.
-- Zostało: cięcie „geometrią pustki” typu (void), przypięcie dołu ściany, dachy
+- [x] 25.12: **przypięcie dołu ściany** do stropu, płyty lub sufitu: ściana stoi na jego górze (jej góra zostaje,
+  gdzie była); przypięcie dołu do dachu lub płaszczyzny – komunikat. W curved.rvt podest 10×5 ft (góra 2 ft) i ściana
+  na nim: 40 ft³ (2–10 ft), co do 1e-5. rvt20.test 35/35, przeglądarka rvt20 5/5.
+- Zostało: cięcie „geometrią pustki” typu (void), dachy
   wyciągane (extrusion roof), schody, balustrady, ściany kurtynowe i same rodziny (meble, drzwi, okna) bez geometrii
   w pliku – policzone jako „znane tylko jako prostopadłościan obrysu”.
 - Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.
