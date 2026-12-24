@@ -665,14 +665,23 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
     if (type === "ThreadFeature") {
       const refs = [...((d.inputCylindricalFaces as F3dFaceRef[] | undefined) ?? []), ...(d.inputCylindricalFace ? [d.inputCylindricalFace as F3dFaceRef] : [])];
       if (!refs.length) return { refused: `${name}: the face it is on` };
-      if (d.isFullLength === false) return { refused: `${name}: its extent` };
+      // Part of the face: its length and offset (cm) from the end it names. (Which end the file's "high" is - the far
+      // end along its cylinder's axis - is taken as ours: along the axis pointed +X, else +Y, else +Z; no file with a
+      // partial thread to check it on yet.)
+      let span: { length: number; offset?: number; from: "low" | "high" } | undefined;
+      if (d.isFullLength === false) {
+        const len = Number((d.threadLength as F3dParam | undefined)?.value ?? NaN) * CM;
+        const off = Number((d.threadOffset as F3dParam | undefined)?.value ?? 0) * CM;
+        if (!(len > 0)) return { refused: `${name}: its extent` };
+        span = { length: len, ...(off > 0 ? { offset: off } : {}), from: /low/i.test(String(d.threadLocation ?? "")) ? "low" : "high" };
+      }
       const ti = (d.threadInfo ?? {}) as { threadPitch?: number; threadDesignation?: string; isRightHanded?: boolean };
       const pitch = Number(ti.threadPitch ?? NaN) * CM;
       if (!(pitch > 0)) return { refused: `${name}: its size` };
       const faces = await facesOf(refs.slice(0, 1).concat(refs.slice(1)));
       if (!faces) return { refused: `${name}: the face it is on` };
       const left = d.isRightHanded === false || ti.isRightHanded === false;
-      faces.forEach((face, k) => out.push({ at: (st.index ?? Infinity) + k / 100, f: { id: newId("thread"), name: faces.length > 1 ? `${name} ${k + 1}` : name, type: "thread", face, pitch, ...(left ? { left: true } : {}), ...(d.isModeled ? {} : { cosmetic: true }), ...(ti.threadDesignation ? { spec: ti.threadDesignation } : {}) } as Feature }));
+      faces.forEach((face, k) => out.push({ at: (st.index ?? Infinity) + k / 100, f: { id: newId("thread"), name: faces.length > 1 ? `${name} ${k + 1}` : name, type: "thread", face, pitch, ...(left ? { left: true } : {}), ...(d.isModeled ? {} : { cosmetic: true }), ...(ti.threadDesignation ? { spec: ti.threadDesignation } : {}), ...(span ?? {}) } as Feature }));
       continue;
     }
     if (type === "SplitBodyFeature") {

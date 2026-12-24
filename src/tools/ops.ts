@@ -5210,6 +5210,14 @@ export class ThreadOp extends FeatureOp<ThreadFeature> {
       { type: "toggle", label: "Left-hand", value: !!this.feature.left, onChange: (v) => ((this.feature.left = v || undefined), this.remember(), this.render(), this.update()) },
       // Only drawn: the face left plain (quick to build, light to print), the thread kept for the drawing's note.
       { type: "toggle", label: "Cosmetic (drawn only)", value: !!this.feature.cosmetic, onChange: (v) => ((this.feature.cosmetic = v || undefined), this.render(), this.update()) },
+      // Only part of the face: this long (0: all of it), that far in from one end.
+      { type: "number", label: "Threaded length (0: the whole face)", value: this.feature.length ?? 0, kind: "length", min: 0, onInput: (v) => ((this.feature.length = v > 0 ? v : undefined), this.render(), this.update()) },
+      ...(this.feature.length
+        ? ([
+            { type: "number", label: "Thread offset from the end", value: this.feature.offset ?? 0, kind: "length", min: 0, onInput: (v: number) => ((this.feature.offset = v > 0 ? v : undefined), this.update()) },
+            { type: "choice", label: "Thread from", options: [{ id: "low", label: "The lower end" }, { id: "high", label: "The upper end" }], value: this.feature.from ?? "low", onChange: (v: string) => ((this.feature.from = v as "low"), this.render(), this.update()) },
+          ] as PanelItem[])
+        : []),
     ];
   }
 

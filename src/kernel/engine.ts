@@ -1544,6 +1544,23 @@ const r3 = (n: number) => String(Math.round(n * 1000) / 1000);
 type ThreadMark = { body: string; c: Vec3; a: Vec3; r: number; rc: number; t0: number; t1: number };
 
 /** Where the threads are, on the plain bodies (a face that moved since its thread step is left unmarked). */
+/**
+ * The stretch of a round face a thread runs along: all of it, or with `length` only that much, `offset` in from the
+ * end `from` names (low/high along the axis pointed the way of its first coordinate that is not 0). `t0`, `t1`: the
+ * face's ends measured along `a` (either way round).
+ */
+export function threadSpan(f: { length?: number; offset?: number; from?: "low" | "high" }, a: Vec3, t0: number, t1: number): [number, number] {
+  if (!(typeof f.length === "number" && f.length > 0)) return [t0, t1];
+  const k = Math.abs(a[0]) > 1e-9 ? a[0] : Math.abs(a[1]) > 1e-9 ? a[1] : a[2];
+  const s = k < 0 ? -1 : 1;
+  // In the axis's own way: lo → hi.
+  const lo = Math.min(s * t0, s * t1), hi = Math.max(s * t0, s * t1);
+  const off = Math.max(0, f.offset ?? 0);
+  const [u0, u1] = f.from === "high" ? [Math.max(lo, hi - off - f.length), hi - off] : [lo + off, Math.min(hi, lo + off + f.length)];
+  if (!(u1 > u0)) throw new Error("The thread's length and offset leave nothing of the face to thread");
+  return s > 0 ? [u0, u1] : [-u1, -u0];
+}
+
 function threadMarks(threads: Extract<Feature, { type: "thread" }>[], ctx: Ctx): ThreadMark[] {
   const out: ThreadMark[] = [];
   for (const f of threads) {
@@ -1558,7 +1575,8 @@ function threadMarks(threads: Extract<Feature, { type: "thread" }>[], ctx: Ctx):
       for (const e of face.edges) for (const k of [0, 0.5, 1]) ts.push(dot(sub(e.pointAt(k).toTuple() as Vec3, cy.c), a));
       const inside = cy.s < 0;
       const depth = threadDepth(f.pitch, inside);
-      out.push({ body: f.face.body, c: cy.c, a, r: cy.r, rc: inside ? cy.r + depth : cy.r - depth, t0: Math.min(...ts), t1: Math.max(...ts) });
+      const [m0, m1] = threadSpan(f, a, Math.min(...ts), Math.max(...ts));
+      out.push({ body: f.face.body, c: cy.c, a, r: cy.r, rc: inside ? cy.r + depth : cy.r - depth, t0: m0, t1: m1 });
     } catch {
       // Not found: no mark.
     }
@@ -1880,7 +1898,8 @@ export function cosmeticMarks(features: readonly Feature[], bodies: ReadonlyMap<
       const cy = cylinderOf(face);
       if (!cy) continue;
       const a = norm(cy.a);
-      const [t0, t1] = along(face, cy.c, a);
+      const [s0, s1] = along(face, cy.c, a);
+      const [t0, t1] = threadSpan(f, a, s0, s1);
       out.push({ body: f.face.body, step: f.id, segs: wound(cy.c, a, cy.r * (cy.s < 0 ? 0.995 : 1.005), t0, t1, f.pitch, !!f.left) });
     } catch {
       // (Its face gone: nothing drawn - the step itself said so when it was built.)
@@ -5404,7 +5423,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // (`whole`: the face goes all the way round, all along - see beforeThreads.)
         // (With room made first, the body the step was given is not the one the thread was cut on: its grooves are
         // filled in the long way when a Subtract grows it.)
-        const whole = !room && trueArea(face) > 2 * Math.PI * cy.r * (Math.max(...ts) - Math.min(...ts)) * (1 - 1e-4);
+        const whole = !room && !(f.length! > 0) && trueArea(face) > 2 * Math.PI * cy.r * (Math.max(...ts) - Math.min(...ts)) * (1 - 1e-4);
         // Its turns start from a place fixed by its line alone - the point of the line nearest the origin, the line
         // pointing the one way - half a pitch further along for a thread inside: a bolt and a nut on one line, of
         // one pitch, then go together, the bolt's ridges in the nut's grooves. (Each was started from its own face's
@@ -5415,7 +5434,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           const ax = k < 0 ? scale(a, -1) : a;
           const c0 = sub(cy.c, scale(ax, dot(cy.c, ax)));
           const tm = face.edges.flatMap((e) => [0, 0.25, 0.5, 0.75, 1].map((q) => dot(sub(e.pointAt(q).toTuple() as Vec3, c0), ax)));
-          const [m0, m1] = [Math.min(...tm), Math.max(...tm)];
+          const [m0, m1] = threadSpan(f, ax, Math.min(...tm), Math.max(...tm));
           const lead = f.pitch * threadStarts(f.starts);
           const want = cy.s < 0 ? f.pitch / 2 : 0;
           const anchor = want - lead * Math.ceil((want - m0) / lead);

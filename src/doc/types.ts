@@ -1062,6 +1062,12 @@ export interface ThreadFeature extends FeatureBase {
   cosmetic?: boolean;
   /** The size from a table it was made as ("M10×1", "1/4-20 UNC", "G1/2"): its name on the drawing. */
   spec?: string;
+  /** Only part of the face threaded (missing: all of it): this long (mm), `offset` (mm, missing: 0) in from the end
+   *  `from` names - "low" the end its axis starts from, "high" the other (the axis pointing the way of its first
+   *  coordinate that is not 0, so +X, else +Y, else +Z). */
+  length?: number;
+  offset?: number;
+  from?: "low" | "high";
 }
 
 /**

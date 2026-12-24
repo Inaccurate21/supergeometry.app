@@ -307,6 +307,14 @@ const upLine: F3dSketchJson = { name: "Path", index: 1, model_frame: { sketch_to
   check("a thread drawn on a 10 mm boss: our cosmetic thread, M10x0.8, the body as it was", t?.type === "thread" && t.cosmetic && t.spec === "M10x0.8" && Math.abs(t.pitch - 0.8) < 1e-9 && Math.abs(v[0] - (8000 + Math.PI * 25 * 10)) < 0.5, JSON.stringify(["refused" in r ? r : t, v]));
 }
 {
+  // The same thread on 4 mm of the boss, 1 mm in from its low end: our thread with that stretch.
+  const boss = extrude(5, "Extrude2", "JoinFeatureOperation", 4, ["c0"], { expression: "10 mm", value: 1 });
+  let k = 0;
+  const r = await makeF3dSteps(sk.sketches, [base({}), boss, { index: 6, name: "Thread1", objectType: "ThreadFeature", detail: { isModeled: false, isFullLength: false, threadLength: { value: 0.4 }, threadOffset: { value: 0.1 }, threadLocation: "LowEndThreadLocation", inputCylindricalFaces: [{ kind: "face", point_on_face: [1.5, -1, 2.5], normal_at_point: [1, 0, 0] }], threadInfo: { threadPitch: 0.08, threadDesignation: "M10x0.8", isRightHanded: true } } }], parameters, (t) => `${t}-${++k}`, facesAt);
+  const t = "refused" in r ? null : (r.steps.at(-1) as any);
+  check("a thread on part of the boss: 4 mm long, 1 mm in from the low end", t?.type === "thread" && Math.abs(t.length - 4) < 1e-9 && Math.abs(t.offset - 1) < 1e-9 && t.from === "low", JSON.stringify("refused" in r ? r : t));
+}
+{
   const path: F3dSketchJson = { ...upLine, index: 2 };
   const ks = makeF3dSketches([sq("Base", 0, 0, 2), sq("Top", 1, 3, 1), path], parameters).sketches;
   const s0 = { ...sec(0, 0), endCondition: { _type: "LoftTangentEndCondition" } };
