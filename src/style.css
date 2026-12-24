@@ -14316,3 +14316,64 @@ body.d2-on #toast {
 .addons-catalog-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .result-card { max-width: min(340px, calc(100vw - 24px)); pointer-events: auto; }
 .result-line { font-size: 12px; line-height: 1.45; padding: 2px 0; white-space: pre-wrap; }
+
+/* The timeline (Settings › Screen): the steps in a row along the bottom, above the tools there. */
+#timeline-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(66px + var(--safe-b));
+  max-width: min(70vw, calc(100vw - 180px));
+  overflow-x: auto;
+  background: var(--chrome);
+  border-radius: var(--radius);
+  padding: 4px 6px;
+  z-index: 9;
+}
+#timeline-bar .tl-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+#timeline-bar .tl-step {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text, #e6e8ec);
+  cursor: pointer;
+}
+#timeline-bar .tl-step svg {
+  width: 18px;
+  height: 18px;
+}
+#timeline-bar .tl-step:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+#timeline-bar .tl-step.active {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+#timeline-bar .tl-step.error {
+  color: #ff6b6b;
+}
+#timeline-bar .tl-step.off,
+#timeline-bar .tl-step.later {
+  opacity: 0.35;
+}
+#timeline-bar .tl-marker {
+  flex: none;
+  width: 6px;
+  height: 30px;
+  margin: 0 2px;
+  border-radius: 3px;
+  background: var(--accent);
+  cursor: ew-resize;
+  touch-action: none;
+}
+#timeline-bar .tl-marker.dragging {
+  outline: 2px solid #fff;
+}

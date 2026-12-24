@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import opencascade from "replicad-opencascadejs";
 import { setOC } from "replicad";
-import { readF3d } from "../src/kernel/f3dBuild";
+import { f3dBodyLabel, readF3d } from "../src/kernel/f3dBuild";
 import { readF3dBodies } from "../src/io/f3dRead";
 import { check, done } from "./kit";
 
@@ -79,6 +79,10 @@ const hiddenPin = pinsP.find((b) => b.hidden);
 check("…the shown Pin moved 30 mm along x", !!shownPin && near(boxOf(shownPin.brep), [20, -10, 0, 40, 10, 20]), shownPin && boxOf(shownPin.brep));
 check("…the hidden one comes in hidden, turned and moved 40 mm along y", !!hiddenPin && near(boxOf(hiddenPin.brep), [-10, 30, 0, 10, 50, 20]) && plain.hiddenIn === 1, JSON.stringify([hiddenPin && boxOf(hiddenPin.brep), plain.hiddenIn]));
 check("…the cube shown, where it is", !plain.bodies[0].hidden && JSON.stringify(boxOf(plain.bodies[0].brep)) === JSON.stringify([0, 0, 0, 10, 10, 10]));
+
+// A body's name: the design's own body keeps the name the file gave it ("Filament"), a plain "Body1" is named after
+// the file (no name of its own); a component's body - its components' names, then its own.
+check("a body's name: its own (Filament), none for a plain Body1, the path for a component's", f3dBodyLabel("Filament") === "Filament" && f3dBodyLabel("Body1") === "" && f3dBodyLabel("Body 12") === "" && f3dBodyLabel("") === "" && f3dBodyLabel("4020 czujnik/Body6") === "4020 czujnik / Body6", JSON.stringify(["Filament", "Body1", "4020 czujnik/Body6"].map(f3dBodyLabel)));
 
 let said = "";
 try {

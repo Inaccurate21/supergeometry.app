@@ -1,4 +1,5 @@
 import { BETA_TYPES, mergingCommits } from "../doc/store";
+import { renderTimeline } from "./timeline";
 import { playMarks, ungroupedSteps } from "../doc/historyGroups";
 import { editSummary } from "../doc/freeformEdits";
 import type { Feature, HistoryGroup } from "../doc/types";
@@ -2105,6 +2106,11 @@ export class UI {
   private closedGroups = new Set<string>();
   private lastHistory: Parameters<UI["renderHistory"]> | null = null;
 
+  /** The timeline switched on or off (Settings): drawn, or taken away. */
+  refreshTimeline(): void {
+    if (this.lastHistory) renderTimeline(this.lastHistory[0], this.lastHistory[1], this.lastHistory[2], this.lastHistory[3]);
+  }
+
   private rerenderHistory(): void {
     if (this.lastHistory) this.renderHistory(...this.lastHistory);
   }
@@ -2165,6 +2171,7 @@ export class UI {
 
   renderHistory(features: readonly Feature[], errors: FeatureError[], activeId: string | null, h: HistoryHandlers, warnings: Map<string, string> = new Map()): void {
     this.lastHistory = [features, errors, activeId, h, warnings];
+    renderTimeline(features, errors, activeId, h);
     this.historyList.innerHTML = "";
     const pick = document.getElementById("history-pick");
     if (pick && !pick.dataset.wired) {

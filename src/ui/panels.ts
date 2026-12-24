@@ -774,6 +774,8 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
           toggleRow("Number pad on screen", settings.value.numpad, (v) => (settings.set("numpad", v), draw())),
           // (A computer's mouse: the keyboard is there to type on - the pad only if wanted with it too.)
           ...(settings.value.numpad ? [toggleRow("Number pad with a mouse too", settings.value.numpadMouse, (v) => settings.set("numpadMouse", v))] : []),
+          // The steps in a row along the bottom of the view (History's steps; its marker is the breakpoint).
+          toggleRow("Timeline at the bottom", settings.value.timeline, (v) => (settings.set("timeline", v), ui.refreshTimeline())),
           // The round buttons beside what is picked (off: everything from the line at the bottom).
           toggleRow("Quick buttons", settings.value.quickButtons, (v) => settings.set("quickButtons", v)),
           toggleRow("Animated start", settings.value.startupSplash, (v) => settings.set("startupSplash", v)),

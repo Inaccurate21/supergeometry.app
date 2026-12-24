@@ -10390,5 +10390,7 @@
  "Shell on a loft with open ends, such as a square to round duct: the wall is as thick as you asked right up to the opening. It was too thick at the wide end and too thin at the narrow one. Shells you already have stay as they are.": "Skorupa na przejściu z otwartymi końcami (np. przejściówka z kwadratu na koło): ścianka ma zadaną grubość aż do samego otworu. Była za gruba przy szerokim końcu i za cienka przy wąskim. Skorupy zrobione wcześniej zostają bez zmian.",
  "Number pad with a mouse too": "Klawiatura numeryczna także przy myszy",
  "3D printing & slicer": "Druk 3D i slicer",
- "{0}: bodies hidden in the file came in hidden: {1} (the eye in the browser shows them)": "{0}: bryły ukryte w pliku wczytane jako ukryte: {1} (oko w przeglądarce je pokazuje)"
+ "{0}: bodies hidden in the file came in hidden: {1} (the eye in the browser shows them)": "{0}: bryły ukryte w pliku wczytane jako ukryte: {1} (oko w przeglądarce je pokazuje)",
+ "Timeline at the bottom": "Oś czasu u dołu",
+ "Breakpoint - drag it back to see the project at an earlier step": "Punkt zatrzymania – przeciągnij go wstecz, aby zobaczyć projekt na wcześniejszym kroku"
 }

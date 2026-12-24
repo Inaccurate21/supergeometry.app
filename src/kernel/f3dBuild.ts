@@ -437,6 +437,17 @@ function firstOf(oc: any, shape: any, what: "SHELL"): any | null {
   return got;
 }
 
+/**
+ * A placed body's name, from its path in the file ("Arm/Pin/Body1"): a component's body - its components' names,
+ * then its own ("Arm / Pin / Body1"); the design's own body - its own name where the file gave it one ("Filament"),
+ * none (named after the file) where it is a plain "Body1".
+ */
+export function f3dBodyLabel(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  if (path.includes("/")) return parts.join(" / ");
+  return parts.length && !/^body\s*\d*$/i.test(parts[0].trim()) ? parts[0] : "";
+}
+
 /** The file refused, in words for the person: not the engine's fault, so not logged as one. */
 export class F3dRefused extends Error {}
 
@@ -579,8 +590,7 @@ export async function readF3d(bytes: Uint8Array, wasm?: Uint8Array): Promise<{ b
     // (An occurrence's placement is a turn and a move: never null here.)
     const shape = cast((placedCopy(b.shape, p.matrix) ?? b.shape) as never) as unknown as { boundingBox: { bounds: [number[], number[]] }; serialize(): string };
     const [lo, hi] = shape.boundingBox.bounds;
-    // (Only a component's body: the design's own are named after the file.)
-    const path = p.path.includes("/") ? p.path.split("/").filter(Boolean).join(" / ") : "";
+    const path = f3dBodyLabel(p.path);
     return { shape, solid: b.solid, box: [...lo, ...hi], design: b.design, path, hidden };
   };
   let made = got.placed.filter((p) => p.body < got.bodies.length).map((p) => place(p, false));
