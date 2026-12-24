@@ -425,5 +425,41 @@ const kinds = (es: Ent2D[]) => {
   check("its picture's file given with it: the picture in its frame, where it lies, as big; frame and name gone", put === 1 && !!img && nearV(img.p, [50, 0]) && near(img.w, 20) && near(img.hgt, 10) && img.src.startsWith("data:image/png") && !only(r.ents, "text").some((t) => t.text === "plan.png") && !r.left["raster pictures (their files are not in the drawing: their frames drawn)"] && r.made.image === 1, { img, left: r.left });
   check("a file of another name: nothing put in", withPictures(r, new Map([["other.png", "data:,"]])) === 0);
 }
+// A sheet's views of the drawing: what is wholly in each one's window, scaled to fill its frame.
+{
+  const vp = (o: Record<string, unknown>) => E("VIEWPORT", { viewportCenter: P(100, 100), width: 100, height: 60, viewportId: 2, status: 1, displayCenter: P(5, 5), viewHeight: 15, viewDirection: P(0, 0, 1), ...o });
+  const r = drawingToDraft(
+    db(
+      [
+        E("CIRCLE", { center: P(5, 5), radius: 1 }),
+        E("LINE", { startPoint: P(0, 0), endPoint: P(10, 0) }),
+        E("LINE", { startPoint: P(100, 100), endPoint: P(110, 100) }),
+        E("LINE", { startPoint: P(8, 8), endPoint: P(30, 8) }),
+      ],
+      {
+        tables: {
+          LAYER: { entries: [{ name: "0", colorIndex: 7, lineType: "Continuous", lineweight: 31, plotFlag: 1 }] },
+          BLOCK_RECORD: {
+            entries: [
+              // Only views: the plan, one turned a quarter, and one from the side.
+              { name: "*Paper_Space", handle: "P1", entities: [vp({}), vp({ viewportCenter: P(250, 100), viewTwistAngle: Math.PI / 2 }), vp({ viewportCenter: P(400, 100), viewDirection: P(1, 0, 0) })] },
+            ],
+          },
+        },
+        objects: { LAYOUT: [{ layoutName: "Widoki", paperSpaceTableId: "P1" }] },
+      },
+    ),
+    id,
+  );
+  const sheet = only(r.ents, "insert").find((i) => r.blocks[i.block]?.description === "Widoki");
+  const own = sheet ? r.blocks[sheet.block].ents : [];
+  const views = only(own, "insert");
+  const plan = views[0], v = plan && r.blocks[plan.block];
+  check("a sheet of only views of the drawing: brought, with them", !!sheet && views.length === 2 && only(own, "pline").length === 3, { own });
+  check("a view: what is wholly in its window, its centre at the frame's, scaled to fill it (60 / 15)", !!v && nearV(v.base, [5, 5]) && nearV(plan.p, [100, 100]) && near(plan.sx, 4) && only(v.ents, "circle").length === 1 && only(v.ents, "line").length === 1 && nearV(only(v.ents, "line")[0].b, [10, 0]), { plan, v });
+  check("what the window's edge cuts and what is outside it: left out, the cut said", r.left["objects a sheet's view cuts through (left out of the view)"] === 2, r.left);
+  check("a turned view: put in turned as much", near(views[1].rot, Math.PI / 2), views[1]);
+  check("a view from the side: its frame only, said", r.left["sheet views not looking straight down on the drawing (their frames drawn)"] === 1, r.left);
+}
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

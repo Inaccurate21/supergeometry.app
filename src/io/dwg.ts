@@ -27,6 +27,15 @@ export interface DwgEnt {
   extrusionDirection?: P3;
   [k: string]: unknown;
 }
+/** A sheet's viewport, as the reader gives it (what of it is read here). */
+interface DwgViewport extends DwgEnt {
+  status?: number;
+  viewDirection?: { x?: number; y?: number; z?: number };
+  displayCenter?: { x?: number; y?: number };
+  viewHeight?: number;
+  /** (Radians.) */
+  viewTwistAngle?: number;
+}
 export interface DwgLayer {
   name: string;
   colorIndex?: number;
@@ -727,9 +736,49 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
   const grow = (p: V2) => ((right = Math.max(right, p[0])), (low = Math.min(low, p[1])));
   for (const x of ents) for (const p of entPoints(x)) grow(p);
   if (!Number.isFinite(right)) (right = 0), (low = 0);
+  /**
+   * A viewport's view of the drawing (looking straight down on it - a plan view; another is left a frame): the
+   * drawing's objects wholly in its window (a block put in by its insertion point), as a block whose base is the
+   * view's centre, with the scale and turn it is put in at to fill the frame. One cut by the window's edge is left
+   * out (said).
+   */
+  const viewOf = (vp: DwgViewport, w: number, hh: number): { ents: Ent2D[]; at: V2; scale: number; rot: number } | null => {
+    if ((vp.status ?? 1) <= 0) return null;
+    const dir = vp.viewDirection;
+    if (dir && (Math.abs(dir.x ?? 0) > 1e-6 || Math.abs(dir.y ?? 0) > 1e-6)) {
+      leave("sheet views not looking straight down on the drawing (their frames drawn)");
+      return null;
+    }
+    const vh = num(vp.viewHeight) * k;
+    const dc = vp.displayCenter;
+    if (!(vh > 0) || !dc) return null;
+    const scale = hh / vh;
+    const at: V2 = [num(dc.x) * k, num(dc.y) * k];
+    const halfW = w / scale / 2, halfH = vh / 2;
+    const rot = num(vp.viewTwistAngle);
+    // (The window in the drawing: turned with the view.)
+    const inside = (p: V2) => {
+      const dx = p[0] - at[0], dy = p[1] - at[1];
+      const u = dx * Math.cos(rot) - dy * Math.sin(rot), v = dx * Math.sin(rot) + dy * Math.cos(rot);
+      return Math.abs(u) <= halfW * (1 + 1e-9) && Math.abs(v) <= halfH * (1 + 1e-9);
+    };
+    const picked: Ent2D[] = [];
+    let cut = 0;
+    for (const x of model) {
+      const pts = entPoints(x);
+      if (!pts.length) continue;
+      const n = pts.filter(inside).length;
+      if (n === pts.length) picked.push({ ...structuredClone(x), id: newId() });
+      else if (n) cut++;
+    }
+    if (cut) leave("objects a sheet's view cuts through (left out of the view)", cut);
+    return picked.length ? { ents: picked, at, scale, rot } : null;
+  };
   let gap = 0;
+  const model = ents.slice();
   for (const sh of sheets) {
     const own: Ent2D[] = [];
+    let views = 0;
     for (const e of sh.ents) {
       if (e.type === "VIEWPORT") {
         // (A viewport: its frame on the sheet. The first one, the sheet itself, is not drawn.)
@@ -738,12 +787,22 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
         if (!c || !(w > 0) || !(hh > 0) || num(e.viewportId ?? e.id, 2) === 1) continue;
         const [cx, cy] = v2(c);
         own.push({ ...base(e), t: "pline", pts: [[cx - w / 2, cy - hh / 2], [cx + w / 2, cy - hh / 2], [cx + w / 2, cy + hh / 2], [cx - w / 2, cy + hh / 2]], closed: true });
+        // What it shows of the drawing: the part of it in its window, scaled to the sheet as the file has it.
+        const shown = viewOf(e as DwgViewport, w, hh);
+        if (shown) {
+          let name = blockName(`*${sh.name}_view`);
+          while (blocks[name] || used.has(name)) name += "_";
+          used.add(name);
+          blocks[name] = { base: shown.at, ents: shown.ents, description: `${sh.name}: a view of the drawing` };
+          own.push({ id: newId(), layer: base(e).layer, t: "insert", block: name, p: [cx, cy], sx: shown.scale, sy: shown.scale, rot: shown.rot });
+          views++;
+        }
         continue;
       }
       own.push(...one(e, false));
     }
-    // (A sheet with nothing of its own on it - only views of the drawing - is not brought: there is nothing to see.)
-    if (!sh.ents.some((e) => e.type !== "VIEWPORT")) continue;
+    // (A sheet with nothing on it - neither of its own nor shown of the drawing - is not brought: nothing to see.)
+    if (!views && !sh.ents.some((e) => e.type !== "VIEWPORT")) continue;
     if (sh.lim) {
       const [a, b] = sh.lim;
       own.push({ id: newId(), layer: "0", t: "pline", pts: [a, [b[0], a[1]], b, [a[0], b[1]]], closed: true });
