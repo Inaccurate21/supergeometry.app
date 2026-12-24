@@ -9,10 +9,12 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 - [x] Dwa razy wciśnięte kółko myszy = Dopasuj (jak F) – wishes23 krok 1.
 - [x] Klawiatura numeryczna przy myszy: zostaje + opcja wyłączenia – wishes23 krok 2.
 - [ ] DWG: skojarzenie plików .dwg z aplikacją na Androidzie (nowe APK – zgoda jest), multiodnośniki, multilinie, obrazy rastrowe, arkusze (obszar papieru).
-- [ ] Większy projekt .f3d (plik właściciela, 48 MB, NIE do repozytorium): sprawdzić położenie części i kroki, oraz zacinanie przy obracaniu widoku.
-  - 23.12 sprawdzone poza przeglądarką: 118 brył, czytanie 3 s, budowa 125 s. Każde wystąpienie ma położenie „w miejscu” i pustą ścieżkę komponentu, a podglądowych siatek pliku (do porównania) nie ma ani jednej – czytnik nie rozpoznał drzewa komponentów w tym (nowszym) pliku. Skutek: kopie tego samego komponentu leżą jedna na drugiej (np. 4 identyczne bryły w tym samym miejscu) → „rozjechane”. Do zrobienia: odczyt wystąpień i ich macierzy z MetaStream/BulkStream tego wydania pliku.
-  - Zacinanie: jedna bryła ma 42 MB (.smb), druga 13 MB – do sprawdzenia siatka (liczba trójkątów) i rysowanie 118 brył; kilka ścian „wypełnionych w poprzek krawędzi (niedokładne)”.
-- [ ] Oś czasu (linia kroków projektu) jako opcja do włączenia.
+- [x] Większy projekt .f3d (plik właściciela, 48 MB, NIE do repozytorium) – otwiera się tak, jak był zapisany, bez błędów i szybciej (sam plik bez zmian; zmienione tylko wczytywanie) – 52f2609d, fb950824, 6e0bb857, 8c9875ba:
+  - Położenie: plik nie ma bloków historii (same .smb), więc czytnik nie wiedział, która bryła jest którego komponentu – wszystko lądowało „w miejscu”, kopie jedna na drugiej, ukryte pokazane. Teraz bryły stoją tam, gdzie stawiają je wystąpienia; widoczne są te same 4 co w podglądzie pliku (uchwyt, rurka PTFE, filament, czujnik), pozostałe 126 wczytane jako ukryte, na swoich miejscach (oko w Przeglądarce je pokazuje). Test: f3d.test (assembly-smb.f3d), f3d.real kroki 7–8.
+  - Błędy: 702 ściany wyciągnięte z krzywej splajn były „wypełniane w poprzek krawędzi” (wolno i niedokładnie) – krzywa była brana poza swoim zakresem. Teraz 0 uwag do pliku. Test: f3dExtrusion.test.
+  - Szybkość: ukryte bryły nie są rysowane, dopóki się ich nie pokaże (1,8 mln trójkątów rysowanych na nic). Pomiar w przeglądarce na tym pliku: wcześniej ponad 12 min, teraz ok. 104 s od wyboru pliku do narysowania widocznych części (sama budowa brył w jądrze to ok. 60 s – naprawy ścian, bez nich wyniki gorsze, sprawdzone).
+  - Nazwy: części z pliku nie są tłumaczone („Pin” to nie „Kołek”), a bryły projektu z własną nazwą (Filament, Rurka PTFE) ją zachowują.
+- [x] Oś czasu – opcja: Ustawienia aplikacji › Ekran › „Oś czasu u dołu” (domyślnie wyłączona). Kroki w rzędzie nad dolnym paskiem, klik otwiera krok, znacznik przeciągnięty wstecz = punkt zatrzymania z Historii – 8c9875ba, test timeline23 (5/5).
 
 ## Decyzje właściciela 2026-12-21 (sprawy z testów drugiej kolejki)
 
