@@ -523,7 +523,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - poz. 119 (Powiększenie na skok kółka) – przyczyna znaleziona 24.12: suwak leży niżej niż dolna krawędź okna
   ustawień (lista się przewija), a test klikał w to miejsce – trafiał w tło za oknem, co zamyka ustawienia. Błąd
   testu: teraz najpierw przewija listę kółkiem myszy. Przechodzi (jeden skok ×0,97 przy 10, ×0,75 przy 95, zostaje).
-- Środowisko testu, nie aplikacja: poz. 367 szuka czcionki pod ścieżką z Windows (C:/Windows/Fonts/arial.ttf).
+- Środowisko testu, nie aplikacja: poz. 367 szuka czcionki pod ścieżką z Windows (C:/Windows/Fonts/arial.ttf). – poprawione 24.12: test bierze czcionkę, która jest na danym komputerze (Windows, Linux albo Mac). Przechodzi.
 
 ## Wdrożone z listy porównania (do listy zmian następnego wydania)
 - L115 Pojemnik w siatce i Podstawa siatki (Utwórz, rząd Produkcja): system przechowywania w siatce 42 mm – pojemnik (pola w obie strony, wysokość w jednostkach po 7 mm, ścianka, dno, przegródki, krawędź do piętrowania, magnesy pod stopkami) i podstawa z gniazdami (otwarta albo z dnem i magnesami). Testy: tests/gridbin.test.ts (13/13), tests/browser/gridbin.real.mjs (3/3).

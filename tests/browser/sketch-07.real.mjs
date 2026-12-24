@@ -780,8 +780,12 @@ await item(367, "Szkic › Tekst – Importuj czcionkę…", async () => {
   const asked = P().waitForEvent("filechooser", { timeout: 5000 });
   await click(P(), P().locator("button.sn-button:visible", { hasText: /Importuj czcionkę/ }).first());
   const fc = await asked;
-  // (A font of this computer's own, read by the app in the page: nothing goes anywhere.)
-  await fc.setFiles("C:/Windows/Fonts/arial.ttf");
+  // (A font of this computer's own, read by the app in the page: nothing goes anywhere. Whichever this machine has -
+  // the test only knew the Windows path, as recheck-1-22 already does.)
+  const { existsSync } = await import("node:fs");
+  const font = ["C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf"].find((f) => existsSync(f));
+  check(!!font, "no font file on this machine to import");
+  await fc.setFiles(font);
   await sleep(1500);
   const after = await optionsOf("Czcionka");
   const added = after.filter((f) => !before.includes(f));
@@ -794,7 +798,7 @@ await item(367, "Szkic › Tekst – Importuj czcionkę…", async () => {
   const m = made(e0, await ents());
   check(!en, `English: ${en}`);
   check(m.length, "no text in the imported font");
-  return `asks for a font file (.ttf/.otf/.woff); Arial given: "${added[0]}" in the list, "Ag" made in it (${m.length} curves, ${r2(bounds(m).w)} mm wide)`;
+  return `asks for a font file (.ttf/.otf/.woff); a font given: "${added[0]}" in the list, "Ag" made in it (${m.length} curves, ${r2(bounds(m).w)} mm wide)`;
 });
 
 // Spiral ----------------------------------------------------------------------------------------
