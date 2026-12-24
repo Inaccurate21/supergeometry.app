@@ -435,6 +435,9 @@ const kinds = (es: Ent2D[]) => {
         E("LINE", { startPoint: P(0, 0), endPoint: P(10, 0) }),
         E("LINE", { startPoint: P(100, 100), endPoint: P(110, 100) }),
         E("LINE", { startPoint: P(8, 8), endPoint: P(30, 8) }),
+        // A polyline in, out and back in again; a circle the window's edge cuts.
+        E("LWPOLYLINE", { vertices: [{ x: 0, y: 10 }, { x: 30, y: 10 }, { x: 30, y: 11 }, { x: 0, y: 11 }], flag: 0 }),
+        E("CIRCLE", { center: P(17, 0), radius: 2 }),
       ],
       {
         tables: {
@@ -456,8 +459,11 @@ const kinds = (es: Ent2D[]) => {
   const views = only(own, "insert");
   const plan = views[0], v = plan && r.blocks[plan.block];
   check("a sheet of only views of the drawing: brought, with them", !!sheet && views.length === 2 && only(own, "pline").length === 3, { own });
-  check("a view: what is wholly in its window, its centre at the frame's, scaled to fill it (60 / 15)", !!v && nearV(v.base, [5, 5]) && nearV(plan.p, [100, 100]) && near(plan.sx, 4) && only(v.ents, "circle").length === 1 && only(v.ents, "line").length === 1 && nearV(only(v.ents, "line")[0].b, [10, 0]), { plan, v });
-  check("what the window's edge cuts and what is outside it: left out, the cut said", r.left["objects a sheet's view cuts through (left out of the view)"] === 2, r.left);
+  check("a view: what is wholly in its window, its centre at the frame's, scaled to fill it (60 / 15)", !!v && nearV(v.base, [5, 5]) && nearV(plan.p, [100, 100]) && near(plan.sx, 4) && only(v.ents, "circle").length === 1 && only(v.ents, "line").some((l) => nearV(l.a, [0, 0]) && nearV(l.b, [10, 0])), { plan, v });
+  // (Changed on purpose, 24.12: straight lines the window's edge cuts are now cut to it, not left out.)
+  check("a line the window's edge cuts: the part of it in the window", only(v.ents, "line").some((l) => nearV(l.a, [8, 8]) && nearV(l.b, [17.5, 8])) && !only(v.ents, "line").some((l) => l.b[0] > 17.5 + 1e-9), only(v.ents, "line"));
+  check("a polyline out of the window and back: the stretches in it, each a polyline", only(v.ents, "pline").length === 2 && only(v.ents, "pline").every((p) => !p.closed && p.pts.every((q) => q[0] <= 17.5 + 1e-9)), only(v.ents, "pline").map((p) => p.pts));
+  check("a circle the edge cuts and what is outside: left out, the cut said (in the turned view it is wholly outside)", r.left["curves a sheet's view cuts through (left out of the view: only straight lines are cut to it)"] === 1 && !only(v.ents, "line").some((l) => l.a[0] >= 100), r.left);
   check("a turned view: put in turned as much", near(views[1].rot, Math.PI / 2), views[1]);
   check("a view from the side: its frame only, said", r.left["sheet views not looking straight down on the drawing (their frames drawn)"] === 1, r.left);
 }

@@ -764,14 +764,61 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
     };
     const picked: Ent2D[] = [];
     let cut = 0;
+    // (A straight run cut by the window: the part of it in the window - in the window's own frame, square.)
+    const toW = (p: V2): V2 => {
+      const dx = p[0] - at[0], dy = p[1] - at[1];
+      return [dx * Math.cos(rot) - dy * Math.sin(rot), dx * Math.sin(rot) + dy * Math.cos(rot)];
+    };
+    const fromW = ([u, v]: V2): V2 => [at[0] + u * Math.cos(rot) + v * Math.sin(rot), at[1] - u * Math.sin(rot) + v * Math.cos(rot)];
+    const clip = (a: V2, b: V2): [V2, V2] | null => {
+      const [p, q] = [toW(a), toW(b)];
+      let t0 = 0, t1 = 1;
+      const d = [q[0] - p[0], q[1] - p[1]];
+      for (const [k, lim] of [[0, halfW], [1, halfH]] as const)
+        for (const sgn of [-1, 1]) {
+          // sgn·(p + t d)[k] <= lim
+          const num = lim - sgn * p[k], den = sgn * d[k];
+          if (Math.abs(den) < 1e-15) {
+            if (num < 0) return null;
+          } else if (den > 0) t1 = Math.min(t1, num / den);
+          else t0 = Math.max(t0, num / den);
+        }
+      if (t1 - t0 < 1e-12) return null;
+      return [fromW([p[0] + d[0] * t0, p[1] + d[1] * t0]), fromW([p[0] + d[0] * t1, p[1] + d[1] * t1])];
+    };
+    const same = (a: V2, b: V2) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9;
     for (const x of model) {
       const pts = entPoints(x);
       if (!pts.length) continue;
       const n = pts.filter(inside).length;
       if (n === pts.length) picked.push({ ...structuredClone(x), id: newId() });
-      else if (n) cut++;
+      else if (x.t === "line") {
+        const c = clip(x.a, x.b);
+        if (c) picked.push({ ...structuredClone(x), id: newId(), a: c[0], b: c[1] });
+      } else if (x.t === "pline" && !x.bulge?.some((b) => Math.abs(b) > 1e-12)) {
+        // Its runs in the window, each unbroken stretch a polyline of its own.
+        const ring = x.closed ? [...x.pts, x.pts[0]] : x.pts;
+        let run: V2[] = [];
+        const flush = () => {
+          if (run.length >= 2) picked.push({ ...structuredClone(x), id: newId(), pts: run, closed: false, bulge: undefined });
+          run = [];
+        };
+        for (let i = 1; i < ring.length; i++) {
+          const c = clip(ring[i - 1], ring[i]);
+          if (!c) {
+            flush();
+            continue;
+          }
+          if (run.length && same(run[run.length - 1], c[0])) run.push(c[1]);
+          else {
+            flush();
+            run = [c[0], c[1]];
+          }
+        }
+        flush();
+      } else if (n) cut++;
     }
-    if (cut) leave("objects a sheet's view cuts through (left out of the view)", cut);
+    if (cut) leave("curves a sheet's view cuts through (left out of the view: only straight lines are cut to it)", cut);
     return picked.length ? { ents: picked, at, scale, rot } : null;
   };
   let gap = 0;
