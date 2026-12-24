@@ -257,6 +257,10 @@ const upLine: F3dSketchJson = { name: "Path", index: 1, model_frame: { sketch_to
   let k = 0;
   const r = await makeF3dSteps(ks, [{ index: 2, name: "Sweep2", objectType: "SweepFeature", detail: { operation: "NewBodyFeatureOperation", isSolid: true, profile: [{ kind: "profile", sketch_timeline_index: 0 }], _f3d_profile_loops: [{ loops: [{ outer: true, curves: [{ id: "c0" }] }] }], path: [{ _type: "PathEntity", entity: { kind: "sketch_entity", sketch_timeline_index: 1, id: "l0" } }], distanceOne: { value: 1 }, distanceTwo: { value: 0 }, taperAngle: { value: 0 }, twistAngle: { value: 0 } } }], parameters, (t) => `${t}-${++k}`, facesAt);
   const v = "refused" in r ? [] : (await bodyHealth(r.steps)).map((b) => b.volume ?? 0);
+  // Half of the path, from the profile: a rod half as long.
+  const half = await makeF3dSteps(ks, [{ index: 2, name: "Sweep3", objectType: "SweepFeature", detail: { operation: "NewBodyFeatureOperation", isSolid: true, profile: [{ kind: "profile", sketch_timeline_index: 0 }], _f3d_profile_loops: [{ loops: [{ outer: true, curves: [{ id: "c0" }] }] }], path: [{ _type: "PathEntity", entity: { kind: "sketch_entity", sketch_timeline_index: 1, id: "l0" } }], distanceOne: { value: 0.5 }, distanceTwo: { value: 0 }, taperAngle: { value: 0 }, twistAngle: { value: 0 } } }], parameters, (t) => `${t}-${++k}`, facesAt);
+  const vh = "refused" in half ? [] : (await bodyHealth(half.steps)).map((b) => b.volume ?? 0);
+  check("a sweep along half its path: a rod 15 mm long, from the profile", !("refused" in half) && (half.steps.at(-1) as any).reach === 0.5 && vh.length === 1 && Math.abs(vh[0] - Math.PI * 25 * 15) < 0.5, JSON.stringify(["refused" in half ? half : half.steps.at(-1), vh]));
   check("a sweep of a 10 mm circle 30 mm up a sketch line: a rod", v.length === 1 && Math.abs(v[0] - Math.PI * 25 * 30) < 0.5, JSON.stringify(["refused" in r ? r : r.steps.at(-1), v]));
 }
 {

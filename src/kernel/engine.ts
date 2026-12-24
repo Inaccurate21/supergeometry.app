@@ -2889,6 +2889,13 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
 
     case "sweep": {
       let spine = pathWire(f.path, ctx);
+      // Only part of the path: from the end the profile stands at, that share of its length.
+      if (typeof f.reach === "number" && f.reach < 1) {
+        if (!(f.reach > 0)) throw new Error("The part of the path swept along must be more than 0");
+        const c = sourceFaces(f.source, ctx)[0]?.face.center.toTuple() as Vec3 | undefined;
+        const fromEnd = !!c && dist(c, spine.endPoint.toTuple() as Vec3) < dist(c, spine.startPoint.toTuple() as Vec3);
+        spine = partOfPath(spine, f.reach, fromEnd);
+      }
       // The profile keeps its turn round the path as it goes (OpenCascade's
       // corrected Frenet), not the path's own Frenet frame: that one flips
       // half a turn where a bend changes side (an S curve) and is undefined
@@ -9427,6 +9434,54 @@ function offPathBy(faces: { face: Face; normal: Vec3 }[], spine: Wire): number |
   const hair = 1e-4;
   if (!side.every((s) => s > hair) && !side.every((s) => s < -hair)) return null;
   return Math.min(dist(c, spine.startPoint.toTuple() as Vec3), dist(c, spine.endPoint.toTuple() as Vec3));
+}
+
+/**
+ * The first `share` of a wire's length, from its start (or from its end, `fromEnd`): its curves up to there, the one
+ * the place falls on cut there (worked out along it finely).
+ */
+function partOfPath(w: Wire, share: number, fromEnd: boolean): Wire {
+  const oc = getOC();
+  const pts = (e: Edge) => [e.pointAt(0).toTuple() as Vec3, e.pointAt(1).toTuple() as Vec3];
+  let edges = [...w.edges];
+  if (fromEnd) edges.reverse();
+  const total = edges.reduce((s, e) => s + e.length, 0);
+  let left = share * total;
+  const kept: Edge[] = [];
+  // The point each curve starts from, going this way along the wire.
+  let at: Vec3 = fromEnd ? (w.endPoint.toTuple() as Vec3) : (w.startPoint.toTuple() as Vec3);
+  for (const e of edges) {
+    const [p0, p1] = pts(e);
+    const forward = dist(p0, at) <= dist(p1, at);
+    if (e.length <= left + 1e-9) {
+      kept.push(e);
+      left -= e.length;
+      at = forward ? p1 : p0;
+      if (left < 1e-9) break;
+      continue;
+    }
+    // Cut on this one: the parameter that far along it from where it is entered.
+    const n = e.geomType === "LINE" ? 1 : 400;
+    const s: number[] = [0];
+    let prev = e.pointAt(forward ? 0 : 1).toTuple() as Vec3;
+    for (let i = 1; i <= n; i++) {
+      const q = e.pointAt(forward ? i / n : 1 - i / n).toTuple() as Vec3;
+      s.push(s[i - 1] + dist(prev, q));
+      prev = q;
+    }
+    const want = (left / e.length) * s[n];
+    let i = 1;
+    while (i < n && s[i] < want) i++;
+    const t = (i - 1 + (want - s[i - 1]) / Math.max(1e-15, s[i] - s[i - 1])) / n;
+    const r = oc.BRep_Tool.Curve(e.wrapped, 0, 0);
+    const u = r.First + (forward ? t : 1 - t) * (r.Last - r.First);
+    const mk = new oc.BRepBuilderAPI_MakeEdge(r.returnValue as never, forward ? r.First : u, forward ? u : r.Last);
+    kept.push(cast(mk.Edge()) as Edge);
+    mk.delete();
+    break;
+  }
+  if (!kept.length) throw new Error("The part of the path swept along is too short");
+  return assembleWire(fromEnd ? kept.reverse() : kept);
 }
 
 /** A closed outline of one edge (a circle, an ellipse, a closed spline) as two edges, each half of it, the same way round; any other wire as it is. */

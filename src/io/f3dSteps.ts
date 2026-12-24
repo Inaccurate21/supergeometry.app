@@ -538,14 +538,15 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       if (d.isSolid === false || d.guideRail) return { refused: `${name}: its rails, ends or surface` };
       if (Math.abs(Number((d.taperAngle as F3dParam | undefined)?.value ?? 0)) > 1e-9) return { refused: `${name}: a taper` };
       const reach = Number((d.distanceOne as F3dParam | undefined)?.value ?? 1);
-      if (Math.abs(reach - 1) > 1e-9 || Math.abs(Number((d.distanceTwo as F3dParam | undefined)?.value ?? 0)) > 1e-9) return { refused: `${name}: its extent` };
+      // (Part of the path, from the profile: ours too; on along it the other way as well, not.)
+      if (!(reach > 0) || reach > 1 + 1e-9 || Math.abs(Number((d.distanceTwo as F3dParam | undefined)?.value ?? 0)) > 1e-9) return { refused: `${name}: its extent` };
       const path = pathOf(d.path);
       if (!path) return { refused: `${name}: its path` };
       const shapes = shapesOf(d, name);
       if ("refused" in shapes) return shapes;
       const twist = (Number((d.twistAngle as F3dParam | undefined)?.value ?? 0) * 180) / Math.PI;
       const id = newId("sweep");
-      out.push({ at: st.index ?? Infinity, f: { id, name, type: "sweep", source: { kind: "profile", sketch: shapes.sk.id, regions: shapes.regions }, path, mode, ...(Math.abs(twist) > 1e-9 ? { twist } : {}), ...(d.orientation === "ParallelOrientationType" ? { orientation: "parallel" } : {}) } as Feature });
+      out.push({ at: st.index ?? Infinity, f: { id, name, type: "sweep", source: { kind: "profile", sketch: shapes.sk.id, regions: shapes.regions }, path, mode, ...(Math.abs(twist) > 1e-9 ? { twist } : {}), ...(reach < 1 - 1e-9 ? { reach } : {}), ...(d.orientation === "ParallelOrientationType" ? { orientation: "parallel" } : {}) } as Feature });
       // (Its box: round the path's sketch and the profile's - near enough.)
       if (mode === "new") {
         const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];

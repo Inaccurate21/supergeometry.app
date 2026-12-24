@@ -557,6 +557,8 @@ export interface SweepFeature extends FeatureBase {
   scale?: number;
   /** Degrees the profile turns round the path from start to end, evenly along it (0 or missing: none). */
   twist?: number;
+  /** Only this part of the path (0 to 1 of its length), from the end the profile stands at (missing or 1: all of it). */
+  reach?: number;
   /** Where the profile starts: where it is (auto), or moved onto the path's nearer end, square to it (start). */
   position?: "auto" | "start";
   /** The profile turns with the path (normal, the default) or keeps facing the same way (parallel). */

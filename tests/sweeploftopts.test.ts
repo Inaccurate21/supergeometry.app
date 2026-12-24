@@ -520,5 +520,20 @@ const sq = sketch("q", YZ(), [poly("r", [[-3, -3], [3, -3], [3, 3], [-3, 3]])]);
   check("...a step saved before builds as it did (the bend tilted, the volume 0.9% over)", !old.err && volume(old.body) > want * 1.005, { err: old.err, v: volume(old.body), want });
 }
 
+// Only part of the path (an .f3d sweep's): along the L (40 + 40), a 6 x 6 square from the start, a quarter of it -
+// 20 along the first leg; 0.75 - the first leg and half the second, round the corner; and from the far end, the
+// profile standing there.
+{
+  const q = await after([path, sq, sweep("S", sq, { reach: 0.25 })], "S");
+  check("a quarter of the L path from the profile: a 20 mm bar", !q.err && near(volume(q.body), 36 * 20, 0.5) && near(bounds(q.body)![1][0], 20, 1e-3), { err: q.err, v: volume(q.body), b: bounds(q.body) });
+  const t = await after([path, sq, sweep("S", sq, { reach: 0.75 })], "S");
+  const full = await after([path, sq, sweep("S", sq)], "S");
+  check("three quarters: round the corner, up to y = 20 (the whole less 20 mm of its end)", !t.err && near(bounds(t.body)![1][1], 20, 1e-3) && near(volume(t.body), volume(full.body) - 36 * 20, 1), { err: t.err, v: volume(t.body), full: volume(full.body), b: bounds(t.body) });
+  const top = sketch("qt", XZ(), [poly("rt", [[37, -3], [43, -3], [43, 3], [37, 3]])]);
+  const topAt = { ...top, plane: { ...(top as any).plane, origin: [0, 40, 0] } } as Feature;
+  const e = await after([path, topAt, sweep("S", topAt, { reach: 0.25 })], "S");
+  check("from the far end, the profile standing there: 20 mm down from it", !e.err && near(volume(e.body), 36 * 20, 0.5) && near(bounds(e.body)![0][1], 20, 1e-3), { err: e.err, v: volume(e.body), b: bounds(e.body) });
+}
+
 void XZ;
 done();
