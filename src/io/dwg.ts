@@ -816,9 +816,49 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
           }
         }
         flush();
+      } else if (x.t === "circle" || x.t === "arc") {
+        // Its pieces in the window: cut where it crosses the window's sides (in the window's frame a world angle φ
+        // is φ + rot), each piece kept whose middle is in the window.
+        const cw = toW(x.c);
+        const TAU = 2 * Math.PI;
+        const a0 = x.t === "arc" ? x.a0 : 0;
+        let a1 = x.t === "arc" ? x.a1 : TAU;
+        while (a1 <= a0) a1 += TAU;
+        const cuts = [a0, a1];
+        for (const [k, lim] of [[0, halfW], [1, halfH]] as const)
+          for (const sgn of [-1, 1]) {
+            const off = (sgn * lim - cw[k]) / x.r;
+            if (Math.abs(off) > 1) continue;
+            const base = k === 0 ? Math.acos(off) : Math.asin(off);
+            for (const th of k === 0 ? [base, -base] : [base, Math.PI - base]) {
+              let phi = th - rot;
+              while (phi < a0) phi += TAU;
+              while (phi >= a0 + TAU) phi -= TAU;
+              if (phi > a0 && phi < a1) cuts.push(phi);
+            }
+          }
+        cuts.sort((p, q) => p - q);
+        const pieces: [number, number][] = [];
+        for (let i = 1; i < cuts.length; i++) {
+          const [s0, s1] = [cuts[i - 1], cuts[i]];
+          if (s1 - s0 < 1e-9) continue;
+          const m = (s0 + s1) / 2;
+          if (!inside([x.c[0] + x.r * Math.cos(m), x.c[1] + x.r * Math.sin(m)])) continue;
+          const last = pieces[pieces.length - 1];
+          if (last && Math.abs(last[1] - s0) < 1e-9) last[1] = s1;
+          else pieces.push([s0, s1]);
+        }
+        // (A whole circle in pieces that meet across its start: one piece.)
+        if (x.t === "circle" && pieces.length > 1 && Math.abs(pieces[0][0]) < 1e-9 && Math.abs(pieces[pieces.length - 1][1] - TAU) < 1e-9) pieces[0][0] = pieces.pop()![0] - TAU;
+        for (const [s0, s1] of pieces) {
+          const { t: _t, ...rest } = structuredClone(x) as Ent2D & { t: "circle" | "arc" };
+          void _t;
+          if (x.t === "circle" && s1 - s0 >= TAU - 1e-9) picked.push({ ...structuredClone(x), id: newId() });
+          else picked.push({ ...(rest as Omit<typeof rest, "a0" | "a1">), id: newId(), t: "arc", c: x.c, r: x.r, a0: s0, a1: s1 } as Ent2D);
+        }
       } else if (n) cut++;
     }
-    if (cut) leave("curves a sheet's view cuts through (left out of the view: only straight lines are cut to it)", cut);
+    if (cut) leave("curves a sheet's view cuts through (left out of the view: lines, polylines, circles and arcs are cut to it)", cut);
     return picked.length ? { ents: picked, at, scale, rot } : null;
   };
   let gap = 0;

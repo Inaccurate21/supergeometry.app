@@ -463,7 +463,10 @@ const kinds = (es: Ent2D[]) => {
   // (Changed on purpose, 24.12: straight lines the window's edge cuts are now cut to it, not left out.)
   check("a line the window's edge cuts: the part of it in the window", only(v.ents, "line").some((l) => nearV(l.a, [8, 8]) && nearV(l.b, [17.5, 8])) && !only(v.ents, "line").some((l) => l.b[0] > 17.5 + 1e-9), only(v.ents, "line"));
   check("a polyline out of the window and back: the stretches in it, each a polyline", only(v.ents, "pline").length === 2 && only(v.ents, "pline").every((p) => !p.closed && p.pts.every((q) => q[0] <= 17.5 + 1e-9)), only(v.ents, "pline").map((p) => p.pts));
-  check("a circle the edge cuts and what is outside: left out, the cut said (in the turned view it is wholly outside)", r.left["curves a sheet's view cuts through (left out of the view: only straight lines are cut to it)"] === 1 && !only(v.ents, "line").some((l) => l.a[0] >= 100), r.left);
+  // (Changed on purpose, 24.12: circles and arcs the window's edge cuts are now cut to it too.)
+  const arcs = only(v.ents, "arc");
+  const inWin = (p: number[]) => p[0] >= -7.5 - 1e-9 && p[0] <= 17.5 + 1e-9 && p[1] >= -2.5 - 1e-9 && p[1] <= 12.5 + 1e-9;
+  check("a circle the window's edges cut: its part in the window, as arcs ending on the edges", arcs.length >= 1 && arcs.every((a) => nearV(a.c, [17, 0]) && [a.a0, (a.a0 + a.a1) / 2, a.a1].every((t) => inWin([17 + 2 * Math.cos(t), 2 * Math.sin(t)]))) && arcs.some((a) => near(17 + 2 * Math.cos(a.a0), 17.5) || near(17 + 2 * Math.cos(a.a1), 17.5)) && !r.left["curves a sheet's view cuts through (left out of the view: lines, polylines, circles and arcs are cut to it)"], { arcs, left: r.left });
   check("a turned view: put in turned as much", near(views[1].rot, Math.PI / 2), views[1]);
   check("a view from the side: its frame only, said", r.left["sheet views not looking straight down on the drawing (their frames drawn)"] === 1, r.left);
 }
