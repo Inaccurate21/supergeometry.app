@@ -283,7 +283,9 @@ fn read_rvt(f: &Files, got: &mut Got) {
         if tri.is_empty() {
             // (No geometry kept: a wall or floor from its parameters.)
             let b = &model.building;
-            let made = b.walls.get(&e.id).and_then(|w| rvt_build::wall(&model, b, w)).or_else(|| b.slabs.get(&e.id).and_then(|s| rvt_build::slab(b, s)));
+            let mut said = Vec::new();
+            let made = b.walls.get(&e.id).and_then(|w| rvt_build::wall(&model, b, w, &mut said)).or_else(|| b.slabs.get(&e.id).and_then(|s| rvt_build::slab(b, s).or_else(|| rvt_build::roof(b, s, &mut said))));
+            for n in said { if n == "opening cut" { got.count("openings cut"); } else if n.starts_with("roof of ") { got.count("roofs of several slopes"); } else { got.note(n); } }
             if let Some((p, t)) = made {
                 for t in &t { for &i in t { tri.extend(p[i as usize].iter().map(|&c| c as f32)); } }
                 got.count("built from their parameters");

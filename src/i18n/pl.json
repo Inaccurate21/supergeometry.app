@@ -10113,7 +10113,6 @@
  "no Parasolid data found inside it (it may keep its bodies packed in a way this reader doesn't know)": "nie znaleziono w nim danych Parasolid (może trzymać bryły spakowane w sposób, którego ten czytnik nie zna)",
  "building elements: {0}": "elementy budynku: {0}",
  "levels: {0}": "kondygnacje: {0}",
- "walls and floors built from their dimensions: {0}": "ściany i stropy zbudowane z wymiarów: {0}",
  "known only by a box, left out: {0}": "znane tylko jako prostopadłościan obrysu, pominięte: {0}",
  "annotations of views, left out: {0}": "opisy widoków, pominięte: {0}",
  "it isn't an .rvt/.rfa file that can be read - it may be damaged, or of a newer kind than this reader knows": "to nie jest plik .rvt/.rfa, który da się odczytać – może być uszkodzony albo nowszy, niż zna czytnik",
@@ -10405,5 +10404,8 @@
  "Shake: how far": "Potrząsanie: jak daleko",
  "Shake: how often": "Potrząsanie: jak często",
  "Shake: how long": "Potrząsanie: jak długo",
- "Sound of hits": "Dźwięk uderzeń"
+ "Sound of hits": "Dźwięk uderzeń",
+ "walls, floors and roofs built from their dimensions: {0}": "ściany, stropy i dachy zbudowane z wymiarów: {0}",
+ "openings cut in walls: {0}": "otwory wycięte w ścianach: {0}",
+ "openings that could not be cut: {0}": "otwory, których nie dało się wyciąć: {0}"
 }

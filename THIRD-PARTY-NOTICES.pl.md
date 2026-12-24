@@ -91,6 +91,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Operacje na wielokątach w czytniku .rvt (i_overlay)
+
+Ścianom pliku .rvt budowanym z wymiarów wycina się obrysy drzwi, okien i otworów biblioteką `i_overlay` (razem z jej zależnościami `i_float`, `i_shape`, `i_tree`, `i_key_sort` i `libm`), wkompilowaną w `src/io/f3d/sg_cad.wasm`.
+
+- Autorzy: Nail Sharipov (i_overlay, i_float, i_shape, i_tree, i_key_sort) – https://github.com/iShape-Rust/iOverlay; współtwórcy Rust libm (libm) – https://github.com/rust-lang/compiler-builtins
+- Licencja: MIT LUB Apache-2.0 (używana na licencji MIT; tekst MIT jak wyżej, z nazwiskami autorów)
+
 ## Budowa gwintu śrubowego (cq_warehouse)
 
 Budowa śrubowych ścian prostokreślnych odtwarzanych gwintów przerabia kod gwintów cq_warehouse, przez `recovery/thread_kernel.py` z Meshmelt. (Nieużywane: program odtwarza gwinty własnym kodem i wycina je własnym krokiem Gwint, więc nie ma w nim kodu z `thread_kernel.py` ani cq_warehouse. Informacja jest tu zachowana na wypadek, gdyby kiedyś był.)

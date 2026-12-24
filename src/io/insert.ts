@@ -960,7 +960,11 @@ async function insertCad(app: AppContext, file: File, ext: string): Promise<bool
   const parts = building ? [tr("building elements: {0}").replace("{0}", String(got.meshes.length))] : [tr("bodies exact: {0}").replace("{0}", String(got.bodies.length))];
   if (got.meshes.length && !building) parts.push(tr("meshes: {0}").replace("{0}", String(got.meshes.length)));
   if (building && c.levels) parts.push(tr("levels: {0}").replace("{0}", String(c.levels)));
-  if (c["built from their parameters"]) parts.push(tr("walls and floors built from their dimensions: {0}").replace("{0}", String(c["built from their parameters"])));
+  if (c["built from their parameters"]) parts.push(tr("walls, floors and roofs built from their dimensions: {0}").replace("{0}", String(c["built from their parameters"])));
+  // (Doors', windows' and openings' cuts in walls built from their dimensions; why one is not cut is in the console.)
+  if (c["openings cut"]) parts.push(tr("openings cut in walls: {0}").replace("{0}", String(c["openings cut"])));
+  const uncut = got.notes.filter((n) => /^(insert|opening) \d+ in wall \d+: /.test(n)).length;
+  if (uncut) parts.push(tr("openings that could not be cut: {0}").replace("{0}", String(uncut)));
   if (c["only a box known (left out)"]) parts.push(tr("known only by a box, left out: {0}").replace("{0}", String(c["only a box known (left out)"])));
   if (c["view-specific (annotations)"]) parts.push(tr("annotations of views, left out: {0}").replace("{0}", String(c["view-specific (annotations)"])));
   if (c.placed) parts.push(tr("components placed: {0}").replace("{0}", String(c.placed)));

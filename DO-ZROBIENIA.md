@@ -614,11 +614,17 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   ścianki i szerokość cienkich miejsc jest podawana z dokładnością do komórki; kula 100 mm liczy się ok. 4 s.
 
 ## Z etapu 20 (23.12.2026) – .rvt/.rfa: co zostało
-- Ściany i stropy bez zapisanej geometrii budowane uproszczenie: końce ścian cięte prosto (bez połączeń narożnych),
-  bez otworów na drzwi i okna, góra ściany nie dociągana do dachu, profil edytowany ściany pominięty.
-- Dachy, schody, balustrady, ściany kurtynowe i rodziny (meble, drzwi, okna) bez geometrii w pliku – pominięte
-  i policzone jako „znane tylko jako prostopadłościan obrysu” (czytnik MitCad umie część z nich budować z
-  parametrów – do przeniesienia).
+- Ściany i stropy bez zapisanej geometrii budowane z wymiarów: końce ścian cięte prosto (bez połączeń narożnych),
+  profil edytowany ściany pominięty.
+- [x] 24.12: **otwory drzwi, okien i otwory-elementy wycinane w ścianach prostych** (pętle cięcia typu drzwi/okna
+  prostopadłe do ściany, prostokąty i obrysy otworów), **góra ściany dociągnięta pod dach lub strop**, do którego jest
+  przypięta (dolne płaszczyzny dachu), **dachy z obrysu** (obrys między dolnymi i górnymi płaszczyznami spadków – jak
+  w czytniku MitCad). Sprawdzone na domku z testów: ściana szczytowa 58,5 ft³ (z drzwiami 3×7 ft wyciętymi, szczyt
+  13 ft), dach dwuspadowy 77·√5 ft³, narożniki co do 0,01 mm; okno, którego typ nie ma pętli cięcia, zgłoszone
+  z powodem. rvt20.test 29/29, cad19 50/50.
+- Zostało: otwory w ścianach łukowych, cięcie „geometrią pustki” typu (void), przypięcie dołu ściany, dachy
+  wyciągane (extrusion roof), schody, balustrady, ściany kurtynowe i same rodziny (meble, drzwi, okna) bez geometrii
+  w pliku – policzone jako „znane tylko jako prostopadłościan obrysu”.
 - Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.
 - Elementy przychodzą jako siatki (nie bryły dokładne); linki do innych plików .rvt pominięte.
 - Sprawdzone tylko na plikach próbnych z testów czytnika (prawdziwych plików .rvt brak na wolnej licencji do testów).

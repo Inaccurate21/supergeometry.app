@@ -87,6 +87,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Polygon operations in the .rvt reader (i_overlay)
+
+Walls of an .rvt built from their dimensions have their doors', windows' and openings' outlines taken out of them with the `i_overlay` crate (its dependencies `i_float`, `i_shape`, `i_tree`, `i_key_sort` and `libm` come with it), compiled into `src/io/f3d/sg_cad.wasm`.
+
+- Authors: Nail Sharipov (i_overlay, i_float, i_shape, i_tree, i_key_sort) - https://github.com/iShape-Rust/iOverlay; the Rust libm contributors (libm) - https://github.com/rust-lang/compiler-builtins
+- License: MIT OR Apache-2.0 (used under MIT; MIT text as above, with the authors' names)
+
 ## Helical thread construction (cq_warehouse)
 
 The ruled helical-face construction of recovered threads adapts the thread code of cq_warehouse, through Meshmelt's `recovery/thread_kernel.py`. (Not used: the program recovers threads with its own code and cuts them with its own Thread step, so no code from `thread_kernel.py` or cq_warehouse is in it. The notice is kept here in case it ever is.)

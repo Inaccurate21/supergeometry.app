@@ -3,9 +3,16 @@
 //! MitCad's import does (core/import-rvt: plan.rs, footprint.rs), simplified: a wall is its location curve's band
 //! between its faces (its reference faces where they span its type's width, else half its width to either side),
 //! from its base up its height; a floor, pad or ceiling is its loops from its top down to its bottom (else its
-//! type's width). Ends are cut square (no joins), openings not cut, tops not attached to roofs. Feet in, mm out.
-use mitcad_rvt::building::{Building, Curve, Slab, Wall};
+//! type's width). Ends are cut square (no joins). A line wall's openings - its doors' and windows' cut loops, its
+//! opening elements - are cut through it, and a top attached to roofs or floors follows their lower surface; a
+//! footprint roof is its footprint between its slopes' lower and upper planes. Feet in, mm out.
+use i_overlay::core::fill_rule::FillRule;
+use i_overlay::core::overlay_rule::OverlayRule;
+use i_overlay::float::single::SingleFloatOverlay;
+use mitcad_rvt::building::{self as bld, Building, Curve, Slab, Wall};
+use mitcad_rvt::categories;
 use mitcad_rvt::elements::{FOOT_MM, Model};
+use std::collections::HashMap;
 
 type P3 = [f64; 3];
 pub type Mesh = (Vec<P3>, Vec<[u32; 3]>);
@@ -16,17 +23,155 @@ fn along(c: &Curve) -> Vec<P3> {
     (0..=n).map(|i| c.at(i as f64 / n as f64)).collect()
 }
 
+/// A closed mesh facing out (its triangles turned over when it encloses a negative volume), feet to mm.
+fn outward(m: Mesh) -> Mesh {
+    let mut m = orient(m);
+    for p in &mut m.0 { for c in p.iter_mut() { *c *= FOOT_MM; } }
+    m
+}
+
 /// A closed mesh facing out (its triangles turned over when it encloses a negative volume).
-fn outward(mut m: Mesh) -> Mesh {
+fn orient(mut m: Mesh) -> Mesh {
     let mut v = 0.0;
     for t in &m.1 {
         let (a, b, c) = (m.0[t[0] as usize], m.0[t[1] as usize], m.0[t[2] as usize]);
         v += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
     }
     if v < 0.0 { for t in &mut m.1 { t.swap(1, 2); } }
-    for p in &mut m.0 { for c in p.iter_mut() { *c *= FOOT_MM; } }
     m
 }
+
+fn dot(a: P3, b: P3) -> f64 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+fn sub(a: P3, b: P3) -> P3 { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
+fn cross(a: P3, b: P3) -> P3 { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
+fn unit(a: P3) -> Option<P3> { let l = dot(a, a).sqrt(); (l > 1e-12).then(|| [a[0] / l, a[1] / l, a[2] / l]) }
+
+/// What of a closed mesh facing out lies on the plane's lower side (`n·p <= o`), the cut closed by a flat cap facing
+/// along `n` (or left open, `cap` false: a cut another piece's matching cut closes).
+pub fn clip(m: &Mesh, n: P3, o: f64, cap: bool) -> Mesh {
+    const EPS: f64 = 1e-9;
+    let d: Vec<f64> = m.0.iter().map(|p| dot(n, *p) - o).collect();
+    if d.iter().all(|x| *x <= EPS) { return m.clone(); }
+    if d.iter().all(|x| *x > EPS) { return (Vec::new(), Vec::new()); }
+    let below = |i: u32| d[i as usize] <= EPS;
+    let mut pts = m.0.clone();
+    let mut on: Vec<bool> = d.iter().map(|x| x.abs() <= EPS).collect();
+    let mut made: HashMap<(u32, u32), u32> = HashMap::new();
+    // (Where an edge from a point below to one above crosses: made once, both triangles of the edge share it.)
+    let mut cross_at = |a: u32, b: u32, pts: &mut Vec<P3>, on: &mut Vec<bool>| -> u32 {
+        let (da, db) = (d[a as usize], d[b as usize]);
+        let t = da / (da - db);
+        if t.abs() < 1e-12 || da.abs() <= EPS { return a; }
+        *made.entry((a.min(b), a.max(b))).or_insert_with(|| {
+            let (p, q) = (pts[a as usize], pts[b as usize]);
+            pts.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t]);
+            on.push(true);
+            pts.len() as u32 - 1
+        })
+    };
+    let mut tri = Vec::new();
+    let mut segs: HashMap<(u32, u32), i32> = HashMap::new();
+    for t in &m.1 {
+        let mut poly: Vec<u32> = Vec::new();
+        for k in 0..3 {
+            let (p, q) = (t[k], t[(k + 1) % 3]);
+            if below(p) { poly.push(p); }
+            if below(p) != below(q) { let c = if below(p) { cross_at(p, q, &mut pts, &mut on) } else { cross_at(q, p, &mut pts, &mut on) }; poly.push(c); }
+        }
+        poly.dedup();
+        while poly.len() > 1 && poly.first() == poly.last() { poly.pop(); }
+        // (The polygon's edges in the plane: the cap's edges, the other way round. An edge both ways cancels.)
+        // (A polygon of no area - a triangle above with an edge in the plane - has none: its edge is the neighbour's.)
+        if poly.len() >= 3 {
+            for k in 0..poly.len() {
+                let (x, y) = (poly[k], poly[(k + 1) % poly.len()]);
+                if x != y && on[x as usize] && on[y as usize] {
+                    if let Some(c) = segs.get_mut(&(x, y)) { *c += 1; } else if let Some(c) = segs.get_mut(&(y, x)) { *c -= 1; } else { segs.insert((x, y), 1); }
+                }
+            }
+        }
+        if poly.len() >= 3 { for k in 1..poly.len() - 1 { tri.push([poly[0], poly[k], poly[k + 1]]); } }
+    }
+    if cap {
+        // The cap's edges (reversed), chained into loops.
+        let mut next: HashMap<u32, Vec<u32>> = HashMap::new();
+        for ((x, y), c) in &segs {
+            for _ in 0..c.abs() { if *c > 0 { next.entry(*y).or_default().push(*x); } else { next.entry(*x).or_default().push(*y); } }
+        }
+        let mut loops: Vec<Vec<u32>> = Vec::new();
+        let starts: Vec<u32> = next.keys().copied().collect();
+        for s0 in starts {
+            while next.get(&s0).is_some_and(|v| !v.is_empty()) {
+                let mut l = vec![s0];
+                let mut at = s0;
+                while let Some(nx) = next.get_mut(&at).and_then(|v| v.pop()) {
+                    if nx == s0 { break; }
+                    l.push(nx);
+                    at = nx;
+                    if l.len() > pts.len() { break; }
+                }
+                if l.len() >= 3 { loops.push(l); }
+            }
+        }
+        // Which loops are outlines and which holes: by how many others hold them (in the plane's own axes).
+        let u = unit(cross(n, if n[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] })).unwrap_or([1.0, 0.0, 0.0]);
+        let v = cross(n, u);
+        let flat = |i: u32| { let p = pts[i as usize]; [dot(p, u), dot(p, v)] };
+        let area = |l: &Vec<u32>| (0..l.len()).map(|k| { let (a, b) = (flat(l[k]), flat(l[(k + 1) % l.len()])); a[0] * b[1] - b[0] * a[1] }).sum::<f64>() / 2.0;
+        let inside = |p: [f64; 2], l: &Vec<u32>| {
+            let mut c = false;
+            for k in 0..l.len() {
+                let (a, b) = (flat(l[k]), flat(l[(k + 1) % l.len()]));
+                if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) { c = !c; }
+            }
+            c
+        };
+        let depth: Vec<usize> = loops.iter().enumerate().map(|(i, l)| { let p = flat(l[0]); loops.iter().enumerate().filter(|(j, k)| *j != i && area(k).abs() > area(l).abs() && inside(p, k)).count() }).collect();
+        for (i, l) in loops.iter().enumerate().filter(|(i, _)| depth[*i] % 2 == 0) {
+            let holes: Vec<Vec<u32>> = loops.iter().enumerate().filter(|(j, h)| depth[*j] == depth[i] + 1 && inside(flat(h[0]), l)).map(|(_, h)| h.clone()).collect();
+            for t in crate::rvt_mesh::triangulate_rings(&pts, l, &holes) {
+                let (a, b, c) = (pts[t[0] as usize], pts[t[1] as usize], pts[t[2] as usize]);
+                tri.push(if dot(cross(sub(b, a), sub(c, a)), n) >= 0.0 { t } else { [t[0], t[2], t[1]] });
+            }
+        }
+    }
+    (pts, tri)
+}
+
+/// Shapes (each an outline, then its holes) in a plane's axes `x`, `y` from `origin`, from `w0` to `w1` along `z`:
+/// a closed prism facing out.
+fn prism(shapes: &[Vec<Vec<[f64; 2]>>], origin: P3, x: P3, y: P3, z: P3, w0: f64, w1: f64) -> Mesh {
+    let at = |p: [f64; 2], w: f64| [0, 1, 2].map(|k| origin[k] + x[k] * p[0] + y[k] * p[1] + z[k] * w);
+    let mut all: Vec<P3> = Vec::new();
+    let mut tri: Vec<[u32; 3]> = Vec::new();
+    for shape in shapes {
+        let rings: Vec<&Vec<[f64; 2]>> = shape.iter().filter(|r| r.len() >= 3).collect();
+        if rings.is_empty() { continue; }
+        let base = all.len() as u32;
+        let mut pts: Vec<P3> = Vec::new();
+        let mut idx: Vec<Vec<u32>> = Vec::new();
+        for r in &rings { let s = pts.len() as u32; for p in r.iter() { pts.push(at(*p, w0)); } idx.push((s..pts.len() as u32).collect()); }
+        let caps = crate::rvt_mesh::triangulate_rings(&pts, &idx[0], &idx[1..]);
+        let n = pts.len() as u32;
+        all.extend(pts.iter().copied());
+        all.extend(rings.iter().flat_map(|r| r.iter().map(|p| at(*p, w1))));
+        let mut edges: HashMap<(u32, u32), i32> = HashMap::new();
+        for t in &caps {
+            tri.push([t[0] + base, t[1] + base, t[2] + base]);
+            tri.push([t[0] + n + base, t[2] + n + base, t[1] + n + base]);
+            for k in 0..3 { *edges.entry((t[k], t[(k + 1) % 3])).or_default() += 1; }
+        }
+        for (a, b) in edges.keys().filter(|(a, b)| !edges.contains_key(&(*b, *a))) {
+            let (a, b) = (a + base, b + base);
+            tri.push([b, a, a + n]);
+            tri.push([b, a + n, b + n]);
+        }
+    }
+    orient((all, tri))
+}
+
+/// A plane's height over a point of the plan.
+fn height_at(n: P3, o: f64, x: f64, y: f64) -> f64 { (o - n[0] * x - n[1] * y) / n[2] }
 
 /// A band between two polylines of the same length (`a` one side, `b` the other) from z0 to z1: a closed prism.
 fn band(a: &[[f64; 2]], b: &[[f64; 2]], z0: f64, z1: f64) -> Mesh {
@@ -48,7 +193,7 @@ fn band(a: &[[f64; 2]], b: &[[f64; 2]], z0: f64, z1: f64) -> Mesh {
     (pts, tri)
 }
 
-pub fn wall(model: &Model, b: &Building, w: &Wall) -> Option<Mesh> {
+pub fn wall(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> Option<Mesh> {
     if !w.profile.is_empty() { return None; }
     let base = w.base?;
     let height = w.height.filter(|h| *h > 0.0).or_else(|| w.top_level.and_then(|l| model.level(l)).map(|l| l.elevation - base)).filter(|h| *h > 0.0)?;
@@ -63,7 +208,200 @@ pub fn wall(model: &Model, b: &Building, w: &Wall) -> Option<Mesh> {
         if l < 1e-12 { [0.0, 0.0] } else { [-dy / l, dx / l] }
     };
     let side = |o: f64| -> Vec<[f64; 2]> { (0..p.len()).map(|i| { let n = left(i); [p[i][0] + n[0] * o, p[i][1] + n[1] * o] }).collect() };
-    Some(outward(band(&side(lo), &side(hi), base, base + height)))
+    let holes = openings(model, b, w, notes);
+    let under = attached_top(model, b, w, notes);
+    let Curve::Line { start, end } = &w.curve else {
+        if !holes.is_empty() { notes.push(format!("wall {}: openings in a wall that is no straight line are not cut", w.id)); }
+        if !under.is_empty() { notes.push(format!("wall {}: the top of a wall that is no straight line keeps its own height", w.id)); }
+        return Some(outward(band(&side(lo), &side(hi), base, base + height)));
+    };
+    if holes.is_empty() && under.is_empty() { return Some(outward(band(&side(lo), &side(hi), base, base + height))); }
+    // The wall's face as seen from its side (along its line, up), less its openings, through its width; its top
+    // then cut under what it is attached to.
+    let d = unit([end[0] - start[0], end[1] - start[1], 0.0])?;
+    let length = (end[0] - start[0]).hypot(end[1] - start[1]);
+    let n = [-d[1], d[0], 0.0];
+    let mut top = base + height;
+    if !under.is_empty() {
+        top = f64::NEG_INFINITY;
+        for (pl, o) in &under {
+            for t in [0.0, length] { for w in [lo, hi] { let q = [start[0] + d[0] * t + n[0] * w, start[1] + d[1] * t + n[1] * w]; top = top.max(height_at(*pl, *o, q[0], q[1])); } }
+        }
+        top += 1.0;
+    }
+    let outline = vec![[0.0, base], [length, base], [length, top], [0.0, top]];
+    let shapes: Vec<Vec<Vec<[f64; 2]>>> = if holes.is_empty() { vec![vec![outline]] } else { outline.overlay(&holes, OverlayRule::Difference, FillRule::NonZero) };
+    let origin = [start[0], start[1], 0.0];
+    let mut m = prism(&shapes, origin, d, [0.0, 0.0, 1.0], n, lo, hi);
+    for (pl, o) in &under { m = clip(&m, *pl, *o, true); }
+    if m.1.is_empty() { return None; }
+    Some(outward(m))
+}
+
+/// The openings a line wall's inserts and opening elements cut, in its side view (along its line from its start,
+/// up from 0; feet). What is not cut, said in `notes`.
+fn openings(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> Vec<Vec<[f64; 2]>> {
+    let mut out = Vec::new();
+    let Curve::Line { start, end } = &w.curve else { return out };
+    let Some(d) = unit([end[0] - start[0], end[1] - start[1], 0.0]) else { return out };
+    let n = [-d[1], d[0], 0.0];
+    let view = |p: P3| [(p[0] - start[0]) * d[0] + (p[1] - start[1]) * d[1], p[2]];
+    // (Its inserts: those it takes the cut of, and the doors, windows and cutting inserts it hosts.)
+    let mut ids: Vec<i64> = w.cutouts.clone();
+    for i in b.instances.values().filter(|i| i.host == Some(w.id)) {
+        if ids.contains(&i.id) { continue; }
+        let door_or_window = model.element(i.id).and_then(|e| e.category).is_some_and(|c| c == categories::OST_DOORS || c == categories::OST_WINDOWS);
+        let cuts = [i.symbol, i.master].into_iter().flatten().filter_map(|s| b.symbols.get(&s)).any(|s| !s.cut_loops.is_empty() || !s.cut_solids.is_empty());
+        if door_or_window || cuts { ids.push(i.id); }
+    }
+    ids.sort_unstable();
+    for id in ids {
+        if b.walls.contains_key(&id) { notes.push(format!("wall {}: the opening of the wall embedded in it is not cut", w.id)); continue; }
+        let Some(inst) = b.instances.get(&id) else { continue };
+        let Some(t) = inst.transform else { notes.push(format!("insert {id} in wall {}: it has no transform", w.id)); continue };
+        let symbols: Vec<&bld::Symbol> = [inst.symbol, inst.master].into_iter().flatten().filter_map(|s| b.symbols.get(&s)).collect();
+        let Some(sym) = symbols.iter().find(|s| !s.cut_loops.is_empty()) else {
+            let why = if symbols.iter().any(|s| !s.cut_solids.is_empty()) { "its type's void geometry is not cut here" } else if symbols.is_empty() { "its type is not read" } else { "its type has neither cut loops nor void geometry" };
+            notes.push(format!("insert {id} in wall {}: {why}", w.id));
+            continue;
+        };
+        // (Cut square to the wall: its loops seen from the side.)
+        let dir = sym.cut_dirs.first().map(|v| bld::turn(&t, *v)).and_then(unit);
+        if dir.is_none_or(|z| dot(z, n).abs() < 1.0 - 1e-6) { notes.push(format!("insert {id} in wall {}: a cut not square to its wall is not made", w.id)); continue; }
+        for l in &sym.cut_loops {
+            let mut ring: Vec<[f64; 2]> = Vec::new();
+            for c in l { let c = c.transformed(&t); for q in along(&c) { let v = view(q); if ring.last().is_none_or(|r| (r[0] - v[0]).hypot(r[1] - v[1]) > 1e-9) { ring.push(v); } } }
+            if ring.len() > 1 && (ring[0][0] - ring[ring.len() - 1][0]).hypot(ring[0][1] - ring[ring.len() - 1][1]) < 1e-9 { ring.pop(); }
+            if ring.len() >= 3 { out.push(ring); }
+        }
+        notes.push("opening cut".into());
+    }
+    for o in b.openings.values().filter(|o| o.host == Some(w.id) && o.class != "ShaftOpening") {
+        if let Some([p, q]) = o.corners {
+            let (a, c) = (view(p), view(q));
+            let (u0, u1, z0, z1) = (a[0].min(c[0]), a[0].max(c[0]), p[2].min(q[2]), p[2].max(q[2]));
+            if u1 - u0 > 1e-6 && z1 - z0 > 1e-6 { out.push(vec![[u0, z0], [u1, z0], [u1, z1], [u0, z1]]); notes.push("opening cut".into()); }
+            continue;
+        }
+        for l in &o.loops {
+            let ring: Vec<[f64; 2]> = l.iter().flat_map(along).map(view).collect();
+            if ring.len() >= 3 { out.push(ring); }
+        }
+        if o.loops.is_empty() { notes.push(format!("opening {} in wall {}: its boundary did not read", o.id, w.id)); } else { notes.push("opening cut".into()); }
+    }
+    out
+}
+
+/// The planes a wall's top is cut under (each `n·p <= o`, `n` up): the lower surface of the roofs and floors it is
+/// attached to. What it cannot follow, said.
+fn attached_top(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> Vec<(P3, f64)> {
+    let _ = model;
+    let mut out = Vec::new();
+    for a in &w.attachments {
+        if !a.top { notes.push(format!("wall {}: a base attached to another element keeps its own height", w.id)); continue; }
+        for id in &a.elements {
+            let Some(s) = b.slabs.get(id) else { notes.push(format!("wall {}: its top attached to element {id} (no roof or floor) keeps its own height", w.id)); continue };
+            if s.class.contains("Roof") {
+                match slopes(b, s) {
+                    Ok(list) => out.extend(list.iter().map(|(n, _, bottom)| (*n, *bottom))),
+                    Err(why) => notes.push(format!("wall {}: its top attached to roof {id} keeps its own height: {why}", w.id)),
+                }
+            } else {
+                let width = s.type_id.and_then(|t| b.width(t));
+                let top = s.top.or_else(|| s.loops.first()?.first().map(|c| c.start()[2]));
+                match top.and_then(|t| s.bottom.filter(|x| *x < t).or_else(|| width.map(|w| t - w))) {
+                    Some(z) => out.push(([0.0, 0.0, 1.0], z)),
+                    None => notes.push(format!("wall {}: its top attached to element {id}, whose bottom is not known, keeps its own height", w.id)),
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A roof's slopes: per normal (up) of its layer faces, its upper and lower plane's offset along it, as MitCad's
+/// import takes them (its faces bound its layers, one more than them, else the outer layers beyond the faces, else
+/// its thickness below the top face).
+fn slopes(b: &Building, s: &Slab) -> Result<Vec<(P3, f64, f64)>, String> {
+    let width = s.type_id.and_then(|t| b.width(t));
+    let layers: Vec<f64> = s.type_id.and_then(|t| b.structures.get(&t)).map(|l| l.iter().map(|l| l.width).filter(|w| *w > 1e-9).collect()).unwrap_or_default();
+    let mut groups: Vec<(P3, Vec<f64>)> = Vec::new();
+    for p in &s.layer_faces {
+        let Some(mut n) = unit(cross(p.x, p.y)) else { continue };
+        if n[2] < 0.0 { n = [-n[0], -n[1], -n[2]]; }
+        let o = dot(n, p.origin);
+        match groups.iter_mut().find(|(m, _)| dot(*m, n) > 1.0 - 1e-6) { Some((_, l)) => l.push(o), None => groups.push((n, vec![o])) }
+    }
+    if groups.is_empty() { return Err("it has no slope faces".into()); }
+    let mut out = Vec::new();
+    for (n, list) in groups {
+        if n[2] < 1e-3 { return Err("a slope that stands vertical".into()); }
+        let top = list.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let bottom = list.iter().copied().fold(f64::INFINITY, f64::min);
+        let (k, l) = (list.len(), layers.len());
+        let (t, bo) = if l > 0 && k + 1 == l { (top + layers[0], bottom - layers[l - 1]) } else if k == l + 1 && top - bottom > 1e-6 { (top, bottom) } else if let Some(w) = width { (top, top - w) } else { return Err(format!("its {k} layer faces do not bound its {l} layers")); };
+        if t - bo < 1e-6 { return Err("a slope of no thickness".into()); }
+        out.push((n, t, bo));
+    }
+    Ok(out)
+}
+
+/// A footprint roof: its footprint between its slopes' lower and upper planes (the roof's lower surface is the
+/// lowest of the lower planes, its upper the lowest of the upper ones). Made a piece per lower plane - the part of the
+/// footprint where that plane is the lowest - the pieces meeting without faces between them.
+pub fn roof(b: &Building, s: &Slab, notes: &mut Vec<String>) -> Option<Mesh> {
+    if !(s.class == "ProfileRoof" || s.class == "Roof") { return None; }
+    if s.extrusion.is_some() { notes.push(format!("roof {}: an extrusion roof is not built from its parameters", s.id)); return None; }
+    if s.shape_edited { notes.push(format!("roof {}: its shape is edited (points moved), which is not read", s.id)); return None; }
+    let rings = rings_of(s);
+    if rings.is_empty() { return None; }
+    let loops_z = s.loops.first()?.first()?.start()[2];
+    let list = match slopes(b, s) { Ok(l) => l, Err(why) => { notes.push(format!("roof {}: {why}", s.id)); return None; } };
+    if list.len() == 1 && list[0].0[2] > 1.0 - 1e-9 { return Some(outward(plan_prism(&rings, list[0].1, list[0].2)?)); }
+    let corners: Vec<[f64; 2]> = rings.iter().flatten().copied().collect();
+    let (mut lo, mut hi) = (loops_z, loops_z);
+    for (n, t, bo) in &list { for c in &corners { for o in [t, bo] { let z = height_at(*n, *o, c[0], c[1]); lo = lo.min(z); hi = hi.max(z); } } }
+    let whole = plan_prism(&rings, hi + 1.0, lo - 1.0)?;
+    let mut out: Mesh = (Vec::new(), Vec::new());
+    for (j, (nj, _, oj)) in list.iter().enumerate() {
+        let mut m = whole.clone();
+        for (n, t, _) in &list { m = clip(&m, *n, *t, true); }
+        m = clip(&m, [-nj[0], -nj[1], -nj[2]], -oj, true);
+        // (Where this lower plane is below each other: a vertical plane.)
+        for (k, (nk, _, ok)) in list.iter().enumerate() {
+            if k == j { continue; }
+            let (a, bb, c) = (-nj[0] / nj[2] + nk[0] / nk[2], -nj[1] / nj[2] + nk[1] / nk[2], oj / nj[2] - ok / nk[2]);
+            let l = a.hypot(bb);
+            if l < 1e-12 { if c > 0.0 { m = (Vec::new(), Vec::new()); } continue; }
+            m = clip(&m, [a / l, bb / l, 0.0], -c / l, false);
+        }
+        let base = out.0.len() as u32;
+        out.0.extend(m.0);
+        out.1.extend(m.1.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
+    }
+    if list.len() > 1 { notes.push(format!("roof of {} slopes", list.len())); }
+    if out.1.is_empty() { return None; }
+    Some(outward(out))
+}
+
+/// A slab's loops as rings of points (feet, plan), the outer (the largest) first.
+fn rings_of(s: &Slab) -> Vec<Vec<[f64; 2]>> {
+    let mut rings: Vec<Vec<[f64; 2]>> = s.loops.iter().map(|l| {
+        let mut r: Vec<[f64; 2]> = Vec::new();
+        for c in l { for q in along(c) { let q = [q[0], q[1]]; if r.last().is_none_or(|x| (x[0] - q[0]).hypot(x[1] - q[1]) > 1e-9) { r.push(q); } } }
+        if r.len() > 1 && (r[0][0] - r[r.len() - 1][0]).hypot(r[0][1] - r[r.len() - 1][1]) < 1e-9 { r.pop(); }
+        r
+    }).filter(|r| r.len() >= 3).collect();
+    let area = |r: &Vec<[f64; 2]>| (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); a[0] * b[1] - b[0] * a[1] }).sum::<f64>().abs() / 2.0;
+    rings.sort_by(|x, y| area(y).total_cmp(&area(x)));
+    rings
+}
+
+/// Plan rings from `bottom` up to `top` (feet), facing out.
+fn plan_prism(rings: &[Vec<[f64; 2]>], top: f64, bottom: f64) -> Option<Mesh> {
+    if rings.is_empty() || top - bottom < 1e-9 { return None; }
+    let m = prism(&[rings.to_vec()], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], bottom, top);
+    (!m.1.is_empty()).then_some(m)
 }
 
 pub fn slab(b: &Building, s: &Slab) -> Option<Mesh> {

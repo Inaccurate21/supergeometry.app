@@ -64,8 +64,27 @@ check("…the chair (only its box known) left out and counted", b.counts["only a
 
 // The house
 const h = await read("house.rvt");
-check("house.rvt: the third wall besides (four elements)", h.meshes.length === 4 && !!by(h, 45) && near(vol(by(h, 45)!.triangles), 12 * 0.5 * 10 * FT ** 3), show(h));
-check("…roof, door and window left out (not built here) and counted", h.counts["only a box known (left out)"] === 4, show(h));
+// (Changed 24.12, on purpose: the gable wall is now cut under the roof and its door cut out, and the roof is built -
+// before, the wall stood 10 ft high whole and the roof was left out.)
+const gable = by(h, 45), roof = by(h, 44);
+check("house.rvt: five elements - the third wall and the roof besides", h.meshes.length === 5 && !!gable && !!roof, show(h));
+// The gable wall: 12 ft along y at x = 20, 6 in thick, up to the roof's lower surface 10 + min(y, 12 - y) / 2 (13 ft at
+// the ridge), less the door 3 × 7 ft at y 1.5 to 4.5: (12·10 + 12·3/2 - 3·7) · 0.5 = 58.5 ft³.
+// (To 1e-5: a mesh's points are kept as 32-bit numbers - as in STL - 0.0002 mm off at 6 m; over the wall's 26 m² of
+// faces that is some 4000 mm³ of its 1.66 m³. Its corners themselves are checked below to 0.01 mm.)
+check("…the gable wall up under the roof, less its door: 58.5 ft³", !!gable && near(vol(gable.triangles), 58.5 * FT ** 3, 1e-5), show(h));
+check("…its box: 13 ft at the ridge", !!gable && boxIs(box(gable.triangles), [19.75 * FT, 0, 0, 20.25 * FT, 12 * FT, 13 * FT]), show(h));
+check("…closed and facing out", !!gable && closed(gable.triangles) && vol(gable.triangles) > 0, show(h));
+// The door's corners on the wall (its opening's edges): points at y 1.5 and 4.5 ft up to 7 ft.
+const at = (t: Float32Array, y: number, z: number) => { for (let i = 0; i < t.length; i += 3) if (Math.abs(t[i + 1] - y * FT) < 0.01 && Math.abs(t[i + 2] - z * FT) < 0.01) return true; return false; };
+check("…the door's opening: corners at y 1.5 and 4.5 ft, 7 ft up", !!gable && [[1.5, 0], [4.5, 0], [1.5, 7], [4.5, 7]].every(([y, z]) => at(gable.triangles, y, z)), show(h));
+// The roof over [-1, 21] × [-1, 13]: two slopes rising 1 in 2 from the eaves to the ridge at y = 6, 0.5 ft thick square
+// to them (√5/4 ft upright): 22 ft along, 14 ft across, √5/4 thick upright = 77√5 ft³.
+check("…the roof: its footprint between its slopes, 77·√5 ft³", !!roof && near(vol(roof.triangles), 77 * Math.sqrt(5) * FT ** 3, 1e-5), show(h));
+check("…from 9.5 ft at the eaves' edge to 13 ft + √5/4 at the ridge", !!roof && boxIs(box(roof.triangles), [-FT, -FT, 9.5 * FT, 21 * FT, 13 * FT, (13 + Math.sqrt(5) / 4) * FT]), show(h));
+check("…on the upper level, named by family and type", roof?.name === "Upper / Basic Roof:Roof 6:44", show(h));
+check("…the door's cut counted; the window's type has no cut - said, counted", h.counts["openings cut"] === 1 && h.notes.includes("insert 49 in wall 31: its type has neither cut loops nor void geometry"), show(h));
+check("…door and window themselves (only their boxes known) left out and counted", h.counts["only a box known (left out)"] === 3, show(h));
 
 // Damaged
 const bytes = new Uint8Array(readFileSync("tests/fixtures/cad/building.rvt"));

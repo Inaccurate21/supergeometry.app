@@ -20,3 +20,4 @@ mitcad-rvt = { path = "../crates/rvt" }
 mitcad-vec3 = { path = "../crates/vec3" }
 miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-alloc"] }
 serde_json.workspace = true
+i_overlay = "4"

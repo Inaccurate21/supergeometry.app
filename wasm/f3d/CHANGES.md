@@ -50,7 +50,12 @@ The second module: `read_cad` makes the same F3DB buffer as sg-f3d from XT, .sld
   (the polygon triangulation from `core/ifc/src/geometry.rs`, the frame and inverse from `core/ifc/src/math.rs`, the
   mesh measures).
 - `sg-cad/src/rvt_build.rs` (ours, after `plan.rs`/`footprint.rs`, simplified): walls and floors that keep no
-  geometry, from their parameters - ends square, no openings, no attachment to roofs.
+  geometry, from their parameters - ends square. 24.12: a line wall's openings (its inserts' cut loops square to it,
+  as `wall_openings`/`cut_loop_tools`; its opening elements' rectangles and loops) taken out of its side view (the
+  `i_overlay` crate, MIT OR Apache-2.0) and the rest extruded through its width; a top attached to roofs or floors
+  cut under their lower planes; footprint roofs as `roof_solid` builds them (the footprint between the slopes' lower
+  and upper planes, `slope_groups`/`slope_bounds`), made by cutting a closed mesh with planes (a piece per lower
+  plane). Arc walls' openings, inserts' void geometry, base attachments and extrusion roofs are said, not built.
 - `read_rvt` in `lib.rs`: the elements the import would leave out skipped and counted; each element one mesh (mm)
   named `level / Family:Type:id`, coloured by its type's thickest layer's material.
 - Test files `small.rvt`, `small.rfa`, `building.rvt`, `house.rvt` from `mitcad_rvt::testfile`.
