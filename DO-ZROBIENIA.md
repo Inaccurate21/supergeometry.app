@@ -743,9 +743,17 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   co do 5e-5. Komunikat: „ściany, stropy, dachy, schody i poręcze zbudowane z wymiarów”. rvt20.test 54/54, przeglądarka
   5/5, cad19 50/50. Przyjęte bez prawdziwej próbki: położenie profilu względem ścieżki (początek na ścieżce, oś y do
   góry); ścieżka z kilku pętli – budowana pierwsza (komunikat); łączenie zaokrąglone z typu – na razie na ukos.
+- [x] 26.12: **ściany kurtynowe – słupki, rygle i panele bez zapisanej geometrii** (wystąpienia rodzin z własnym
+  symbolem): słupek/rygiel – profil prostokątny (szerokości po obu stronach ścieżki, grubość wzdłuż normalnej wokół
+  odsunięcia) wzdłuż ścieżki; panel – obrys komórki na jej płaszczyźnie, grubość wokół odsunięcia (pusty panel – nic);
+  położone przez wystąpienie. W curved.rvt: panel 4 × 6 ft, słupek i rygiel (ten drugi obrócony przez wystąpienie) –
+  objętości i położenia zgodne. Komunikat po wstawieniu teraz ogólny: „elementy zbudowane z wymiarów”. rvt20.test
+  58/58, przeglądarka 5/5, cad19 50/50. Pominięte z komunikatem: profile inne niż prostokąt (okrągłe, narożne, własne),
+  ścieżki łukowe; końce słupków przycinane do sąsiadów – jeszcze nie (słupki biegną całą ścieżką). Która strona
+  dostaje pierwszą szerokość – przyjęte bez prawdziwej próbki.
 - Zostało: biegi spiralne i biegi o nierównoległych liniach podstopnic (komunikat), policzki/belki schodów, tralki
   i słupki balustrad (rodziny bez geometrii), listwy ścian i krawędzie stropów (ten sam przeciąg profilu, inne
-  położenie), ściany kurtynowe i same rodziny (meble, drzwi, okna) bez geometrii w pliku – policzone jako „znane tylko jako
+  położenie) i same rodziny (meble, drzwi, okna) bez geometrii w pliku – policzone jako „znane tylko jako
   prostopadłościan obrysu”.
 - Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.
 - Elementy przychodzą jako siatki (nie bryły dokładne); linki do innych plików .rvt pominięte.

@@ -780,6 +780,20 @@ pub mod building {
     pub const PROFILE_R: i64 = 75;
     pub const RAIL_TYPE: i64 = 76;
     pub const RAIL: i64 = 77;
+    /// (superGeometry) [`curved`]'s curtain wall parts, each a family
+    /// instance of its own symbol: a panel (78, symbol 79) - its cell a 4 ×
+    /// 6 ft rectangle on its symbol's xz plane, 0.1 ft thick - placed at
+    /// (120, 0, 0); a mullion (80, symbol 81) - its path 6 ft up its
+    /// symbol's z, its normal y, 0.1 ft wide each side, 0.4 thick about 0.1
+    /// along y - at (124, 0, 0); and a mullion (82, symbol 83) - its path 4
+    /// ft up its symbol's z, the same sizes - turned to run along x from
+    /// (120, 0, 6).
+    pub const PANEL: i64 = 78;
+    pub const PANEL_SYM: i64 = 79;
+    pub const MULLION_V: i64 = 80;
+    pub const MULLION_V_SYM: i64 = 81;
+    pub const MULLION_H: i64 = 82;
+    pub const MULLION_H_SYM: i64 = 83;
     /// The house's element table's ids: the project's and its own.
     pub const HOUSE: [i64; 7] = [
         ROOF_TYPE,
@@ -843,6 +857,11 @@ pub mod building {
         path_provider: u16,
         rail: u16,
         path3d: u16,
+        mullion_symbol: u16,
+        rect_profile: u16,
+        mullion_ref: u16,
+        panel_symbol: u16,
+        cell_ref: u16,
     }
 
     /// A container of owned pointers.
@@ -1241,7 +1260,39 @@ pub mod building {
             &[("m_typeId", eid()), ("m_oPathProvider", word(OWNED))],
         );
         let path3d = w.class("Path3d", Some(element), &[("m_curveLoops", word(POINTERS))]);
+        // (superGeometry) Curtain parts' own symbols (mitcad#333's fields).
+        let mullion_symbol = w.class(
+            "SysMullionFamSym",
+            Some(family_symbol),
+            &[("m_sysProfile", word(OWNED)), ("m_pFamRef", word(OWNED))],
+        );
+        let rect_profile = w.class("SysRectMullionProfile", None, &[]);
+        let mullion_ref = w.class(
+            "MullionSymFamRef",
+            None,
+            &[("m_pathNorm", array(F64, 3)), ("m_pCurve", word(OWNED)), ("m_flags", word(U32))],
+        );
+        let panel_symbol = w.class(
+            "SysPanelFamSym",
+            Some(family_symbol),
+            &[
+                ("m_thickness", word(F64)),
+                ("m_offset", word(F64)),
+                ("m_empty", word(BOOL)),
+                ("m_pFamRef", word(OWNED)),
+            ],
+        );
+        let cell_ref = w.class(
+            "CurtainCellSymFamRef",
+            None,
+            &[("m_pCurveLoops", word(POINTERS)), ("m_pSurf", word(OWNED)), ("m_flipped", word(BOOL))],
+        );
         let tags = Tags {
+            mullion_symbol,
+            rect_profile,
+            mullion_ref,
+            panel_symbol,
+            cell_ref,
             profile_symbol,
             rail_type,
             path_provider,
@@ -1542,6 +1593,43 @@ pub mod building {
         element(&mut b, t, false, id, LEVEL_GROUND);
         b.id(type_id).pointer(t.path_provider);
         b.id(path);
+        b.out
+    }
+
+    /// (superGeometry) A mullion's own symbol: a rectangle profile, its
+    /// widths, thickness and offset, its path and normal.
+    fn mullion_symbol(t: &Tags, id: i64, name: &str, widths: [f64; 2], thickness: f64, offset: f64, path: ([f64; 3], [f64; 3]), normal: [f64; 3]) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.mullion_symbol);
+        element(&mut b, t, true, id, -1);
+        b.pointer(t.symbol_info).u32(0).u32(0).u32(0);
+        b.pointer(t.rect_profile).pointer(t.mullion_ref);
+        b.u32(4);
+        for (k, v) in [(-1_007_300, widths[0]), (-1_007_301, widths[1]), (-1_007_304, thickness), (-1_007_351, offset)] {
+            b.id(k).f64s(&[v]);
+        }
+        b.text(name);
+        b.f64s(&normal).pointer(t.line).u32(0);
+        line3(&mut b, path.0, path.1);
+        b.out
+    }
+
+    /// (superGeometry) A panel's own symbol: its cell (a polygon) on a plane
+    /// (origin, x, y), its thickness and offset.
+    fn panel_symbol(t: &Tags, id: i64, name: &str, thickness: f64, offset: f64, plane: [[f64; 3]; 3], cell: &[[f64; 3]]) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.panel_symbol);
+        element(&mut b, t, false, id, -1);
+        b.pointer(t.symbol_info).u32(0).u32(0).u32(0);
+        b.f64s(&[thickness, offset]).flag(false).pointer(t.cell_ref);
+        b.text(name);
+        b.u32(1).pointer(t.curve_loop).pointer(t.plane).flag(false);
+        b.u32(cell.len() as u32);
+        for _ in cell {
+            b.pointer(t.line);
+        }
+        b.f64s(&plane[0]).f64s(&plane[1]).f64s(&plane[2]).f64s(&[0.0, 0.0, 10.0, 10.0]);
+        for i in 0..cell.len() {
+            line3(&mut b, cell[i], cell[(i + 1) % cell.len()]);
+        }
         b.out
     }
 
@@ -2010,6 +2098,32 @@ pub mod building {
             declared.extend([WALL_D, DOOR_D, FLOOR_E, WALL_E, WALL_F, VOID_TYPE, WINDOW_F, NICHE_TYPE, NICHE_G, ROOF_X, WALL_G, WALL_H, WALL_I]);
             declared.extend([STAIR_TYPE, RUN_TYPE, LANDING_TYPE, STAIR, RUN_1, LANDING_1, RUN_2, STAIR_B_TYPE, RUN_B_TYPE, STAIR_B, RUN_B]);
             declared.extend([PATH_R, PROFILE_R, RAIL_TYPE, RAIL]);
+            declared.extend([PANEL_SYM, PANEL, MULLION_V_SYM, MULLION_V, MULLION_H_SYM, MULLION_H]);
+            let (panels, mullions) = (-2_000_170, -2_000_171);
+            let at = |x: f64, y: f64, z: f64| [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, y, z];
+            // (Its symbol's z along x, its x down, its y as it is.)
+            let turned_x = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 120.0, 0.0, 6.0];
+            let up = |h: f64| ([0.0, 0.0, 0.0], [0.0, 0.0, h]);
+            records.extend([
+                (
+                    PANEL_SYM,
+                    header(&t, panels, t.panel_symbol, None),
+                    panel_symbol(&t, PANEL_SYM, "Glazed", 0.1, 0.0, [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], &[[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 0.0, 6.0], [0.0, 0.0, 6.0]]),
+                ),
+                (PANEL, header(&t, panels, t.instance, Some([120.0, -0.05, 0.0, 124.0, 0.05, 6.0])), insert(&t, PANEL, PANEL_SYM, -1, at(120.0, 0.0, 0.0))),
+                (
+                    MULLION_V_SYM,
+                    header(&t, mullions, t.mullion_symbol, None),
+                    mullion_symbol(&t, MULLION_V_SYM, "Rectangular 2.5 x 5", [0.1, 0.1], 0.4, 0.1, up(6.0), [0.0, 1.0, 0.0]),
+                ),
+                (MULLION_V, header(&t, mullions, t.instance, Some([123.9, -0.1, 0.0, 124.1, 0.3, 6.0])), insert(&t, MULLION_V, MULLION_V_SYM, -1, at(124.0, 0.0, 0.0))),
+                (
+                    MULLION_H_SYM,
+                    header(&t, mullions, t.mullion_symbol, None),
+                    mullion_symbol(&t, MULLION_H_SYM, "Rectangular 2.5 x 5", [0.1, 0.1], 0.4, 0.1, up(4.0), [0.0, 1.0, 0.0]),
+                ),
+                (MULLION_H, header(&t, mullions, t.instance, Some([120.0, -0.1, 5.9, 124.0, 0.3, 6.1])), insert(&t, MULLION_H, MULLION_H_SYM, -1, turned_x)),
+            ]);
             let railing = -2_000_126;
             let tube = [
                 vec![[-0.1, -0.075], [0.1, -0.075], [0.1, 0.075], [-0.1, 0.075]],

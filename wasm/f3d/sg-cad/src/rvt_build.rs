@@ -965,3 +965,48 @@ pub fn rail(b: &Building, s: &bld::Sweep, notes: &mut Vec<String>) -> Option<Mes
     }
     Some(outward((all, tri)))
 }
+
+/// A curtain wall's mullion or panel (a family instance whose own symbol holds its path or cell) from its parameters
+/// (feet in, mm out), placed by the instance. A mullion: its profile - a rectangle, its two widths across its path
+/// (normal × path), its thickness along its normal about its offset - along its path (a line). A panel: its cell's
+/// loops on its plane, its thickness about its offset along y × x of the plane (the other way when its cell is
+/// flipped); an empty panel none. Else why not.
+pub fn curtain_part(b: &Building, i: &bld::Instance, notes: &mut Vec<String>) -> Option<Mesh> {
+    let s = i.symbol.and_then(|s| b.symbols.get(&s))?;
+    let place = |m: Mesh| -> Mesh { let pts = m.0.iter().map(|p| i.transform.map_or(*p, |t| bld::apply(&t, *p))).collect(); (pts, m.1) };
+    if let Some(m) = &s.mullion {
+        let rect = m.profile.is_empty() || m.profile.contains("Rect");
+        if !rect || m.profile_id.is_some() { notes.push(format!("mullion {}: a profile other than a rectangle is left out", i.id)); return None; }
+        let Some(Curve::Line { start, end }) = m.path.clone() else { notes.push(format!("mullion {}: a path other than a line is left out", i.id)); return None; };
+        let along = sub(end, start);
+        let (Some(t), Some(n)) = (unit(along), unit(m.normal)) else { notes.push(format!("mullion {}: its path or normal has no length", i.id)); return None; };
+        let width = m.widths[0] + m.widths[1];
+        if width <= 1e-9 || m.thickness <= 1e-9 { notes.push(format!("mullion {}: its type gives no width or thickness", i.id)); return None; }
+        let a = cross(n, t);
+        let (h0, h1) = (m.offset - m.thickness / 2.0, m.offset + m.thickness / 2.0);
+        let shape = vec![vec![[-m.widths[0], h0], [m.widths[1], h0], [m.widths[1], h1], [-m.widths[0], h1]]];
+        let mesh = prism(&[shape], start, a, n, t, 0.0, dot(along, along).sqrt());
+        return (!mesh.1.is_empty()).then(|| outward(place(mesh)));
+    }
+    if let Some(p) = &s.panel {
+        if p.empty { return None; }
+        let Some(pl) = &p.plane else { notes.push(format!("panel {}: its cell's plane did not read", i.id)); return None; };
+        if p.thickness <= 1e-9 { notes.push(format!("panel {}: its type gives no thickness", i.id)); return None; }
+        let (Some(x), Some(y)) = (unit(pl.x), unit(pl.y)) else { return None; };
+        let mut n = cross(y, x);
+        if p.flipped { n = [-n[0], -n[1], -n[2]]; }
+        let rings: Vec<Vec<[f64; 2]>> = p.loops.iter().map(|l| {
+            let mut r: Vec<[f64; 2]> = Vec::new();
+            for c in l { for q in along(c) { let d = sub(q, pl.origin); let q = [dot(d, x), dot(d, y)]; if r.last().is_none_or(|z| (z[0] - q[0]).hypot(z[1] - q[1]) > 1e-9) { r.push(q); } } }
+            if r.len() > 1 && (r[0][0] - r[r.len() - 1][0]).hypot(r[0][1] - r[r.len() - 1][1]) < 1e-9 { r.pop(); }
+            r
+        }).filter(|r| r.len() >= 3).collect();
+        if rings.is_empty() { notes.push(format!("panel {}: its cell did not read", i.id)); return None; }
+        let mut rings = rings;
+        let area = |r: &Vec<[f64; 2]>| (0..r.len()).map(|k| { let (a, c) = (r[k], r[(k + 1) % r.len()]); a[0] * c[1] - c[0] * a[1] }).sum::<f64>().abs();
+        rings.sort_by(|u, v| area(v).total_cmp(&area(u)));
+        let mesh = prism(&[rings], pl.origin, x, y, n, p.offset - p.thickness / 2.0, p.offset + p.thickness / 2.0);
+        return (!mesh.1.is_empty()).then(|| outward(place(mesh)));
+    }
+    None
+}

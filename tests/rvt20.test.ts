@@ -166,6 +166,14 @@ check("…door and window themselves (only their boxes known) left out and count
   const rb2 = rl ? box(rl.triangles) : [];
   check("…closed, facing out, beside the stair (y from −0.6), over the landing to 8.075 ft, round the corner to x 101.6", !!rl && closed(rl.triangles) && vol(rl.triangles) > 0 && Math.abs(rb2[1] + 0.6 * FT) < 0.01 && Math.abs(rb2[5] - 8.075 * FT) < 0.01 && Math.abs(rb2[3] - 101.6 * FT) < 0.01 && Math.abs(rb2[4] - 8 * FT) < 0.01, JSON.stringify(rb2));
   check("…the rail named by its type, nothing said of it", rl?.name === "Ground / Tube Rail:77" && !c.notes.some((n) => /rail/.test(n)), show(c));
+  // Curtain wall parts (26.12), each a family instance of its own symbol: a panel - its 4 × 6 ft cell on its plane,
+  // 0.1 thick about it - at (120, 0, 0); a mullion 6 ft up at (124, 0, 0), 0.1 ft wide each side of its path, 0.4 thick
+  // about 0.1 along its normal (y); one the same, its 4 ft path turned by its instance to run along x at 6 ft up.
+  const pn = by(c, 78), mv = by(c, 80), mh = by(c, 82);
+  check("…a curtain panel: 4 × 6 × 0.1 ft about its plane (y −0.05 to 0.05)", !!pn && near(vol(pn.triangles), 2.4 * FT ** 3, 5e-5) && boxIs(box(pn.triangles), [120 * FT, -0.05 * FT, 0, 124 * FT, 0.05 * FT, 6 * FT]), show(c));
+  check("…a mullion up its path: 0.2 × 0.4 × 6 ft, y −0.1 to 0.3", !!mv && near(vol(mv.triangles), 0.48 * FT ** 3, 5e-5) && boxIs(box(mv.triangles), [123.9 * FT, -0.1 * FT, 0, 124.1 * FT, 0.3 * FT, 6 * FT]), show(c));
+  check("…a mullion turned by its instance: along x from 120 to 124, 5.9 to 6.1 ft up", !!mh && near(vol(mh.triangles), 0.32 * FT ** 3, 5e-5) && boxIs(box(mh.triangles), [120 * FT, -0.1 * FT, 5.9 * FT, 124 * FT, 0.3 * FT, 6.1 * FT]), show(c));
+  check("…all closed and facing out, nothing said of them", [pn, mv, mh].every((m) => !!m && closed(m.triangles) && vol(m.triangles) > 0) && !c.notes.some((n) => /mullion|panel/.test(n)), show(c));
   check("…the platform itself: 25 ft³, its top 2 ft up; nothing said of either", !!platform && near(vol(platform.triangles), 25 * FT ** 3, 1e-5) && !c.notes.some((n) => /wall 53|element 52/.test(n)), show(c));
 }
 
