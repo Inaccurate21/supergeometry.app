@@ -26,7 +26,9 @@ const db = (entities: DwgEnt[], o: Partial<DwgDb> & { units?: number } = {}): Dw
   tables: { LAYER: { entries: [{ name: "0", colorIndex: 7, lineType: "Continuous", lineweight: 31, plotFlag: 1 }] }, ...(o.tables ?? {}) },
   header: { INSUNITS: o.units ?? 4 },
   entities,
+  ...(o.objects ? { objects: o.objects } : {}),
 });
+const dist2 = (a: V2, b: V2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const only = <K extends Ent2D["t"]>(es: Ent2D[], t: K) => es.filter((e): e is Extract<Ent2D, { t: K }> => e.t === t);
 
 // ---------------------------------------------------------------- the small pieces
@@ -115,7 +117,9 @@ const only = <K extends Ent2D["t"]>(es: Ent2D[], t: K) => es.filter((e): e is Ex
   check("a paragraph: its lines, from its top corner down to the first baseline, wrapped at its width", tx[2].text === "One\nTwo" && nearV(tx[2].p, [10, 18]) && tx[2].width === 30, tx[2]);
   const so = only(e, "hatch")[0];
   check("a filled quadrilateral: a solid hatch round its four corners in order", so.pattern === "solid" && so.loops[0].length === 4 && nearV(so.loops[0][2], [2, 2]) && nearV(so.loops[0][3], [0, 2]), so.loops[0]);
-  check("what is not read is counted by kind", r.left["3D solids"] === 1 && r.left["regions"] === 2 && r.left["raster pictures"] === 1 && r.left["other objects"] === 1 && r.left["hidden objects"] === 1 && r.left["objects on sheets (paper space)"] === 1, r.left);
+  check("what is not read is counted by kind", r.left["3D solids"] === 1 && r.left["regions"] === 2 && r.left["raster pictures"] === 1 && r.left["other objects"] === 1 && r.left["hidden objects"] === 1 && !r.left["objects on sheets (paper space)"], r.left);
+  // (Since 24.12 what is on the file's sheets is brought - a block of each sheet, beside the drawing - not counted as left out.)
+  check("the line on the file's sheet: in a block of that sheet, put beside the drawing", r.made.sheets === 1 && only(e, "insert").some((i) => r.blocks[i.block]?.ents.some((x) => x.t === "line")), r.made);
   check("a colour of its own that is no index", only(e, "line")[1].color === "#123456", only(e, "line")[1]);
   check("what was made is counted by kind", r.made.line === 2 && r.made.text === 3 && r.made.hatch === 1, r.made);
   const walls = r.layers.find((l) => l.name === "Walls")!;
@@ -124,7 +128,7 @@ const only = <K extends Ent2D["t"]>(es: Ent2D[], t: K) => es.filter((e): e is Ex
   check("a layer with a colour of its own (no index): that very colour", own.color === "#00c8ff" && own.linetype === "center" && own.lineweight === 0.18, own);
   check("the default width is the layer's own default", r.layers[0].lineweight === -1 && r.layers[0].on && r.layers[0].plot);
   const txt = readSummary(r);
-  check("in words: how much, and what was left out", /^Objects read: \d+, layers: 3\. Left out: /.test(txt) && txt.includes("regions: 2") && txt.includes("3D solids: 1"), txt);
+  check("in words: how much, and what was left out", /^Objects read: \d+, layers: 3(, blocks: 1)?\. Left out: /.test(txt) && txt.includes("regions: 2") && txt.includes("3D solids: 1"), txt);
 }
 
 // ---------------------------------------------------------------- units, and a plane that looks the other way
@@ -244,7 +248,9 @@ const only = <K extends Ent2D["t"]>(es: Ent2D[], t: K) => es.filter((e): e is Ex
   check("a block that puts in itself does not loop: it has no such insert inside", !!r.blocks.Loop && r.blocks.Loop.ents.length === 0, r.blocks.Loop);
   check("a block that is not in the file is counted", r.left["blocks that could not be read"] === 1, r.left);
   check("blocks nobody puts in are not brought", !r.blocks.Unused);
-  check("what is on the file's sheets is counted (their frames are not)", r.left["objects on sheets (paper space)"] === 1, r.left);
+  // (Since 24.12 a sheet is brought as a block of what is on it - its viewport's frame not, as this one has no size.)
+  const sheet = r.blocks._Paper_Space;
+  check("what is on the file's sheet comes as a block of it, put to the right of the drawing", !!sheet && sheet.ents.length === 1 && sheet.ents[0].t === "line" && ins.some((i) => i.block === "_Paper_Space" && i.p[0] > 2) && !r.left["objects on sheets (paper space)"], { sheet, left: r.left });
 
   // Into a drawing that has a layer and a block of those names already.
   const d: Draft2D = emptyDraft();
@@ -296,7 +302,12 @@ const kinds = (es: Ent2D[]) => {
   check("its blocks, with what is in them", (r.blocks.bloko?.ents.length ?? 0) > 0 && (r.blocks.CIRKLO_PUNKTOJ?.ents.length ?? 0) > 0, Object.keys(r.blocks));
   const dims = only(r.ents, "dim").map((d) => d.kind);
   check("its dimensions: aligned, linear and angular kept as dimensions", dims.includes("aligned") && dims.includes("linear") && dims.includes("angular") && dims.length >= 6, dims);
-  check("what it cannot bring is said, by kind", r.left["3D solids"] === 1 && r.left["regions"] === 2 && r.left["viewports"] === 2 && r.left["multileaders"] === 1, r.left);
+  check("what it cannot bring is said, by kind", r.left["3D solids"] === 1 && r.left["regions"] === 2 && r.left["viewports"] === 2 && !r.left["multileaders"] && !r.left["multilines"], r.left);
+  // (Since 24.12: its multileader and its multiline read.)
+  const ml = only(r.ents, "leader").find((l) => l.text === "xx\nxx");
+  check("its multileader: from its tip to the landing, then its two lines of text, 4 high", !!ml && nearV(ml.pts[0], [-2577.704248811191, 142.4285046562727], 1e-6) && nearV(ml.pts[ml.pts.length - 1], [-2239.1284406528, 607.2183823688756], 1e-6) && ml.h === 4, ml);
+  const mls = only(r.ents, "pline").filter((p) => p.layer === "Tavolo 3" && p.closed && p.pts.length === 4 && near(p.pts[0][0], 3467.9026458660665, 40));
+  check("its multiline: its two lines, closed, through its four corners, the second 36 off the first at the start", mls.length === 2 && near(dist2(mls[0].pts[0], mls[1].pts[0]), 35.955477624986116, 1e-6), mls.map((p) => p.pts[0]));
   check("no object with a number that is not one", !r.ents.some((e) => /null|NaN/.test(JSON.stringify(e))) && !Object.values(r.blocks).some((b) => /null|NaN/.test(JSON.stringify(b))));
   check("the multi-line text: its three lines", only(r.ents, "text").some((t) => t.text.split("\n").length === 3), only(r.ents, "text").map((t) => t.text.slice(0, 20)));
   const d = { ...emptyDraft(), layers: r.layers, ents: r.ents, blocks: r.blocks };
@@ -360,5 +371,54 @@ const kinds = (es: Ent2D[]) => {
   check("the words of the text, with their Polish letters", only(again.ents, "text")[0].text === "Zażółć gęślą jaźń", only(again.ents, "text")[0].text);
 }
 
+// ---------------------------------------------------------------- multileaders, multilines, pictures and sheets (24.12)
+{
+  const r = drawingToDraft(
+    db(
+      [
+        // Two arms meeting at (10, 10), a landing 2 along x, its text; and one pointing out a block.
+        E("MULTILEADER", { hasMText: true, textContent: "{\\fArial;Pin}\\PØ4", textHeight: 2.5, contentScale: 1, arrowheadSize: 3, doglegEnabled: true, leaderSections: [{ lastLeaderLinePoint: P(10, 10), doglegVector: P(1, 0), doglegLength: 2, leaderLines: [{ vertices: [P(0, 0)] }, { vertices: [P(0, 20), P(5, 15)] }] }] }),
+        E("MULTILEADER", { hasMText: false, hasBlock: true, blockContent: { blockContentId: "B1", position: P(30, 30), scale: P(2, 2, 1), rotation: 0 }, leaderSections: [{ lastLeaderLinePoint: P(28, 30), leaderLines: [{ vertices: [P(20, 20)] }] }] }),
+        // An open multiline of three lines (offsets 0, 1 and -1), along x then up.
+        E("MLINE", { flags: 1, vertices: [
+          { vertex: P(0, 50), miterDirection: P(0, 1), lines: [{ segmentParams: [0, 0] }, { segmentParams: [1, 0] }, { segmentParams: [-1, 0] }] },
+          { vertex: P(10, 50), miterDirection: P(-Math.SQRT1_2, Math.SQRT1_2), lines: [{ segmentParams: [0, 0] }, { segmentParams: [Math.SQRT2, 0] }, { segmentParams: [-Math.SQRT2, 0] }] },
+          { vertex: P(10, 60), miterDirection: P(-1, 0), lines: [{ segmentParams: [0, 0] }, { segmentParams: [1, 0] }, { segmentParams: [-1, 0] }] },
+        ] }),
+        // A picture 200 x 100 pixels of 0.1 each, from (50, 0): its frame, and its file's name.
+        E("IMAGE", { position: P(50, 0), uPixel: P(0.1, 0), vPixel: P(0, 0.1), imageSize: { x: 200, y: 100 }, imageDefHandle: "I1" }),
+      ],
+      {
+        tables: {
+          LAYER: { entries: [{ name: "0", colorIndex: 7, lineType: "Continuous", lineweight: 31, plotFlag: 1 }] },
+          BLOCK_RECORD: {
+            entries: [
+              { name: "Tag", handle: "B1", basePoint: P(0, 0), entities: [E("CIRCLE", { center: P(0, 0), radius: 1 })] },
+              { name: "*Paper_Space", handle: "P1", entities: [E("VIEWPORT", { viewportCenter: P(100, 100), width: 270, height: 200, viewportId: 1 }), E("VIEWPORT", { viewportCenter: P(80, 90), width: 100, height: 60, viewportId: 2 }), E("TEXT", { text: "Title", startPoint: P(200, 10), textHeight: 5 })] },
+              { name: "*Paper_Space0", handle: "P2", entities: [E("VIEWPORT", { viewportCenter: P(100, 100), width: 270, height: 200, viewportId: 1 })] },
+            ],
+          },
+        },
+        objects: { LAYOUT: [{ layoutName: "Arkusz A4", paperSpaceTableId: "P1", minLimit: { x: 0, y: 0 }, maxLimit: { x: 297, y: 210 } }, { layoutName: "Pusty", paperSpaceTableId: "P2" }], IMAGEDEF: [{ handle: "I1", fileName: "C:\\rysunki\\plan.png" }] },
+      },
+    ),
+    id,
+  );
+  const ls = only(r.ents, "leader");
+  check("a multileader: from its first arm's tip through where the arms meet to its landing, its text without format codes", ls.length >= 1 && nearV(ls[0].pts[0], [0, 0]) && nearV(ls[0].pts[1], [10, 10]) && nearV(ls[0].pts[2], [12, 10]) && ls[0].text === "Pin\nØ4" && ls[0].h === 2.5 && ls[0].arrow === 3, ls[0]);
+  check("its second arm: from its tip, through its bend, to where the arms meet", ls[0].more?.length === 1 && nearV(ls[0].more[0][0], [0, 20]) && nearV(ls[0].more[0][1], [5, 15]), ls[0].more);
+  const tag = only(r.ents, "insert").find((i) => i.block === "Tag");
+  check("a multileader pointing out a block: its leader, and the block where it stands, twice the size", ls.length === 2 && ls[1].text === "" && !!tag && nearV(tag.p, [30, 30]) && tag.sx === 2, { ls, tag });
+  const ml = only(r.ents, "pline").filter((p) => p.pts.length === 3);
+  check("a multiline: its three lines, open, each its offset off the middle one along the mitres", ml.length === 3 && ml.every((p) => !p.closed) && nearV(ml[0].pts[1], [10, 50]) && nearV(ml[1].pts[0], [0, 51]) && nearV(ml[1].pts[1], [9, 51]) && nearV(ml[1].pts[2], [9, 60]) && nearV(ml[2].pts[1], [11, 49]), ml.map((p) => p.pts));
+  const frame = only(r.ents, "pline").find((p) => p.closed && p.pts.length === 4 && nearV(p.pts[0], [50, 0]));
+  check("a picture: its frame, 20 x 10, where it lies", !!frame && nearV(frame.pts[2], [70, 10]), frame);
+  check("and its file's name in it (the picture is a file beside the drawing); said so", only(r.ents, "text").some((t) => t.text === "plan.png") && r.left["raster pictures (their files are not in the drawing: their frames drawn)"] === 1, r.left);
+  const sheets = only(r.ents, "insert").filter((i) => /Arkusz|Pusty/.test(r.blocks[i.block]?.description ?? ""));
+  const a4 = r.blocks[sheets[0]?.block];
+  check("a sheet with something of its own: a block named after it - its paper's edge, its viewport's frame (not the sheet's own), its title", sheets.length === 1 && sheets[0].block === "_Arkusz A4" && !!a4 && only(a4.ents, "text")[0]?.text === "Title" && only(a4.ents, "pline").length === 2 && only(a4.ents, "pline").some((p) => nearV(p.pts[2], [297, 210])) && only(a4.ents, "pline").some((p) => nearV(p.pts[0], [30, 60])), { sheets, a4 });
+  check("a sheet of only views: not brought", !Object.keys(r.blocks).some((b) => /Pusty/.test(b)) && r.made.sheets === 1);
+  check("the sheet beside the drawing, to its right", sheets[0].p[0] > 70, sheets[0]?.p);
+}
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

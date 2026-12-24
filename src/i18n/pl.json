@@ -10392,5 +10392,8 @@
  "3D printing & slicer": "Druk 3D i slicer",
  "{0}: bodies hidden in the file came in hidden: {1} (the eye in the browser shows them)": "{0}: bryły ukryte w pliku wczytane jako ukryte: {1} (oko w przeglądarce je pokazuje)",
  "Timeline at the bottom": "Oś czasu u dołu",
- "Breakpoint - drag it back to see the project at an earlier step": "Punkt zatrzymania – przeciągnij go wstecz, aby zobaczyć projekt na wcześniejszym kroku"
+ "Breakpoint - drag it back to see the project at an earlier step": "Punkt zatrzymania – przeciągnij go wstecz, aby zobaczyć projekt na wcześniejszym kroku",
+ "raster pictures (their files are not in the drawing: their frames drawn)": "obrazy rastrowe (ich pliki nie są w rysunku: narysowane ich ramki)",
+ "multileaders that could not be read": "multiodnośniki, których nie dało się odczytać",
+ "multilines that could not be read": "multilinie, których nie dało się odczytać"
 }

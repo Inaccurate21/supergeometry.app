@@ -49,6 +49,11 @@ export interface DwgDb {
   };
   header: { INSUNITS?: number; LTSCALE?: number; ACADVER?: string; [k: string]: unknown };
   entities: DwgEnt[];
+  /** The file's sheets (their names, by the record their objects are in) and its pictures' files. */
+  objects?: {
+    LAYOUT?: { layoutName: string; paperSpaceTableId?: string; minLimit?: { x: number; y: number }; maxLimit?: { x: number; y: number }; tabOrder?: number }[];
+    IMAGEDEF?: { handle: string; fileName?: string }[];
+  };
 }
 
 // ---------------------------------------------------------------- what comes of it
@@ -222,13 +227,11 @@ const LEFT: Record<string, string> = {
   MESH: "meshes",
   "3DFACE": "3D faces",
   POLYFACE: "meshes",
-  IMAGE: "raster pictures",
   WIPEOUT: "wipeouts",
   OLE2FRAME: "embedded objects",
   OLEFRAME: "embedded objects",
   VIEWPORT: "viewports",
   TOLERANCE: "geometric tolerances",
-  MLINE: "multilines",
   HELIX: "helices",
   LIGHT: "lights",
   CAMERA: "cameras",
@@ -239,6 +242,22 @@ const LEFT: Record<string, string> = {
   SHAPE: "shapes",
   ARCALIGNEDTEXT: "texts along arcs",
 };
+
+/** Points enough to give an object's extent (a circle's or arc's box corners; a text's start). */
+function entPoints(x: Ent2D): V2[] {
+  switch (x.t) {
+    case "line": return [x.a, x.b];
+    case "pline": case "spline": case "leader": case "cloud": return x.pts;
+    case "circle": case "arc": return [[x.c[0] - x.r, x.c[1] - x.r], [x.c[0] + x.r, x.c[1] + x.r]];
+    case "ellipse": { const r = Math.max(x.rx, x.ry); return [[x.c[0] - r, x.c[1] - r], [x.c[0] + r, x.c[1] + r]]; }
+    case "point": return [x.p];
+    case "text": case "insert": case "table": return [x.p];
+    case "image": return [x.p, [x.p[0] + x.w, x.p[1] + x.hgt]];
+    case "hatch": return x.loops.flat();
+    case "dim": return [x.a, x.b, x.at];
+    default: return [];
+  }
+}
 
 /** The drawing the reader gave, as this app's layers, objects and blocks - in mm. */
 export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
@@ -320,6 +339,8 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
   }
   const blocks: Record<string, Block2D> = {};
   const making = new Set<string>();
+  // (Pictures' files, by their definitions' handles.)
+  const imageFiles = new Map((db.objects?.IMAGEDEF ?? []).map((d) => [d.handle, d.fileName ?? ""] as const));
   const blockName = (name: string) => name.replace(/^\*/, "_");
   const block = (name: string): string | null => {
     const our = blockName(name);
@@ -600,8 +621,67 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
         return count([{ ...base(e), t: "insert", block: our, p: v2(p3(e.startPoint ?? e.insertionPoint)), sx: 1, sy: 1, rot: dir && (dir.x || dir.y) ? Math.atan2(dir.y, dir.x) : 0 }]);
       }
       case "MULTILEADER":
-      case "MLEADER":
-        return top ? (leave("multileaders"), []) : [];
+      case "MLEADER": {
+        // Its leaders (each section: its lines from their tips to where they meet, then the landing) and what it
+        // points out: its text, or a block.
+        const out: Ent2D[] = [];
+        const text = e.hasMText !== false ? plainText(str(e.textContent)) : "";
+        const h = num(e.textHeight, 2.5) * num(e.contentScale, 1) * k;
+        const arrow = num(e.arrowheadSize) > 0 ? num(e.arrowheadSize) * num(e.contentScale, 1) * k : undefined;
+        for (const sec of list<Record<string, unknown>>(e.leaderSections)) {
+          const meet = p3(sec.lastLeaderLinePoint);
+          const arms = list<{ vertices?: P3[] }>(sec.leaderLines).map((l) => [...list<P3>(l.vertices), ...(meet ? [meet] : [])].map((q) => pt(e, q))).filter((a) => a.length >= 2);
+          if (!arms.length) continue;
+          const dl = num(sec.doglegLength, num(e.doglegLength));
+          const dv = p3(sec.doglegVector);
+          const last = arms[0][arms[0].length - 1];
+          const land: V2[] = e.doglegEnabled !== false && dv && dl > 0 ? [[last[0] + dv.x * dl * k, last[1] + dv.y * dl * k]] : [];
+          // (The other arms run to where the first meets the landing: drawn so, from their tips.)
+          const more = arms.slice(1).map((a) => a.slice(0, -1)).filter((a) => a.length);
+          out.push({ ...base(e), t: "leader", pts: [...arms[0], ...land], text: out.length ? "" : text, h, ...(more.length ? { more } : {}), ...(arrow ? { arrow } : {}) });
+        }
+        const bc = (e.blockContent ?? null) as { blockContentId?: string; position?: P3; scale?: P3; rotation?: number } | null;
+        const bname = e.hasBlock ? byHandle.get(str(bc?.blockContentId ?? e.blockContentId)) : undefined;
+        const our = bname ? block(bname) : null;
+        if (our) out.push({ ...base(e), t: "insert", block: our, p: pt(e, p3(bc?.position ?? e.contentBasePosition)), sx: num(bc?.scale?.x ?? (e.blockContentScale as P3 | undefined)?.x, 1), sy: num(bc?.scale?.y ?? (e.blockContentScale as P3 | undefined)?.y, 1), rot: num(bc?.rotation ?? e.blockContentRotation) });
+        // (No leader line in it: its text where it stands.)
+        if (!out.some((x) => x.t === "leader") && text.trim()) out.push({ ...base(e), t: "text", p: pt(e, p3(e.textAnchor ?? e.contentBasePosition)), text, h });
+        if (!out.length) return top ? (leave("multileaders that could not be read"), []) : [];
+        return count(out);
+      }
+      case "MLINE": {
+        // Each of its lines a polyline: through its vertices, each moved along that vertex's mitre by the line's offset.
+        const vs = list<{ vertex?: P3; miterDirection?: P3; lines?: { segmentParams?: number[] }[] }>(e.vertices);
+        const n = Math.max(0, ...vs.map((v) => list(v.lines).length));
+        const closed = (num(e.flags) & 2) !== 0;
+        const out: Ent2D[] = [];
+        for (let j = 0; j < n; j++) {
+          const pts = vs.map((v) => {
+            const off = num(list<number>(v.lines?.[j]?.segmentParams)[0]);
+            const m = v.miterDirection ?? { x: 0, y: 0 };
+            return pt(e, { x: (v.vertex?.x ?? 0) + m.x * off, y: (v.vertex?.y ?? 0) + m.y * off, z: v.vertex?.z ?? 0 });
+          });
+          if (pts.length >= 2) out.push({ ...base(e), t: "pline", pts, ...(closed ? { closed: true } : {}) });
+        }
+        if (!out.length) return top ? (leave("multilines that could not be read"), []) : [];
+        return count(out);
+      }
+      case "IMAGE": {
+        // A picture is a file of its own beside the drawing (not in it): where it lies, its frame, with its file's name.
+        const o = p3(e.position);
+        const u = p3(e.uPixel);
+        const v = p3(e.vPixel);
+        const size = (e.imageSize ?? null) as { x?: number; y?: number } | null;
+        if (!o || !u || !v || !size?.x || !size?.y) return top ? (leave("raster pictures"), []) : [];
+        const at = (a: number, b: number): V2 => pt(e, { x: o.x + u.x * a + v.x * b, y: o.y + u.y * a + v.y * b, z: o.z ?? 0 });
+        const corners = [at(0, 0), at(size.x, 0), at(size.x, size.y), at(0, size.y)];
+        const file = (imageFiles.get(str(e.imageDefHandle)) ?? "").split(/[\\/]/).pop() ?? "";
+        const tall = Math.hypot(corners[3][0] - corners[0][0], corners[3][1] - corners[0][1]);
+        const out: Ent2D[] = [{ ...base(e), t: "pline", pts: corners, closed: true }];
+        if (file) out.push({ ...base(e), t: "text", p: [corners[0][0] + tall * 0.04, corners[0][1] + tall * 0.04], text: file, h: Math.max(tall * 0.06, 1e-3) });
+        if (top) leave("raster pictures (their files are not in the drawing: their frames drawn)");
+        return count(out);
+      }
       case "SEQEND":
       case "VERTEX":
       case "ENDBLK":
@@ -614,17 +694,64 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
   }
 
   const ents: Ent2D[] = [];
+  const onSheets: DwgEnt[] = [];
   for (const e of db.entities ?? []) {
     if (e.isInPaperSpace) {
-      leave("objects on sheets (paper space)");
+      onSheets.push(e);
       continue;
     }
     ents.push(...one(e, true));
   }
-  // (What is on the file's sheets is not in db.entities with every reader: counted from the sheets' own records.)
-  if (!left["objects on sheets (paper space)"]) {
-    const sheets = (db.tables.BLOCK_RECORD?.entries ?? []).filter((b) => /^\*PAPER_SPACE/i.test(b.name)).reduce((n, b) => n + (b.entities ?? []).filter((x) => x.type !== "VIEWPORT").length, 0);
-    if (sheets) leave("objects on sheets (paper space)", sheets);
+  // The file's sheets (paper space): each a block of what is on it - its paper's edge, its viewports' frames, its
+  // title block and notes - put to the right of the drawing, side by side, named after the sheet. (What is on them
+  // is not in db.entities with every reader: taken from the sheets' own records, else from the objects marked so.)
+  const sheetRecs = (db.tables.BLOCK_RECORD?.entries ?? []).filter((b) => /^\*PAPER_SPACE/i.test(b.name));
+  const layouts = db.objects?.LAYOUT ?? [];
+  const sheets: { name: string; ents: DwgEnt[]; lim?: [V2, V2] }[] = sheetRecs.map((b) => {
+    const lay = layouts.find((l) => l.paperSpaceTableId && l.paperSpaceTableId === b.handle);
+    const lim: [V2, V2] | undefined = lay?.minLimit && lay?.maxLimit && lay.maxLimit.x > lay.minLimit.x ? [v2({ ...lay.minLimit }), v2({ ...lay.maxLimit })] : undefined;
+    return { name: lay?.layoutName || b.name.replace(/^\*/, ""), ents: b.entities ?? [], lim };
+  });
+  if (onSheets.length && !sheets.some((x) => x.ents.length)) sheets.unshift({ name: "Paper_Space", ents: onSheets });
+  const used = new Set<string>();
+  let right = -Infinity, low = Infinity;
+  const grow = (p: V2) => ((right = Math.max(right, p[0])), (low = Math.min(low, p[1])));
+  for (const x of ents) for (const p of entPoints(x)) grow(p);
+  if (!Number.isFinite(right)) (right = 0), (low = 0);
+  let gap = 0;
+  for (const sh of sheets) {
+    const own: Ent2D[] = [];
+    for (const e of sh.ents) {
+      if (e.type === "VIEWPORT") {
+        // (A viewport: its frame on the sheet. The first one, the sheet itself, is not drawn.)
+        const c = p3(e.viewportCenter ?? e.center);
+        const w = num(e.width) * k, hh = num(e.height) * k;
+        if (!c || !(w > 0) || !(hh > 0) || num(e.viewportId ?? e.id, 2) === 1) continue;
+        const [cx, cy] = v2(c);
+        own.push({ ...base(e), t: "pline", pts: [[cx - w / 2, cy - hh / 2], [cx + w / 2, cy - hh / 2], [cx + w / 2, cy + hh / 2], [cx - w / 2, cy + hh / 2]], closed: true });
+        continue;
+      }
+      own.push(...one(e, false));
+    }
+    // (A sheet with nothing of its own on it - only views of the drawing - is not brought: there is nothing to see.)
+    if (!sh.ents.some((e) => e.type !== "VIEWPORT")) continue;
+    if (sh.lim) {
+      const [a, b] = sh.lim;
+      own.push({ id: newId(), layer: "0", t: "pline", pts: [a, [b[0], a[1]], b, [a[0], b[1]]], closed: true });
+    }
+    if (!own.length) continue;
+    let name = `${blockName("*" + sh.name)}`;
+    while (blocks[name] || used.has(name)) name += "_";
+    used.add(name);
+    let lo: V2 = [Infinity, Infinity], hi: V2 = [-Infinity, -Infinity];
+    for (const x of own) for (const p of entPoints(x)) (lo = [Math.min(lo[0], p[0]), Math.min(lo[1], p[1])]), (hi = [Math.max(hi[0], p[0]), Math.max(hi[1], p[1])]);
+    if (!Number.isFinite(lo[0])) continue;
+    blocks[name] = { base: lo, ents: own, description: sh.name };
+    const space = Math.max(hi[0] - lo[0], hi[1] - lo[1]) * 0.1;
+    gap ||= space;
+    ents.push({ id: newId(), layer: "0", t: "insert", block: name, p: [right + gap, low], sx: 1, sy: 1, rot: 0 });
+    right += gap + (hi[0] - lo[0]);
+    made["sheets"] = (made["sheets"] ?? 0) + 1;
   }
   return { layers, ents, blocks, units: unit ? unit[0] : null, scale: k, left, made };
 }

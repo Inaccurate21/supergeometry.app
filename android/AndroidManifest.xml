@@ -51,6 +51,14 @@
         <data android:mimeType="application/dxf" />
         <data android:mimeType="image/vnd.dxf" />
         <data android:mimeType="image/x-dxf" />
+        <data android:mimeType="image/vnd.dwg" />
+        <data android:mimeType="image/x-dwg" />
+        <data android:mimeType="application/dwg" />
+        <data android:mimeType="application/x-dwg" />
+        <data android:mimeType="application/acad" />
+        <data android:mimeType="application/x-acad" />
+        <data android:mimeType="application/autocad_dwg" />
+        <data android:mimeType="drawing/x-dwg" />
         <data android:mimeType="application/x-supergeometry" />
       </intent-filter>
       <intent-filter>
@@ -63,6 +71,7 @@
         <data android:pathPattern=".*\\.3mf" />
         <data android:pathPattern=".*\\.obj" />
         <data android:pathPattern=".*\\.dxf" />
+        <data android:pathPattern=".*\\.dwg" />
       </intent-filter>
     </activity>
     <!-- Files handed to another app (Send to slicer): read only, each only to the app it is sent to. -->
