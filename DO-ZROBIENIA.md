@@ -634,12 +634,23 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   prawdziwe powietrze: Cd sześcianu 1,67 (gęste powietrze 1,85). `tests/airflow.test.ts` 16/16 bez zmian,
   `tests/browser/airflow24.real.mjs` 5/5 (tuleja: wlot/wylot, dym, wentylator, kąt natarcia, gęstsza siatka),
   `airflow23.real` 5/5.
-  - Uczciwie o ograniczeniach (do zrobienia kiedyś):
-    - na grubej siatce tarcie o ścianki jest zawyżone (brak funkcji ścianowej): spadki ciśnienia w wąskich kanałach
-      i wydatek wentylatora wychodzą zaniżone/zawyżone – np. tuleja Ø14×30 z wentylatorem 20 m³/h / 30 Pa daje
-      1,1–1,7 m³/h, a szacunek ręczny ~2,3 m³/h. Do zrobienia: funkcja ścianowa dla prawdziwego powietrza.
-    - gęstsza siatka przy bryle przy rodzicu z ~5 sześcianikami na bryłę zawyża ciśnienie przed czołem (2,0 wobec 1,5
-      w całym drobnym tunelu); siła wychodzi blisko drobnego tunelu.
+  - **Dopracowane 25.12 (prośba „popracuj jeszcze nad tym, postaraj się to dopiąć”):**
+    - gęstsza siatka przy bryle: ciśnienie przed czołem **1,54 wobec 1,49** w całym drobnym tunelu (było 2,0) i Cd
+      **2,21 wobec 2,13** (zamyka 91% różnicy, było 79%). Przyczyny: podsiatka zaczynała się zbyt blisko przed bryłą
+      (teraz od wlotu tunelu), poziom ciśnienia brany z Bernoulliego, a dwie skrajne warstwy podsiatki (karmione z tunelu,
+      w narożniku przy wylocie odczyt był zawyżony) biorą ciśnienie z najbliższej komórki w środku. Test zaostrzony:
+      co najmniej 85% różnicy i 6%, ciśnienie przed czołem w 8% od drobnego tunelu.
+    - **znaleziony i naprawiony błąd**: przy „Prawdziwym powietrzu” (uregulowane zderzenia) wentylator pchał tylko połową
+      siły – zderzenie gubiło połowę pędu od siły. Nowy test: rura pchana siłą w każdej komórce vs Hagen–Poiseuille,
+      zwykłe i uregulowane zderzenia zgodne co do 1% (wcześniej uregulowane o ~45% wolniej).
+  - Uczciwie o tym, czego nie dopiąłem (do zrobienia kiedyś):
+    - **tarcie o ścianki na grubej siatce (brak funkcji ścianowej)** – spróbowałem trzech wersji prawa ściany
+      (lepkość komórki przy ściance z prawa ściany; ściana przesuwana z prędkością poślizgu; prędkość komórki przy
+      ściance narzucona z prawa ściany), sprawdzanych na rurze w ruchu burzliwym (Re 10 000) vs wzór Blasiusa przy
+      6, 10 i 16 komórkach przez średnicę. Najlepsza dała 2% przy 16 komórkach, ale 37–55% przy 10 i 83% przy 6;
+      inne były niestabilne. Nie wchodzi do aplikacji, póki nie daje stałej dokładności na siatkach, których używamy.
+      Szkic zostaje poza repozytorium. Do tego czasu spadki ciśnienia w wąskich kanałach przy „Prawdziwym powietrzu”
+      są zawyżone, a przy domyślnym gęstym powietrzu to porównanie kształtów.
     - Cd sześcianu przy prawdziwym powietrzu 1,67 na siatce 8 sześcianików na bryłę (prawdziwy ~1,05 w otwartej
       przestrzeni, tu 11% tunelu zasłonięte) – na grubej siatce to nadal szacunek.
     - wentylator to tarcza pchająca powietrze (bez wirowania łopatek); obracające się śmigło – kiedyś.

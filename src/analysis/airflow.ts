@@ -195,6 +195,8 @@ export interface LatticeInput {
   openRho?: Float32Array;
   /** Wrapped round across (the tunnel's sides): else the cubes at the box's edge must not be air. */
   wrap?: boolean;
+  /** Wrapped round along x too (a pipe with no ends: for tests of a flow settled all along it). */
+  wrapX?: boolean;
   /** Most steps. */
   steps: number;
   /** The air's own relaxation time (0.5 + 3 × its viscosity in lattice units). */
@@ -235,6 +237,7 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
   const tau0 = inp.tau0 ?? TAU0;
   const walls = inp.walls;
   const wrap = !!inp.wrap;
+  const wrapX = !!inp.wrapX;
   let f = new Float32Array(19 * N);
   let g = new Float32Array(19 * N);
   const feq = (q: number, rho: number, ux: number, uy: number, uz: number) => {
@@ -291,7 +294,8 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
           // wall's own place along the link where it is known.
           let rho = 0, mx = 0, my = 0, mz = 0;
           for (let q = 0; q < 19; q++) {
-            const sx = x - CX[q];
+            let sx = x - CX[q];
+            if (wrapX) sx = (sx + nx) % nx;
             let sy = y - CY[q];
             let sz = z - CZ[q];
             if (wrap) {
@@ -316,7 +320,7 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
                     if (az < 0) az += nz;
                     else if (az >= nz) az -= nz;
                   }
-                  const a = x + CX[q] + nx * (ay + ny * az);
+                  const a = (wrapX ? (x + CX[q] + nx) % nx : x + CX[q]) + nx * (ay + ny * az);
                   if (kind[a] === AIRC) v = 2 * qd * fp + (1 - 2 * qd) * f[p * N + a];
                 } else v = fp / (2 * qd) + ((2 * qd - 1) / (2 * qd)) * f[q * N + i];
               }
@@ -362,6 +366,12 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
               const cx = CX[q], cy = CY[q], cz = CZ[q];
               const ne = W[q] * 4.5 * ((cx * cx - 1 / 3) * pxx + (cy * cy - 1 / 3) * pyy + (cz * cz - 1 / 3) * pzz + 2 * (cx * cy * pxy + cx * cz * pxz + cy * cz * pyz));
               g[q * N + i] = eq[q] + (1 - om) * ne;
+            }
+            if (pushed) {
+              // (In a fan's cube the equilibrium is at the speed half way through the push, so what it has off
+              // equilibrium carries minus half the push as momentum: kept, as the plain collision keeps it -
+              // dropped with the rest, the fan pushed with only about half its force.)
+              for (let q = 0; q < 19; q++) g[q * N + i] -= (1 - om) * 1.5 * W[q] * (CX[q] * Fx + CY[q] * Fy + CZ[q] * Fz);
             }
           } else for (let q = 0; q < 19; q++) g[q * N + i] = pop[q] - om * (pop[q] - eq[q]);
           if (pushed) {
@@ -476,6 +486,9 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
 }
 
 export interface FlowOptions {
+  /** The inlet's pressure left to float (taken from the cube behind it) instead of held at the free stream's - held,
+   *  the inlet takes up the pressure waves of the start, and the forces settle sooner. */
+  floatInlet?: boolean;
   /** Walls where the surface is, not on the cubes' steps (the link fractions; see wallLinks). */
   walls?: Float32Array;
   /** The air's own relaxation time (real air at a real size: much nearer 0.5). */
@@ -492,10 +505,12 @@ export function solveFlow(inp: FlowInput & FlowOptions): FlowResult {
   // In at x = 0 at the free stream's speed, out at the far end open to the room, the sides wrapped round.
   const kind = new Uint8Array(N);
   const inU = new Float32Array(3 * N);
+  // (With floatInlet the inlet's pressure is taken from the cube behind it.)
+  const inRho = new Int32Array(N).fill(-1);
   for (let i = 0; i < N; i++) {
     const x = i % nx;
     if (solid[i]) kind[i] = SOLID;
-    else if (x === 0) ((kind[i] = INLET), (inU[3 * i] = U0));
+    else if (x === 0) ((kind[i] = INLET), (inU[3 * i] = U0), (inRho[i] = solid[i + 1] ? -1 : i + 1));
     else if (x === nx - 1) kind[i] = OPEN;
   }
   // Frontal area: the rows (y, z) that hold any solid cube.
@@ -511,19 +526,21 @@ export function solveFlow(inp: FlowInput & FlowOptions): FlowResult {
     }
     width = Math.max(width, rowAny);
   }
-  const out = solveLattice({ dims: inp.dims, kind, inU, wrap: true, steps, tail: 0.25, progress: inp.progress, walls: inp.walls, tau0: inp.tau0, regular: inp.regular });
+  const out = solveLattice({ dims: inp.dims, kind, inU, inRho: inp.floatInlet ? inRho : undefined, wrap: true, steps, tail: 0.25, progress: inp.progress, walls: inp.walls, tau0: inp.tau0, regular: inp.regular });
   const forces = out.forces;
   // The flow at the end: speed and pressure in each cube.
   const u = new Float32Array(3 * N);
   const cp = new Float32Array(N);
   const dyn = 0.5 * U0 * U0;
-  // The free stream's pressure: as a tunnel measures it, upstream (the cross-section two cubes in from the inlet).
+  // The free stream's pressure: from the cross-section two cubes in from the inlet, where the air has lost nothing
+  // yet - its pressure and its speed there add up to the free stream's (Bernoulli: cp + v² = 1).
   let ref = 0, refN = 0;
   for (let z = 0; z < nz; z++)
     for (let y = 0; y < ny; y++) {
       const i = 2 + nx * (y + ny * z);
       if (solid[i]) continue;
-      ref += out.rho[i];
+      const v2 = (out.u[3 * i] ** 2 + out.u[3 * i + 1] ** 2 + out.u[3 * i + 2] ** 2) / (U0 * U0);
+      ref += out.rho[i] - 3 * dyn * (1 - v2);
       refN++;
     }
   ref = refN ? ref / refN : 1;
@@ -764,7 +781,7 @@ export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: num
         if (cr.solid[x + cnx * (y + cny * z)]) ((x0 = Math.min(x0, x)), (x1 = Math.max(x1, x + 1)), (y0 = Math.min(y0, y)), (y1 = Math.max(y1, y + 1)), (z0 = Math.min(z0, z)), (z1 = Math.max(z1, z + 1)));
   if (x0 >= x1) throw new Error("the bodies are too thin for this grid: no cube is inside them");
   const big = Math.max(x1 - x0, y1 - y0, z1 - z0);
-  const lo = [Math.max(1, Math.floor(x0 - 0.7 * big - 1)), Math.max(0, Math.floor(y0 - 0.5 * big - 1)), Math.max(0, Math.floor(z0 - 0.5 * big - 1))];
+  const lo = [0, Math.max(0, Math.floor(y0 - 0.5 * big - 1)), Math.max(0, Math.floor(z0 - 0.5 * big - 1))];
   const hi = [Math.min(cnx - 1, Math.ceil(x1 + 1.5 * big + 1)), Math.min(cny, Math.ceil(y1 + 0.5 * big + 1)), Math.min(cnz, Math.ceil(z1 + 0.5 * big + 1))];
   const dims: [number, number, number] = [(hi[0] - lo[0]) * factor, (hi[1] - lo[1]) * factor, (hi[2] - lo[2]) * factor];
   const h = cg.h / factor;
@@ -832,6 +849,19 @@ export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: num
     for (let k = 0; k < 3; k++) u[3 * i + k] = out.u[3 * i + k] / U0;
     cp[i] = (out.rho[i] + shift - 1) / 3 / dyn;
   }
+  // The two outer layers are the edges fed from the tunnel, not air round the body: their pressure (a corner where the
+  // sides fed with the tunnel's speeds meet the open far face reads high) taken from the nearest cube inside.
+  const rim = 2;
+  for (let z = 0; z < nz; z++)
+    for (let y = 0; y < ny; y++)
+      for (let x = 0; x < nx; x++) {
+        if (x >= rim && y >= rim && z >= rim && x < nx - rim && y < ny - rim && z < nz - rim) continue;
+        const i = x + nx * (y + ny * z);
+        if (solid[i]) continue;
+        const cx = Math.min(nx - rim - 1, Math.max(rim, x)), cy = Math.min(ny - rim - 1, Math.max(rim, y)), cz = Math.min(nz - rim - 1, Math.max(rim, z));
+        const j = cx + nx * (cy + ny * cz);
+        if (!solid[j]) cp[i] = cp[j];
+      }
   const mean: Vec3 = [0, 0, 0];
   for (const F of out.forces) for (let k = 0; k < 3; k++) mean[k] += F[k] / out.forces.length;
   const per = area ? dyn * area : 1;
