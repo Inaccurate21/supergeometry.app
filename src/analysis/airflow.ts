@@ -29,6 +29,32 @@ export function flowFrame(dir: FlowDir): number[][] {
   return [[0, 0, s], [s, 0, 0], [0, 1, 0]];
 }
 
+/**
+ * World → grid for wind at an angle: the direction `dir` tilted up by `pitch` degrees (the air rising into the body:
+ * the angle of attack) and turned by `yaw` degrees about the up direction (world Z; world X when the wind blows along
+ * Z). Rows: the wind (grid x), the side (grid y) and the lift (grid z, square to the wind, upwards). No angle: the
+ * plain swap of flowFrame.
+ */
+export function windFrame(dir: FlowDir, pitch = 0, yaw = 0): number[][] {
+  if (!pitch && !yaw) return flowFrame(dir);
+  const d = flowFrame(dir)[0];
+  const up: Vec3 = dir[1] === "z" ? [1, 0, 0] : [0, 0, 1];
+  const a = (pitch * Math.PI) / 180, b = (yaw * Math.PI) / 180;
+  let w: Vec3 = [Math.cos(a) * d[0] + Math.sin(a) * up[0], Math.cos(a) * d[1] + Math.sin(a) * up[1], Math.cos(a) * d[2] + Math.sin(a) * up[2]];
+  // Turned about `up` (Rodrigues).
+  const k = up;
+  const kw = k[0] * w[0] + k[1] * w[1] + k[2] * w[2];
+  const kx: Vec3 = [k[1] * w[2] - k[2] * w[1], k[2] * w[0] - k[0] * w[2], k[0] * w[1] - k[1] * w[0]];
+  w = [0, 1, 2].map((i) => w[i] * Math.cos(b) + kx[i] * Math.sin(b) + k[i] * kw * (1 - Math.cos(b))) as Vec3;
+  const wu = w[0] * up[0] + w[1] * up[1] + w[2] * up[2];
+  let l: Vec3 = [up[0] - wu * w[0], up[1] - wu * w[1], up[2] - wu * w[2]];
+  const ll = Math.hypot(...l);
+  if (ll < 1e-9) throw new Error("the wind may not blow straight along the up direction");
+  l = [l[0] / ll, l[1] / ll, l[2] / ll];
+  const side: Vec3 = [l[1] * w[2] - l[2] * w[1], l[2] * w[0] - l[0] * w[2], l[0] * w[1] - l[1] * w[0]];
+  return [w, side, l];
+}
+
 export interface Grid {
   dims: [number, number, number];
   /** Size of a cube (mm). */
@@ -55,8 +81,8 @@ export function toGrid(g: Grid, p: Vec3): Vec3 {
  * The tunnel round the bodies: `n` cubes across, twice that along the flow; a body length of room in front, two
  * behind and one at each side (so the air goes round, not squeezed).
  */
-export function tunnelFor(positions: ArrayLike<number>, dir: FlowDir, n: number): Grid {
-  const frame = flowFrame(dir);
+export function tunnelFor(positions: ArrayLike<number>, dir: FlowDir, n: number, frameIn?: number[][]): Grid {
+  const frame = frameIn ?? flowFrame(dir);
   const lo: Vec3 = [Infinity, Infinity, Infinity];
   const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < positions.length; i += 3) {
@@ -151,15 +177,64 @@ export interface FlowResult {
 
 /** The lattice speed let in, and the air's own relaxation time (the eddy part comes on top). */
 export const U0 = 0.08;
-const TAU0 = 0.51;
+export const TAU0 = 0.51;
 const CS2 = 0.17 * 0.17;
 
-/** Air through the tunnel round the solid cubes (lattice Boltzmann, D3Q19, BGK with Smagorinsky eddies). */
-export function solveFlow(inp: FlowInput): FlowResult {
+/** What each cube is: air, solid, air let in at a set speed, or open to the room (the pressure held). */
+export const AIRC = 0, SOLID = 1, INLET = 2, OPEN = 3;
+
+export interface LatticeInput {
+  dims: [number, number, number];
+  kind: Uint8Array;
+  /** The speed let in at each INLET cube (lattice units, three per cube; ramped up over the first third). */
+  inU?: Float32Array;
+  /** For each INLET cube, the air cube whose density it takes (−1: density 1). A duct's inlet has to push against
+   *  the part's resistance, so its pressure floats; a tunnel's stays at the free stream's. */
+  inRho?: Int32Array;
+  /** For OPEN cubes, the density held there (none: 1 everywhere): a finer grid's edges get the tunnel's pressure. */
+  openRho?: Float32Array;
+  /** Wrapped round across (the tunnel's sides): else the cubes at the box's edge must not be air. */
+  wrap?: boolean;
+  /** Most steps. */
+  steps: number;
+  /** The air's own relaxation time (0.5 + 3 × its viscosity in lattice units). */
+  tau0?: number;
+  /** Regularised collision: steadier when the viscosity is thin (real air at real sizes). */
+  regular?: boolean;
+  /** Where a wall cuts each link: the fraction of the way from an air cube's centre to the solid one's (19 per cube,
+   *  link q is the one pulled from i − c_q; below 0 not known - the wall half way). Walls where the surface is, not on
+   *  the cubes' steps. */
+  walls?: Float32Array;
+  /** A fan: a layer of cubes pushing the air along `dir`; `force` gives the push (per cube, lattice) for the flux
+   *  through it (cubes² × lattice speed). `thick`: how many cubes thick the layer is along `dir`. */
+  fan?: { cells: Int32Array; dir: Vec3; thick: number; force: (flux: number) => number };
+  /** Forces on the solid counted over this last share of the steps (0: not counted). */
+  tail?: number;
+  /** Stop early once this settles (checked every 250 steps after the ramp: two checks within 0.3%). */
+  settle?: (f: Float32Array, N: number) => number;
+  progress?: (f: number) => void;
+}
+
+export interface LatticeOut {
+  rho: Float32Array;
+  /** Speed in each cube (lattice units, x y z). */
+  u: Float32Array;
+  /** The force on the solid at each counted step (lattice units). */
+  forces: Vec3[];
+  steps: number;
+  /** The fan's last flux and push (lattice units). */
+  fan?: { flux: number; force: number };
+}
+
+/** The air through the box of cubes (lattice Boltzmann, D3Q19, BGK or regularised, with Smagorinsky eddies). */
+export function solveLattice(inp: LatticeInput): LatticeOut {
   const [nx, ny, nz] = inp.dims;
   const N = nx * ny * nz;
-  const solid = inp.solid;
-  const steps = inp.steps ?? Math.round((2 * nx) / U0);
+  const kind = inp.kind;
+  const steps = inp.steps;
+  const tau0 = inp.tau0 ?? TAU0;
+  const walls = inp.walls;
+  const wrap = !!inp.wrap;
   let f = new Float32Array(19 * N);
   let g = new Float32Array(19 * N);
   const feq = (q: number, rho: number, ux: number, uy: number, uz: number) => {
@@ -168,9 +243,261 @@ export function solveFlow(inp: FlowInput): FlowResult {
   };
   // The air starts still and the speed let in rises smoothly over the first third (a sudden start sends pressure
   // waves up and down the tunnel that take long to die away).
-  for (let i = 0; i < N; i++) if (!solid[i]) for (let q = 0; q < 19; q++) f[q * N + i] = W[q];
+  for (let i = 0; i < N; i++) if (kind[i] !== SOLID) for (let q = 0; q < 19; q++) f[q * N + i] = W[q];
   const ramp = Math.max(1, Math.round(steps / 3));
-  let inflow = CX.map(() => 0);
+  const open: number[] = [];
+  for (let i = 0; i < N; i++) if (kind[i] === OPEN) open.push(i);
+  const fanMask = inp.fan ? new Uint8Array(N) : null;
+  if (inp.fan && fanMask) for (const c of inp.fan.cells) fanMask[c] = 1;
+  let fanF = 0;
+  let fanFlux = 0;
+  const forces: Vec3[] = [];
+  const pop = new Float64Array(19);
+  const eq = new Float64Array(19);
+  const tail = inp.tail ? Math.max(1, Math.round(steps * inp.tail)) : 0;
+  const avgR = new Float64Array(tail ? N : 0);
+  const avgU = new Float64Array(tail ? 3 * N : 0);
+  let avgN = 0;
+  let last = NaN;
+  let calm = 0;
+  let s = 0;
+  for (; s < steps; s++) {
+    const counting = tail > 0 && s >= steps - tail;
+    const k = s >= ramp ? 1 : Math.sin(((s / ramp) * Math.PI) / 2) ** 2;
+    let fx = 0, fy = 0, fz = 0;
+    let fanAcc = 0;
+    const fd = inp.fan?.dir;
+    const Fx = fd ? fanF * fd[0] : 0, Fy = fd ? fanF * fd[1] : 0, Fz = fd ? fanF * fd[2] : 0;
+    for (let z = 0; z < nz; z++)
+      for (let y = 0; y < ny; y++) {
+        const row = nx * (y + ny * z);
+        for (let x = 0; x < nx; x++) {
+          const i = row + x;
+          const t = kind[i];
+          if (t === SOLID || t === OPEN) continue;
+          if (t === INLET) {
+            const iu = inp.inU!;
+            const ux = iu[3 * i] * k, uy = iu[3 * i + 1] * k, uz = iu[3 * i + 2] * k;
+            let r0 = inp.openRho ? inp.openRho[i] : 1;
+            const src = inp.inRho ? inp.inRho[i] : -1;
+            if (src >= 0) {
+              r0 = 0;
+              for (let q = 0; q < 19; q++) r0 += f[q * N + src];
+            }
+            for (let q = 0; q < 19; q++) g[q * N + i] = feq(q, r0, ux, uy, uz);
+            continue;
+          }
+          // Pulled from the neighbours (across: wrapped round in a tunnel), bounced back off solid cubes - at the
+          // wall's own place along the link where it is known.
+          let rho = 0, mx = 0, my = 0, mz = 0;
+          for (let q = 0; q < 19; q++) {
+            const sx = x - CX[q];
+            let sy = y - CY[q];
+            let sz = z - CZ[q];
+            if (wrap) {
+              if (sy < 0) sy += ny;
+              else if (sy >= ny) sy -= ny;
+              if (sz < 0) sz += nz;
+              else if (sz >= nz) sz -= nz;
+            }
+            const j = sx + nx * (sy + ny * sz);
+            let v: number;
+            if (kind[j] === SOLID) {
+              const p = OPP[q];
+              const fp = f[p * N + i];
+              v = fp;
+              const qd = walls ? walls[q * N + i] : -1;
+              if (qd >= 0) {
+                if (qd < 0.5) {
+                  let ay = y + CY[q], az = z + CZ[q];
+                  if (wrap) {
+                    if (ay < 0) ay += ny;
+                    else if (ay >= ny) ay -= ny;
+                    if (az < 0) az += nz;
+                    else if (az >= nz) az -= nz;
+                  }
+                  const a = x + CX[q] + nx * (ay + ny * az);
+                  if (kind[a] === AIRC) v = 2 * qd * fp + (1 - 2 * qd) * f[p * N + a];
+                } else v = fp / (2 * qd) + ((2 * qd - 1) / (2 * qd)) * f[q * N + i];
+              }
+              if (counting) {
+                fx += CX[p] * (fp + v);
+                fy += CY[p] * (fp + v);
+                fz += CZ[p] * (fp + v);
+              }
+            } else v = f[q * N + j];
+            pop[q] = v;
+            rho += v;
+            mx += v * CX[q];
+            my += v * CY[q];
+            mz += v * CZ[q];
+          }
+          let ux = mx / rho, uy = my / rho, uz = mz / rho;
+          const pushed = fanMask !== null && fanMask[i] === 1;
+          if (pushed) {
+            // A fan's cube: the speed half way through the push (so what is measured is what moves).
+            ux += Fx / (2 * rho);
+            uy += Fy / (2 * rho);
+            uz += Fz / (2 * rho);
+          }
+          // The eddy viscosity from the non-equilibrium stress (Smagorinsky).
+          let pxx = 0, pyy = 0, pzz = 0, pxy = 0, pxz = 0, pyz = 0;
+          for (let q = 0; q < 19; q++) {
+            const e = feq(q, rho, ux, uy, uz);
+            eq[q] = e;
+            const ne = pop[q] - e;
+            pxx += CX[q] * CX[q] * ne;
+            pyy += CY[q] * CY[q] * ne;
+            pzz += CZ[q] * CZ[q] * ne;
+            pxy += CX[q] * CY[q] * ne;
+            pxz += CX[q] * CZ[q] * ne;
+            pyz += CY[q] * CZ[q] * ne;
+          }
+          const Q = Math.sqrt(pxx * pxx + pyy * pyy + pzz * pzz + 2 * (pxy * pxy + pxz * pxz + pyz * pyz));
+          const tau = 0.5 * (tau0 + Math.sqrt(tau0 * tau0 + (18 * Math.SQRT2 * CS2 * Q) / rho));
+          const om = 1 / tau;
+          if (inp.regular) {
+            // Only the stress part of what is off equilibrium kept (the rest, which only makes noise, dropped).
+            for (let q = 0; q < 19; q++) {
+              const cx = CX[q], cy = CY[q], cz = CZ[q];
+              const ne = W[q] * 4.5 * ((cx * cx - 1 / 3) * pxx + (cy * cy - 1 / 3) * pyy + (cz * cz - 1 / 3) * pzz + 2 * (cx * cy * pxy + cx * cz * pxz + cy * cz * pyz));
+              g[q * N + i] = eq[q] + (1 - om) * ne;
+            }
+          } else for (let q = 0; q < 19; q++) g[q * N + i] = pop[q] - om * (pop[q] - eq[q]);
+          if (pushed) {
+            fanAcc += rho * (ux * fd![0] + uy * fd![1] + uz * fd![2]);
+            // The push as a source in each direction (the second-order forcing of a lattice Boltzmann body force).
+            for (let q = 0; q < 19; q++) {
+              const cu = CX[q] * ux + CY[q] * uy + CZ[q] * uz;
+              const sx = 3 * (CX[q] - ux) + 9 * cu * CX[q], sy = 3 * (CY[q] - uy) + 9 * cu * CY[q], sz = 3 * (CZ[q] - uz) + 9 * cu * CZ[q];
+              g[q * N + i] += (1 - om / 2) * W[q] * (sx * Fx + sy * Fy + sz * Fz);
+            }
+          }
+        }
+      }
+    // Open to the room: the pressure held (density 1), the air leaving or coming as it does next to it.
+    for (const i of open) {
+      const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
+      let ox = 0, oy = 0, oz = 0, cnt = 0;
+      for (const [dx, dy, dz] of [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]]) {
+        const ax = x + dx;
+        let ay = y + dy, az = z + dz;
+        if (ax < 0 || ax >= nx) continue;
+        if (wrap) {
+          if (ay < 0) ay += ny;
+          else if (ay >= ny) ay -= ny;
+          if (az < 0) az += nz;
+          else if (az >= nz) az -= nz;
+        } else if (ay < 0 || ay >= ny || az < 0 || az >= nz) continue;
+        const j = ax + nx * (ay + ny * az);
+        if (kind[j] !== AIRC) continue;
+        let r0 = 0, mx = 0, my = 0, mz = 0;
+        for (let q = 0; q < 19; q++) {
+          const v = g[q * N + j];
+          r0 += v;
+          mx += v * CX[q];
+          my += v * CY[q];
+          mz += v * CZ[q];
+        }
+        ox += mx / r0;
+        oy += my / r0;
+        oz += mz / r0;
+        cnt++;
+      }
+      if (cnt) ((ox /= cnt), (oy /= cnt), (oz /= cnt));
+      const r1 = inp.openRho ? inp.openRho[i] : 1;
+      for (let q = 0; q < 19; q++) g[q * N + i] = feq(q, r1, ox, oy, oz);
+    }
+    if (counting) forces.push([fx, fy, fz]);
+    if (counting) {
+      // The fields averaged over the same steps (the pressure waves of the start still running up and down average out).
+      avgN++;
+      for (let i = 0; i < N; i++) {
+        if (kind[i] === SOLID) continue;
+        let r = 0, mx = 0, my = 0, mz = 0;
+        for (let q = 0; q < 19; q++) {
+          const v = g[q * N + i];
+          r += v;
+          mx += v * CX[q];
+          my += v * CY[q];
+          mz += v * CZ[q];
+        }
+        avgR[i] += r;
+        avgU[3 * i] += mx / r;
+        avgU[3 * i + 1] += my / r;
+        avgU[3 * i + 2] += mz / r;
+      }
+    }
+    if (inp.fan) {
+      fanFlux = fanAcc / inp.fan.thick;
+      // (Eased towards the push its flux asks for: the fan's curve and the flow settle together, without swinging.)
+      fanF += 0.05 * (inp.fan.force(fanFlux) * k - fanF);
+    }
+    const tmp = f;
+    f = g;
+    g = tmp;
+    if (inp.progress && s % 20 === 0) inp.progress(s / steps);
+    if (inp.settle && s > ramp && (s - ramp) % 250 === 0) {
+      const v = inp.settle(f, N);
+      if (Number.isFinite(last) && Math.abs(v - last) <= 0.003 * Math.max(Math.abs(v), Math.abs(last), 1e-9)) {
+        if (++calm >= 2) {
+          s++;
+          break;
+        }
+      } else calm = 0;
+      last = v;
+    }
+  }
+  const rho = new Float32Array(N);
+  const u = new Float32Array(3 * N);
+  if (avgN) {
+    for (let i = 0; i < N; i++) {
+      rho[i] = avgR[i] / avgN;
+      for (let k = 0; k < 3; k++) u[3 * i + k] = avgU[3 * i + k] / avgN;
+    }
+    return { rho, u, forces, steps: s, ...(inp.fan ? { fan: { flux: fanFlux, force: fanF } } : {}) };
+  }
+  for (let i = 0; i < N; i++) {
+    if (kind[i] === SOLID) continue;
+    let r = 0, mx = 0, my = 0, mz = 0;
+    for (let q = 0; q < 19; q++) {
+      const v = f[q * N + i];
+      r += v;
+      mx += v * CX[q];
+      my += v * CY[q];
+      mz += v * CZ[q];
+    }
+    rho[i] = r;
+    u[3 * i] = mx / r;
+    u[3 * i + 1] = my / r;
+    u[3 * i + 2] = mz / r;
+  }
+  return { rho, u, forces, steps: s, ...(inp.fan ? { fan: { flux: fanFlux, force: fanF } } : {}) };
+}
+
+export interface FlowOptions {
+  /** Walls where the surface is, not on the cubes' steps (the link fractions; see wallLinks). */
+  walls?: Float32Array;
+  /** The air's own relaxation time (real air at a real size: much nearer 0.5). */
+  tau0?: number;
+  regular?: boolean;
+}
+
+/** Air through the tunnel round the solid cubes (lattice Boltzmann, D3Q19, BGK with Smagorinsky eddies). */
+export function solveFlow(inp: FlowInput & FlowOptions): FlowResult {
+  const [nx, ny, nz] = inp.dims;
+  const N = nx * ny * nz;
+  const solid = inp.solid;
+  const steps = inp.steps ?? Math.round((2 * nx) / U0);
+  // In at x = 0 at the free stream's speed, out at the far end open to the room, the sides wrapped round.
+  const kind = new Uint8Array(N);
+  const inU = new Float32Array(3 * N);
+  for (let i = 0; i < N; i++) {
+    const x = i % nx;
+    if (solid[i]) kind[i] = SOLID;
+    else if (x === 0) ((kind[i] = INLET), (inU[3 * i] = U0));
+    else if (x === nx - 1) kind[i] = OPEN;
+  }
   // Frontal area: the rows (y, z) that hold any solid cube.
   let area = 0;
   let width = 0;
@@ -184,87 +511,8 @@ export function solveFlow(inp: FlowInput): FlowResult {
     }
     width = Math.max(width, rowAny);
   }
-  const forces: Vec3[] = [];
-  const pop = new Float64Array(19);
-  const tail = Math.max(1, Math.round(steps * 0.25));
-  for (let s = 0; s < steps; s++) {
-    const counting = s >= steps - tail;
-    const k = s >= ramp ? 1 : Math.sin(((s / ramp) * Math.PI) / 2) ** 2;
-    inflow = CX.map((_, q) => feq(q, 1, U0 * k, 0, 0));
-    let fx = 0, fy = 0, fz = 0;
-    for (let z = 0; z < nz; z++)
-      for (let y = 0; y < ny; y++) {
-        const row = nx * (y + ny * z);
-        for (let x = 0; x < nx; x++) {
-          const i = row + x;
-          if (solid[i]) continue;
-          if (x === 0) {
-            for (let q = 0; q < 19; q++) g[q * N + i] = inflow[q];
-            continue;
-          }
-          if (x === nx - 1) {
-            // Out: the pressure held at the free stream's (density 1), the air leaving as it came to the end.
-            let r0 = 0, ox = 0, oy = 0, oz = 0;
-            for (let q = 0; q < 19; q++) {
-              const v = g[q * N + i - 1];
-              r0 += v;
-              ox += v * CX[q];
-              oy += v * CY[q];
-              oz += v * CZ[q];
-            }
-            for (let q = 0; q < 19; q++) g[q * N + i] = feq(q, 1, ox / r0, oy / r0, oz / r0);
-            continue;
-          }
-          // Pulled from the neighbours (across: wrapped round), bounced back off solid cubes.
-          let rho = 0, mx = 0, my = 0, mz = 0;
-          for (let q = 0; q < 19; q++) {
-            const sx = x - CX[q];
-            let sy = y - CY[q];
-            let sz = z - CZ[q];
-            if (sy < 0) sy += ny;
-            else if (sy >= ny) sy -= ny;
-            if (sz < 0) sz += nz;
-            else if (sz >= nz) sz -= nz;
-            const j = sx + nx * (sy + ny * sz);
-            let v: number;
-            if (solid[j]) {
-              v = f[OPP[q] * N + i];
-              if (counting) {
-                fx -= 2 * v * CX[q];
-                fy -= 2 * v * CY[q];
-                fz -= 2 * v * CZ[q];
-              }
-            } else v = f[q * N + j];
-            pop[q] = v;
-            rho += v;
-            mx += v * CX[q];
-            my += v * CY[q];
-            mz += v * CZ[q];
-          }
-          const ux = mx / rho, uy = my / rho, uz = mz / rho;
-          // The eddy viscosity from the non-equilibrium stress (Smagorinsky).
-          let pxx = 0, pyy = 0, pzz = 0, pxy = 0, pxz = 0, pyz = 0;
-          for (let q = 0; q < 19; q++) {
-            const ne = pop[q] - feq(q, rho, ux, uy, uz);
-            pxx += CX[q] * CX[q] * ne;
-            pyy += CY[q] * CY[q] * ne;
-            pzz += CZ[q] * CZ[q] * ne;
-            pxy += CX[q] * CY[q] * ne;
-            pxz += CX[q] * CZ[q] * ne;
-            pyz += CY[q] * CZ[q] * ne;
-          }
-          const Q = Math.sqrt(pxx * pxx + pyy * pyy + pzz * pzz + 2 * (pxy * pxy + pxz * pxz + pyz * pyz));
-          const tau = 0.5 * (TAU0 + Math.sqrt(TAU0 * TAU0 + (18 * Math.SQRT2 * CS2 * Q) / rho));
-          const om = 1 / tau;
-          for (let q = 0; q < 19; q++) g[q * N + i] = pop[q] - om * (pop[q] - feq(q, rho, ux, uy, uz));
-        }
-      }
-    if (counting) forces.push([fx, fy, fz]);
-    const t = f;
-    f = g;
-    g = t;
-    if (inp.progress && s % 20 === 0) inp.progress(s / steps);
-  }
+  const out = solveLattice({ dims: inp.dims, kind, inU, wrap: true, steps, tail: 0.25, progress: inp.progress, walls: inp.walls, tau0: inp.tau0, regular: inp.regular });
+  const forces = out.forces;
   // The flow at the end: speed and pressure in each cube.
   const u = new Float32Array(3 * N);
   const cp = new Float32Array(N);
@@ -275,30 +523,22 @@ export function solveFlow(inp: FlowInput): FlowResult {
     for (let y = 0; y < ny; y++) {
       const i = 2 + nx * (y + ny * z);
       if (solid[i]) continue;
-      for (let q = 0; q < 19; q++) ref += f[q * N + i];
+      ref += out.rho[i];
       refN++;
     }
   ref = refN ? ref / refN : 1;
   for (let i = 0; i < N; i++) {
     if (solid[i]) continue;
-    let rho = 0, mx = 0, my = 0, mz = 0;
-    for (let q = 0; q < 19; q++) {
-      const v = f[q * N + i];
-      rho += v;
-      mx += v * CX[q];
-      my += v * CY[q];
-      mz += v * CZ[q];
-    }
-    u[3 * i] = mx / rho / U0;
-    u[3 * i + 1] = my / rho / U0;
-    u[3 * i + 2] = mz / rho / U0;
-    cp[i] = (rho - ref) / 3 / dyn;
+    u[3 * i] = out.u[3 * i] / U0;
+    u[3 * i + 1] = out.u[3 * i + 1] / U0;
+    u[3 * i + 2] = out.u[3 * i + 2] / U0;
+    cp[i] = (out.rho[i] - ref) / 3 / dyn;
   }
   const mean: Vec3 = [0, 0, 0];
   for (const F of forces) for (let k = 0; k < 3; k++) mean[k] += F[k] / forces.length;
   const per = area ? dyn * area : 1;
   const cds = forces.map((F) => F[0] / per);
-  const nu0 = (TAU0 - 0.5) / 3;
+  const nu0 = ((inp.tau0 ?? TAU0) - 0.5) / 3;
   return {
     dims: inp.dims,
     solid,
@@ -310,6 +550,35 @@ export function solveFlow(inp: FlowInput): FlowResult {
     re: (U0 * width) / nu0,
     steps,
   };
+}
+
+/** The widest the bodies are across the flow (cubes): the length a tunnel's Reynolds number goes by. */
+export function frontalWidth(dims: [number, number, number], solid: Uint8Array): number {
+  const [nx, ny, nz] = dims;
+  let width = 0;
+  for (let z = 0; z < nz; z++) {
+    let rowAny = 0;
+    for (let y = 0; y < ny; y++) {
+      let any = 0;
+      for (let x = 0; x < nx && !any; x++) any = solid[x + nx * (y + ny * z)];
+      rowAny += any;
+    }
+    width = Math.max(width, rowAny);
+  }
+  return width;
+}
+
+/** Air's own viscosity at room temperature (m²/s). */
+export const NU_AIR = 1.5e-5;
+
+/**
+ * The relaxation time for real air at a real size and speed: the lattice viscosity that gives the same Reynolds number
+ * over `cells` cubes (no thinner than the lattice stays steady at, with the eddies and the regularised collision).
+ */
+export function realTau(speed: number, sizeMm: number, cells: number): number {
+  const re = (speed * sizeMm * 1e-3) / NU_AIR;
+  const nu = (U0 * cells) / Math.max(re, 1);
+  return Math.max(0.5 + 3 * nu, 0.5002);
 }
 
 /** The flow's speed at a grid position (trilinear between cube centres; 0 in solid cubes). */
@@ -347,30 +616,38 @@ export function streamlines(r: Pick<FlowResult, "dims" | "u" | "solid">, n = 7):
   if (y0 >= y1) ((y0 = ny / 4), (y1 = (3 * ny) / 4), (z0 = nz / 4), (z1 = (3 * nz) / 4));
   const pad = 0.25;
   const ya = y0 - (y1 - y0) * pad, yb = y1 + (y1 - y0) * pad, za = z0 - (z1 - z0) * pad, zb = z1 + (z1 - z0) * pad;
+  const seeds: Vec3[] = [];
+  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) seeds.push([1.5, ya + ((yb - ya) * (a + 0.5)) / n, za + ((zb - za) * (b + 0.5)) / n]);
+  return traceLines(r, seeds);
+}
+
+/** Lines the air follows from the given grid points (RK2, half a cube a step; ends in a solid cube or out of the box). */
+export function traceLines(r: Pick<FlowResult, "dims" | "u" | "solid">, seeds: Vec3[], maxSteps?: number): { pts: Vec3[]; speed: number[] }[] {
+  const [nx, ny, nz] = r.dims;
+  const most = maxSteps ?? (nx + ny + nz) * 4;
   const lines: { pts: Vec3[]; speed: number[] }[] = [];
-  for (let a = 0; a < n; a++)
-    for (let b = 0; b < n; b++) {
-      let p: Vec3 = [1.5, ya + ((yb - ya) * (a + 0.5)) / n, za + ((zb - za) * (b + 0.5)) / n];
-      const pts: Vec3[] = [p];
-      const speed: number[] = [Math.hypot(...speedAt(r, p))];
-      for (let s = 0; s < nx * 6; s++) {
-        const v1 = speedAt(r, p);
-        const m1 = Math.hypot(...v1);
-        if (m1 < 1e-3) break;
-        const h = 0.5 / Math.max(m1, 0.2);
-        const mid: Vec3 = [p[0] + v1[0] * h * 0.5, p[1] + v1[1] * h * 0.5, p[2] + v1[2] * h * 0.5];
-        const v2 = speedAt(r, mid);
-        p = [p[0] + v2[0] * h, p[1] + v2[1] * h, p[2] + v2[2] * h];
-        if (p[0] < 0 || p[0] > nx - 1 || p[1] < 0 || p[1] > ny || p[2] < 0 || p[2] > nz) break;
-        const cell = Math.floor(p[0]) + nx * (Math.floor(p[1]) + ny * Math.floor(p[2]));
-        if (r.solid[cell]) break;
-        if (s % 2 === 1) {
-          pts.push(p);
-          speed.push(Math.hypot(...v2));
-        }
+  for (const seed of seeds) {
+    let p: Vec3 = seed;
+    const pts: Vec3[] = [p];
+    const speed: number[] = [Math.hypot(...speedAt(r, p))];
+    for (let s = 0; s < most; s++) {
+      const v1 = speedAt(r, p);
+      const m1 = Math.hypot(...v1);
+      if (m1 < 1e-3) break;
+      const h = 0.5 / Math.max(m1, 0.2);
+      const mid: Vec3 = [p[0] + v1[0] * h * 0.5, p[1] + v1[1] * h * 0.5, p[2] + v1[2] * h * 0.5];
+      const v2 = speedAt(r, mid);
+      p = [p[0] + v2[0] * h, p[1] + v2[1] * h, p[2] + v2[2] * h];
+      if (p[0] < 0 || p[0] > nx - 1 || p[1] < 0 || p[1] > ny || p[2] < 0 || p[2] > nz) break;
+      const cell = Math.floor(p[0]) + nx * (Math.floor(p[1]) + ny * Math.floor(p[2]));
+      if (r.solid[cell]) break;
+      if (s % 2 === 1) {
+        pts.push(p);
+        speed.push(Math.hypot(...v2));
       }
-      if (pts.length > 2) lines.push({ pts, speed });
     }
+    if (pts.length > 2) lines.push({ pts, speed });
+  }
   return lines;
 }
 
@@ -391,3 +668,176 @@ export const AIR = 1.225;
 
 /** A force coefficient as newtons at a real speed (m/s) on a frontal area in mm². */
 export const newtons = (coeff: number, speed: number, areaMm2: number) => coeff * 0.5 * AIR * speed * speed * (areaMm2 / 1e6);
+
+type Meshes = { positions: ArrayLike<number>; indices: ArrayLike<number> }[];
+
+/**
+ * Where the surface cuts each link from an air cube to a solid one, as the fraction of the way from the air cube's
+ * centre (19 per cube, link q the one the air cube pulls from i − c_q; −1 where no triangle is met). With these the
+ * solver puts the wall where the surface is, not half way along the cubes' steps.
+ */
+export function wallLinks(g: Grid, meshes: Meshes, solid: (i: number) => boolean, air: (i: number) => boolean): Float32Array {
+  const [nx, ny, nz] = g.dims;
+  const N = nx * ny * nz;
+  const out = new Float32Array(19 * N).fill(-1);
+  // The triangles in grid terms, binned by the cubes their boxes cover.
+  const tri: number[] = [];
+  const bins = new Map<number, number[]>();
+  for (const m of meshes) {
+    const n = m.positions.length / 3;
+    const l = new Float64Array(n * 3);
+    for (let i = 0; i < n; i++) l.set(toGrid(g, [m.positions[i * 3], m.positions[i * 3 + 1], m.positions[i * 3 + 2]]), i * 3);
+    for (let t = 0; t + 2 < m.indices.length; t += 3) {
+      const id = tri.length / 9;
+      const v = [m.indices[t], m.indices[t + 1], m.indices[t + 2]];
+      for (const k of v) tri.push(l[k * 3], l[k * 3 + 1], l[k * 3 + 2]);
+      const lo = [0, 1, 2].map((a) => Math.max(0, Math.floor(Math.min(l[v[0] * 3 + a], l[v[1] * 3 + a], l[v[2] * 3 + a]))));
+      const hi = [0, 1, 2].map((a) => Math.min(g.dims[a] - 1, Math.floor(Math.max(l[v[0] * 3 + a], l[v[1] * 3 + a], l[v[2] * 3 + a]))));
+      for (let z = lo[2]; z <= hi[2]; z++)
+        for (let y = lo[1]; y <= hi[1]; y++)
+          for (let x = lo[0]; x <= hi[0]; x++) {
+            const c = x + nx * (y + ny * z);
+            let b = bins.get(c);
+            if (!b) bins.set(c, (b = []));
+            b.push(id);
+          }
+    }
+  }
+  const hit = (o: Vec3, d: Vec3, id: number): number => {
+    const a = id * 9;
+    const e1 = [tri[a + 3] - tri[a], tri[a + 4] - tri[a + 1], tri[a + 5] - tri[a + 2]];
+    const e2 = [tri[a + 6] - tri[a], tri[a + 7] - tri[a + 1], tri[a + 8] - tri[a + 2]];
+    const p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+    const det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+    if (Math.abs(det) < 1e-12) return -1;
+    const s = [o[0] - tri[a], o[1] - tri[a + 1], o[2] - tri[a + 2]];
+    const u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) / det;
+    if (u < -1e-9 || u > 1 + 1e-9) return -1;
+    const qv = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]];
+    const v = (d[0] * qv[0] + d[1] * qv[1] + d[2] * qv[2]) / det;
+    if (v < -1e-9 || u + v > 1 + 1e-9) return -1;
+    return (e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]) / det;
+  };
+  for (let z = 0; z < nz; z++)
+    for (let y = 0; y < ny; y++)
+      for (let x = 0; x < nx; x++) {
+        const i = x + nx * (y + ny * z);
+        if (!air(i)) continue;
+        for (let q = 1; q < 19; q++) {
+          const sx = x - CX[q], sy = y - CY[q], sz = z - CZ[q];
+          if (sx < 0 || sy < 0 || sz < 0 || sx >= nx || sy >= ny || sz >= nz) continue;
+          const j = sx + nx * (sy + ny * sz);
+          if (!solid(j)) continue;
+          const o: Vec3 = [x + 0.5, y + 0.5, z + 0.5];
+          const d: Vec3 = [-CX[q], -CY[q], -CZ[q]];
+          const seen = new Set<number>();
+          let best = Infinity;
+          for (const c of [i, j, sx + nx * (y + ny * z), x + nx * (sy + ny * z), x + nx * (y + ny * sz)]) {
+            for (const id of bins.get(c) ?? []) {
+              if (seen.has(id)) continue;
+              seen.add(id);
+              const t = hit(o, d, id);
+              if (t >= 0 && t <= 1 + 1e-9 && t < best) best = t;
+            }
+          }
+          if (best <= 1) out[q * N + i] = Math.min(1, Math.max(0.02, best));
+        }
+      }
+  return out;
+}
+
+/**
+ * A finer grid round the bodies inside the tunnel's own (`factor` times finer), its edges fed from the tunnel's flow:
+ * the air let in at the tunnel's speeds on the upstream face and the sides, out at the far face. The same Reynolds
+ * number (the viscosity in cubes scaled with them); the walls where the surface is.
+ */
+export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: number }, meshes: Meshes, opt: { factor?: number; regular?: boolean; progress?: (f: number) => void } = {}): { grid: Grid; result: FlowResult } {
+  const factor = opt.factor ?? 2;
+  const cg = coarse.grid;
+  const cr = coarse.result;
+  const [cnx, cny, cnz] = cg.dims;
+  // The bodies' box in coarse cubes.
+  let x0 = cnx, x1 = 0, y0 = cny, y1 = 0, z0 = cnz, z1 = 0;
+  for (let z = 0; z < cnz; z++)
+    for (let y = 0; y < cny; y++)
+      for (let x = 0; x < cnx; x++)
+        if (cr.solid[x + cnx * (y + cny * z)]) ((x0 = Math.min(x0, x)), (x1 = Math.max(x1, x + 1)), (y0 = Math.min(y0, y)), (y1 = Math.max(y1, y + 1)), (z0 = Math.min(z0, z)), (z1 = Math.max(z1, z + 1)));
+  if (x0 >= x1) throw new Error("the bodies are too thin for this grid: no cube is inside them");
+  const big = Math.max(x1 - x0, y1 - y0, z1 - z0);
+  const lo = [Math.max(1, Math.floor(x0 - 0.7 * big - 1)), Math.max(0, Math.floor(y0 - 0.5 * big - 1)), Math.max(0, Math.floor(z0 - 0.5 * big - 1))];
+  const hi = [Math.min(cnx - 1, Math.ceil(x1 + 1.5 * big + 1)), Math.min(cny, Math.ceil(y1 + 0.5 * big + 1)), Math.min(cnz, Math.ceil(z1 + 0.5 * big + 1))];
+  const dims: [number, number, number] = [(hi[0] - lo[0]) * factor, (hi[1] - lo[1]) * factor, (hi[2] - lo[2]) * factor];
+  const h = cg.h / factor;
+  const origin = toWorld(cg, [lo[0], lo[1], lo[2]]);
+  const grid: Grid = { dims, h, origin, frame: cg.frame };
+  const [nx, ny, nz] = dims;
+  const N = nx * ny * nz;
+  const solid = voxelize(grid, meshes);
+  const kind = new Uint8Array(N);
+  const inU = new Float32Array(3 * N);
+  // (The inlet's pressure floats - taken from the cube behind it - so the pressure waves of the start leave by it.)
+  const inRho = new Int32Array(N).fill(-1);
+  for (let z = 0; z < nz; z++)
+    for (let y = 0; y < ny; y++)
+      for (let x = 0; x < nx; x++) {
+        const i = x + nx * (y + ny * z);
+        if (solid[i]) {
+          kind[i] = SOLID;
+          continue;
+        }
+        // In at the upstream face and the sides at the tunnel's speeds (their pressure floating: taken from the cube
+        // next inward), out at the far face.
+        if (x === nx - 1) kind[i] = OPEN;
+        else if (x === 0 || y === 0 || z === 0 || y === ny - 1 || z === nz - 1) {
+          kind[i] = INLET;
+          const c = speedAt(cr, [lo[0] + (x + 0.5) / factor, lo[1] + (y + 0.5) / factor, lo[2] + (z + 0.5) / factor]);
+          inU[3 * i] = c[0] * U0;
+          inU[3 * i + 1] = c[1] * U0;
+          inU[3 * i + 2] = c[2] * U0;
+          const ix = x === 0 ? 1 : x, iy = y === 0 ? 1 : y === ny - 1 ? ny - 2 : y, iz = z === 0 ? 1 : z === nz - 1 ? nz - 2 : z;
+          const j = ix + nx * (iy + ny * iz);
+          if (!solid[j]) inRho[i] = j;
+        }
+      }
+  const t0 = coarse.tau0 ?? TAU0;
+  const tau0 = 0.5 + factor * (t0 - 0.5);
+  const walls = wallLinks(grid, meshes, (i) => kind[i] === SOLID, (i) => kind[i] === AIRC);
+  const steps = Math.round((2 * nx) / U0);
+  const out = solveLattice({ dims, kind, inU, inRho, steps, tail: 0.25, tau0, walls, regular: opt.regular, progress: opt.progress });
+  // Frontal area and coefficients as the tunnel gives them (fine cubes).
+  let area = 0;
+  for (let z = 0; z < nz; z++)
+    for (let y = 0; y < ny; y++) {
+      let any = 0;
+      for (let x = 0; x < nx && !any; x++) any = solid[x + nx * (y + ny * z)];
+      area += any;
+    }
+  const dyn = 0.5 * U0 * U0;
+  // The pressure's level: upstream of the body the air has lost nothing yet, so there its pressure and its speed add up
+  // to the free stream's (cp + v² = 1, Bernoulli) - the fine upstream face's mean put to that.
+  let tot = 0, cnt = 0;
+  for (let z = 1; z < nz - 1; z++)
+    for (let y = 1; y < ny - 1; y++) {
+      const i = 1 + nx * (y + ny * z);
+      if (kind[i] !== AIRC) continue;
+      const v2 = (out.u[3 * i] ** 2 + out.u[3 * i + 1] ** 2 + out.u[3 * i + 2] ** 2) / (U0 * U0);
+      tot += (out.rho[i] - 1) / 3 / (0.5 * U0 * U0) + v2;
+      cnt++;
+    }
+  const shift = cnt ? (1 - tot / cnt) * 3 * 0.5 * U0 * U0 : 0;
+  const u = new Float32Array(3 * N);
+  const cp = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    if (solid[i]) continue;
+    for (let k = 0; k < 3; k++) u[3 * i + k] = out.u[3 * i + k] / U0;
+    cp[i] = (out.rho[i] + shift - 1) / 3 / dyn;
+  }
+  const mean: Vec3 = [0, 0, 0];
+  for (const F of out.forces) for (let k = 0; k < 3; k++) mean[k] += F[k] / out.forces.length;
+  const per = area ? dyn * area : 1;
+  const cds = out.forces.map((F) => F[0] / per);
+  return {
+    grid,
+    result: { dims, solid, u, cp, coeff: [mean[0] / per, mean[1] / per, mean[2] / per], area, wobble: cds.length ? Math.max(...cds) - Math.min(...cds) : 0, re: (cr.re * 1), steps },
+  };
+}

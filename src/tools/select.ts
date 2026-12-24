@@ -1401,7 +1401,7 @@ export class SelectTool implements Tool {
       { id: "moldBody", label: "Mould", icon: "split", sub: "core and cavity round it", disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new MoldOp(app, bodies[0])) },
       // How it bends and where it is stressed under a force, held at some faces.
       // Moving air round the bodies picked: pressure on them, lines the air follows, drag.
-      { id: "airflow", label: "Airflow", icon: "measure", sub: "a wind tunnel: drag and pressure", beta: true, run: () => app.setTool(new AirflowTool(app, [...bodies])) },
+      { id: "airflow", label: "Airflow", icon: "measure", sub: "a wind tunnel, air through a part, a fan", beta: true, run: () => app.setTool(new AirflowTool(app, [...bodies])) },
       { id: "fea", label: "Stress Analysis", icon: "measure", sub: "held, loaded: stress and bending", beta: true, disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new FeaTool(app, bodies[0])) },
       // Against another body, or itself at an earlier step: what each has that the other hasn't.
       { id: "compare", label: "Compare", icon: "isolate", sub: "with a body or an earlier version", disabled: bodies.length !== 1, why: "Needs one body", run: () => app.setTool(new CompareTool(app, bodies[0])) },

@@ -608,6 +608,41 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
     dziesiątki tysięcy jak w realnym wietrze), boki tunelu okresowe, bryła jako sześcianiki siatki (schodki). Dobre do
     porównywania kształtów między sobą, nie do liczb na certyfikat. Do zrobienia kiedyś: siatka zagęszczana przy bryle,
     model turbulencji dla dużych Re, obracające się śmigło/wentylator.
+- [x] **Zrobione 24.12 (prośba właściciela „All three stages”): przepływ powietrza – trzy etapy** (BETA, to samo narzędzie,
+  na górze wybór „Opływ brył” / „Przez część”).
+  1. **Przez część** (`src/analysis/duct.ts`): stukasz ściany otworów jako *Wloty*, *Wyloty* albo *Otwarte do otoczenia*
+     (pierścień na końcu rury też – liczy się obrys ściany); powietrze wpuszczane z prędkością (m/s) albo wydatkiem (m³/h).
+     Powietrze na zewnątrz części jest odcinane, liczy się tylko w środku. Wynik: prędkość i wydatek w każdym otworze
+     (do środka / na zewnątrz), spadek ciśnienia wlot → wylot w Pa, gdzie powietrze jest najszybsze („tu się dławi”),
+     linie prądu od wlotów, ciśnienie na ściankach kolorami. Nieprzypięty otwór, przez który powietrze by uciekło, jest
+     wykrywany i nazwany w komunikacie.
+  2. **Wentylator**: stukasz ścianę otworu, w którym siedzi (środek i średnica z obrysu, można wpisać swoją), jego
+     krzywa: wydajność bez oporu (m³/h) i ciśnienie przy zamkniętym wylocie (Pa), przełącznik „wydmuchuje”. Wynik: punkt
+     pracy (m³/h i Pa) tam, gdzie krzywa wentylatora spotyka opór części; otwory liczą się wtedy jako otwarte.
+  3. **Dokładniej i wygodniej**: wiatr pod dowolnym kątem (kąt natarcia i skręt w bok; karta podaje wtedy siłę nośną
+     i boczną), ściany w miejscu powierzchni zamiast schodków z sześcianików (interpolowane odbicie), gęstsza siatka przy
+     bryłach (podsiatka 2× drobniejsza karmiona wynikiem tunelu), „Prawdziwe powietrze” (lepkość dla prawdziwej liczby
+     Reynoldsa + model wirów Smagorinsky’ego + uregulowane zderzenia – stabilne przy Re ~10 000), pola uśredniane po
+     ostatniej ćwiartce kroków, dym – drobinki płynące z powietrzem (animacja).
+  Testy na przypadkach o znanym wyniku: `tests/duct.test.ts` 17/17 – rura kwadratowa w przepływie laminarnym vs wzór
+  (f·Re = 56,91): **2,1%**; rura okrągła vs Hagen–Poiseuille: **3,7%** ze ścianami w miejscu powierzchni (10,4% na
+  schodkach); kryza: tyle samo wychodzi, co wchodzi, najszybciej w otworze; brak wylotu i dziura w boku wykryte;
+  wentylator w rurze pracuje w **0,50** wydajności swobodnej tam, gdzie krzywe się przecinają (oczekiwane 0,5).
+  `tests/airflow3.test.ts` 18/18 – kąt wiatru: sześcian przy wietrze skręconym o 90° = wiatr wzdłuż +Y (Cd 2,158 = 2,158),
+  płyta pochylona = wiatr skręcony (te same siły), płyta ±10° unoszona i dociskana symetrycznie; gęstsza siatka przy
+  bryle zamyka 79% różnicy między grubą siatką a całym tunelem w tej gęstości (Cd 2,95 → 2,31, drobny tunel 2,13);
+  prawdziwe powietrze: Cd sześcianu 1,67 (gęste powietrze 1,85). `tests/airflow.test.ts` 16/16 bez zmian,
+  `tests/browser/airflow24.real.mjs` 5/5 (tuleja: wlot/wylot, dym, wentylator, kąt natarcia, gęstsza siatka),
+  `airflow23.real` 5/5.
+  - Uczciwie o ograniczeniach (do zrobienia kiedyś):
+    - na grubej siatce tarcie o ścianki jest zawyżone (brak funkcji ścianowej): spadki ciśnienia w wąskich kanałach
+      i wydatek wentylatora wychodzą zaniżone/zawyżone – np. tuleja Ø14×30 z wentylatorem 20 m³/h / 30 Pa daje
+      1,1–1,7 m³/h, a szacunek ręczny ~2,3 m³/h. Do zrobienia: funkcja ścianowa dla prawdziwego powietrza.
+    - gęstsza siatka przy bryle przy rodzicu z ~5 sześcianikami na bryłę zawyża ciśnienie przed czołem (2,0 wobec 1,5
+      w całym drobnym tunelu); siła wychodzi blisko drobnego tunelu.
+    - Cd sześcianu przy prawdziwym powietrzu 1,67 na siatce 8 sześcianików na bryłę (prawdziwy ~1,05 w otwartej
+      przestrzeni, tu 11% tunelu zasłonięte) – na grubej siatce to nadal szacunek.
+    - wentylator to tarcza pchająca powietrze (bez wirowania łopatek); obracające się śmigło – kiedyś.
 
 ## Z etapu 17 (23.12.2026) – świadome uproszczenia
 - [x] Zagnij ponownie (L78): wynik jako bryła dokładna – zrobione 23.12 (etap 23: płyta cięta wzdłuż linii pasa gięcia,
