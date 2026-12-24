@@ -120,6 +120,25 @@ check("a mirrored frame keeps its y: the normal from x and y", nearV(sketchPlane
   check("a text: our text, 5 mm, at (10, 20), in the middle, 90°; the one along a curve counted as left out", m.sketches[0]?.texts?.length === 1 && t?.text === "AB" && t.size === 5 && t.at[0] === 10 && t.at[1] === 20 && t.align === "center" && Math.abs(t.angle - 90) < 1e-9 && m.left.curves === 1, JSON.stringify([m.sketches[0]?.texts, m.left]));
 }
 
+// Texts along a curve: along a line, on it; along an arc from its start through its middle, under it; along a whole
+// circle from where the file starts it, clockwise. (The letters themselves are made in the app.)
+{
+  const m = makeF3dSketches([{ name: "Labels", index: 0,
+    points: [pt("a", 0, 0), pt("b", 4, 0), pt("s", 1, 0), pt("e", -1, 0), pt("o", 0, 0, { connected: ["x"] })],
+    curves: [{ id: "l", type: "SketchLine", startSketchPoint: "a", endSketchPoint: "b" },
+      { id: "r", type: "SketchArc", startSketchPoint: "s", endSketchPoint: "e", centerSketchPoint: "o", geometry: { center: [0, 0, 0], radius: 1, referenceVector: [1, 0, 0], startAngle: 0, endAngle: Math.PI, normal: [0, 0, 1] } },
+      { id: "c", type: "SketchCircle", centerSketchPoint: "o", radius: 2, geometry: { center: [0, 0, 0], radius: 2 } }],
+    texts: [
+      { id: "t1", text: "ON", height: 0.5, definition: { _type: "AlongPathTextDefinition", path: { id: "l" }, horizontalAlignment: "CenterHorizontalAlignment", isAbovePath: true } },
+      { id: "t2", text: "UNDER", height: 0.3, definition: { _type: "AlongPathTextDefinition", path: { id: "r" }, isAbovePath: false } },
+      { id: "t3", text: "ROUND", height: 0.3, definition: { _type: "AlongPathTextDefinition", path: { id: "c" } }, _f3d: { pathStart: Math.PI / 2, pathClockwise: true } },
+    ] }], null);
+  const [t1, t2, t3] = m.sketches[0]?.pathTexts ?? [];
+  check("a text along a line: on it, from end to end, in the middle, 5 mm", t1?.text === "ON" && t1.size === 5 && t1.align === "center" && !t1.under && t1.path.length === 2 && nearV(t1.path[1], [40, 0]), JSON.stringify(t1));
+  check("along an arc: under it, from its start over its top to its end", !!t2 && t2.under && nearV(t2.path[0], [10, 0], 1e-6) && nearV(t2.path[24], [0, 10], 1e-6) && nearV(t2.path[48], [-10, 0], 1e-6), JSON.stringify(t2?.path.filter((_, i) => i % 24 === 0)));
+  check("along a circle: from where the file starts it (the top), clockwise", !!t3 && nearV(t3.path[0], [0, 20], 1e-6) && t3.path[1][0] > 0 && m.left.curves === 0, JSON.stringify([t3?.path.slice(0, 2), m.left]));
+}
+
 // Patterns: four circles round a point, their count the parameter n - ours, its copies the file's own (renamed as
 // ours are and tied to their originals), following n; three lines in a row, a count of its own.
 {

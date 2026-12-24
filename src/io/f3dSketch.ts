@@ -25,7 +25,7 @@ export interface F3dSketchJson {
   constraints?: { id?: string; type?: string; refs?: { entities?: string[] }; props?: F3dConstraintProps }[];
   dimensions?: { id?: string; type?: string; parameter?: F3dParam; textPosition?: number[]; refs?: { entities?: string[] }; props?: { orientation?: string } }[];
   /** Its texts: the words, their height (cm), where the text stands in the sketch (cm) and turned how far (radians). */
-  texts?: { id?: string; text?: string; height?: number; position?: number[]; angle?: number; definition?: { _type?: string; horizontalAlignment?: string } }[];
+  texts?: { id?: string; text?: string; height?: number; position?: number[]; angle?: number; definition?: { _type?: string; horizontalAlignment?: string; path?: { id?: string }; isAbovePath?: boolean }; _f3d?: { pathStart?: number; pathClockwise?: boolean } }[];
 }
 
 /** A constraint's own values (an offset's; a pattern's - its count and spread, each with its parameter). */
@@ -83,6 +83,8 @@ export interface MadeSketch {
   constraints: SketchConstraint[];
   /** Its texts, ours (in our font: the file's own is not here) - their curves added by `withF3dTexts`. */
   texts?: SketchText[];
+  /** Its texts along a curve: the words, their height, where on the curve, the curve's points, and under it or on it. */
+  pathTexts?: { id: string; text: string; size: number; align: "left" | "center" | "right"; path: Vec2[]; under: boolean }[];
   /** Its patterns: copies that follow a count (a variable's, when the file's count is a parameter's). */
   repeats?: SketchRepeat[];
 }
@@ -497,32 +499,77 @@ export function makeF3dSketches(sketches: F3dSketchJson[], parameters: F3dParame
   const made = sketches.filter((s) => s && typeof s === "object").map((s) => {
     const m = makeSketch(s, (n) => names.has(n), left);
     const path = (s.path ?? "").split("/").filter(Boolean);
-    const texts = textsOf(s, left);
-    return { ...m, name: [...path, m.name].join(" / "), ...(texts.length ? { texts } : {}) };
-  }).filter((s) => s.entities.length || s.texts?.length);
+    const { texts, pathTexts } = textsOf(s, left, m.entities);
+    return { ...m, name: [...path, m.name].join(" / "), ...(texts.length ? { texts } : {}), ...(pathTexts.length ? { pathTexts } : {}) };
+  }).filter((s) => s.entities.length || s.texts?.length || s.pathTexts?.length);
   const variables = variablesFor(parameters, made.flatMap((s) => [...s.constraints.flatMap((c) => (c.expr ? [c.expr] : [])), ...(s.repeats ?? []).map((r) => r.countExpr)]));
   return { sketches: made, variables, left };
 }
 
-/** A sketch's texts as ours: on a line, left, middle or right (a text along a curve is left out, counted). */
-function textsOf(s: F3dSketchJson, left: { curves: number }): SketchText[] {
+/**
+ * A sketch's texts as ours: on a line, left, middle or right; along one of its curves (a line, an arc, a circle - from
+ * where the file starts it, the way it goes - or a spline), on it or under it. One along a curve we have not is left
+ * out, counted.
+ */
+function textsOf(s: F3dSketchJson, left: { curves: number }, entities: SketchEntity[]): { texts: SketchText[]; pathTexts: NonNullable<MadeSketch["pathTexts"]> } {
   const out: SketchText[] = [];
+  const along: NonNullable<MadeSketch["pathTexts"]> = [];
   for (const [k, t] of (s.texts ?? []).entries()) {
     const at = t.position;
-    if (!t.text?.trim() || !(Number(t.height) > 0) || at?.length !== 3 || t.definition?._type === "AlongPathTextDefinition") {
+    const h = t.definition?.horizontalAlignment ?? "";
+    const align = /Center/.test(h) ? "center" : /Right/.test(h) ? "right" : "left";
+    if (t.text?.trim() && Number(t.height) > 0 && t.definition?._type === "AlongPathTextDefinition") {
+      const e = entities.find((x) => x.id === t.definition?.path?.id);
+      const path = e ? pathOf(e, t._f3d?.pathStart, !!t._f3d?.pathClockwise) : null;
+      if (!path) {
+        left.curves++;
+        continue;
+      }
+      along.push({ id: `f3dtp${k + 1}`, text: t.text, size: Number(t.height) * CM, align, path, under: t.definition.isAbovePath === false });
+      continue;
+    }
+    if (!t.text?.trim() || !(Number(t.height) > 0) || at?.length !== 3) {
       left.curves++;
       continue;
     }
-    const h = t.definition?.horizontalAlignment ?? "";
-    out.push({ id: `f3dtx${k + 1}`, text: t.text, font: "roboto", size: Number(t.height) * CM, align: /Center/.test(h) ? "center" : /Right/.test(h) ? "right" : "left", at: [at[0] * CM, at[1] * CM], angle: ((t.angle ?? 0) * 180) / Math.PI });
+    out.push({ id: `f3dtx${k + 1}`, text: t.text, font: "roboto", size: Number(t.height) * CM, align, at: [at[0] * CM, at[1] * CM], angle: ((t.angle ?? 0) * 180) / Math.PI });
   }
-  return out;
+  return { texts: out, pathTexts: along };
+}
+
+/** A curve of ours as a run of points along it, for a text to follow (a circle: from `start` radians, the way it goes). */
+function pathOf(e: SketchEntity, start = 0, clockwise = false): Vec2[] | null {
+  if (e.kind === "line") return [e.a, e.b];
+  if (e.kind === "spline") return e.points.length >= 2 ? e.points : null;
+  if (e.kind === "circle") {
+    const dir = clockwise ? -1 : 1;
+    return Array.from({ length: 97 }, (_, i) => [e.center[0] + e.radius * Math.cos(start + (dir * 2 * Math.PI * i) / 96), e.center[1] + e.radius * Math.sin(start + (dir * 2 * Math.PI * i) / 96)] as Vec2);
+  }
+  if (e.kind === "arc") {
+    // (Its circle through its three points; from its start, through its middle, to its end.)
+    const [a, m, b] = [e.a, e.m, e.b];
+    const d = 2 * (a[0] * (m[1] - b[1]) + m[0] * (b[1] - a[1]) + b[0] * (a[1] - m[1]));
+    if (Math.abs(d) < 1e-12) return [a, b];
+    const sq = (p: Vec2) => p[0] * p[0] + p[1] * p[1];
+    const c: Vec2 = [(sq(a) * (m[1] - b[1]) + sq(m) * (b[1] - a[1]) + sq(b) * (a[1] - m[1])) / d, (sq(a) * (b[0] - m[0]) + sq(m) * (a[0] - b[0]) + sq(b) * (m[0] - a[0])) / d];
+    const r = Math.hypot(a[0] - c[0], a[1] - c[1]);
+    const ang = (p: Vec2) => Math.atan2(p[1] - c[1], p[0] - c[0]);
+    const t0 = ang(a);
+    const wrap = (x: number) => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    const ccw = wrap(ang(m) - t0) < wrap(ang(b) - t0);
+    const sweep = ccw ? wrap(ang(b) - t0) : -wrap(t0 - ang(b));
+    return Array.from({ length: 49 }, (_, i) => [c[0] + r * Math.cos(t0 + (sweep * i) / 48), c[1] + r * Math.sin(t0 + (sweep * i) / 48)] as Vec2);
+  }
+  return null;
 }
 
 /** The curves of the sketches' texts, made in our font and added to each sketch's (an .f3d file's - see textsOf). */
 export async function withF3dTexts(made: MadeSketches): Promise<void> {
-  const { textItemEntities } = await import("../sketch/text");
-  for (const s of made.sketches) for (const t of s.texts ?? []) s.entities.push(...(await textItemEntities(t)));
+  const { textItemEntities, textEntities } = await import("../sketch/text");
+  for (const s of made.sketches) {
+    for (const t of s.texts ?? []) s.entities.push(...(await textItemEntities(t)));
+    for (const t of s.pathTexts ?? []) s.entities.push(...(await textEntities(t.text, [0, 0], t.size, 0, "roboto", t.align, t.path, { under: t.under }, t.id)));
+  }
 }
 
 export interface F3dParameters {
