@@ -292,10 +292,10 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
     // (The mouse's part only where there is a mouse; the keyboard's everywhere - a tablet may have one.)
     if (matchMedia("(any-pointer: fine)").matches) {
       const now = mousePreset(s.mouse);
-      host.append(heading("Mouse like in"));
+      host.append(heading("Mouse buttons"));
       for (const m of MOUSE_PRESETS) {
         // (Drawn again where it is shown: the gear's list, or the App settings window - there it stayed lit on the old one.)
-        const row = choiceRow(m.apps, now.id === m.id, () => (settings.set("mouse", m.id), refresh()));
+        const row = choiceRow(m.label, now.id === m.id, () => (settings.set("mouse", m.id), refresh()));
         row.title = m.text;
         host.append(row);
       }
@@ -791,7 +791,7 @@ export function setupRightColumn(ui: UI, view: Viewport, store: DocStore, onUnit
           keys.append(el("span", "", "Keyboard shortcuts"), el("span", "pop-value", "?"), el("span", "pop-chev", "›"));
           keys.addEventListener("click", () => void import("./commands").then((m) => m.showShortcuts()));
           return [
-            ...(matchMedia("(any-pointer: fine)").matches ? [go("Mouse", mousePreset(settings.value.mouse).apps.split(",")[0], "mouse")] : []),
+            ...(matchMedia("(any-pointer: fine)").matches ? [go("Mouse", mousePreset(settings.value.mouse).label.split(":")[0], "mouse")] : []),
             go("S Pen", "", "pen"),
             keys,
             // The radial menu (the S Pen's side button, S with a mouse): your own tools on it, edited on the wheel.

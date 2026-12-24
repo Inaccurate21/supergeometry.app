@@ -590,14 +590,15 @@ await item(109, "Ekran › Pokaż zmienne: znaczniki zmiennych na modelu; czy zo
 });
 
 // =============================================================================================== Sterowanie: mysz
+// (Changed 24.12, approved by the owner: the rows are "Układ 1…7" with what the buttons do - no other program's name.)
 const PRESETS = [
-  ["superGeometry", "default"],
-  ["Fusion", "fusion"],
-  ["SolidWorks", "solidworks"],
-  ["Creo", "creo"],
-  ["NX", "nx"],
-  ["CATIA", "catia"],
-  ["Rhino", "rhino"],
+  ["Układ 1", "default"],
+  ["Układ 2", "fusion"],
+  ["Układ 3", "solidworks"],
+  ["Układ 4", "creo"],
+  ["Układ 5", "nx"],
+  ["Układ 6", "catia"],
+  ["Układ 7", "rhino"],
 ];
 async function preset(name) {
   await settingsOn("Sterowanie");
@@ -606,7 +607,7 @@ async function preset(name) {
   await click(P(), P().locator(`${BODY} .choice-row`, { hasText: new RegExp(`^\\s*${name}`) }).first());
   await sleep(300);
 }
-await item(110, "Sterowanie › Mysz › Mysz jak w: siedem układów, każdy zaznaczony i opisany po polsku; wybrany zostaje", async () => {
+await item(110, "Sterowanie › Mysz › Przyciski myszy: siedem układów, każdy zaznaczony i opisany po polsku; wybrany zostaje", async () => {
   const notes = [];
   for (const [name, id] of PRESETS) {
     await preset(name);
@@ -622,8 +623,8 @@ await item(110, "Sterowanie › Mysz › Mysz jak w: siedem układów, każdy za
   const now = await P().locator(`${BODY} .pop-nav`, { hasText: /^\s*Mysz/ }).innerText();
   await click(P(), nav("Mysz"));
   const lit = await P().locator(`${BODY} .choice-row.active`).innerText();
-  check(lit.startsWith("Rhino"), `after a reload: ${lit}`);
-  return `each lit and kept as picked, its note Polish; Rhino after a reload (the row says "${now.replace(/\s+/g, " ")}"). ${notes.join("; ")}`;
+  check(lit.startsWith("Układ 7"), `after a reload: ${lit}`);
+  return `each lit and kept as picked, its note Polish; Układ 7 after a reload (the row says "${now.replace(/\s+/g, " ")}"). ${notes.join("; ")}`;
 });
 
 /** A drag on empty view with a button (and keys held): turned, moved or zoomed. */
@@ -655,21 +656,21 @@ async function tryPreset(name, expect) {
   }
   return got.join(", ");
 }
-await item(111, "Mysz jak w superGeometry, Onshape, Tinkercad: prawy obraca, środkowy przesuwa, Shift/Ctrl + prawy przesuwa", async () =>
-  tryPreset("superGeometry", [["prawy", "right", [], "turns"], ["środkowy", "middle", [], "moves"], ["Shift + prawy", "right", ["Shift"], "moves"], ["Ctrl + prawy", "right", ["Control"], "moves"]]));
-await item(112, "Mysz jak w Fusion…: Shift + środkowy obraca, środkowy przesuwa, Ctrl + Shift + środkowy przybliża", async () =>
-  tryPreset("Fusion", [["Shift + środkowy", "middle", ["Shift"], "turns"], ["środkowy", "middle", [], "moves"], ["Ctrl + Shift + środkowy", "middle", ["Control", "Shift"], "zooms"]]));
-await item(113, "Mysz jak w SolidWorks: środkowy obraca, Ctrl + środkowy przesuwa, Shift + środkowy przybliża", async () =>
-  tryPreset("SolidWorks", [["środkowy", "middle", [], "turns"], ["Ctrl + środkowy", "middle", ["Control"], "moves"], ["Shift + środkowy", "middle", ["Shift"], "zooms"]]));
-await item(114, "Mysz jak w Creo…: środkowy obraca, Shift + środkowy przesuwa, Ctrl + środkowy przybliża", async () =>
-  tryPreset("Creo", [["środkowy", "middle", [], "turns"], ["Shift + środkowy", "middle", ["Shift"], "moves"], ["Ctrl + środkowy", "middle", ["Control"], "zooms"]]));
-await item(115, "Mysz jak w NX: środkowy obraca, Shift + środkowy przesuwa, Ctrl + środkowy przybliża", async () =>
-  tryPreset("NX", [["środkowy", "middle", [], "turns"], ["Shift + środkowy", "middle", ["Shift"], "moves"], ["Ctrl + środkowy", "middle", ["Control"], "zooms"]]));
-await item(116, "Mysz jak w CATIA, FreeCAD: środkowy przesuwa, Ctrl + środkowy przybliża", async () =>
-  tryPreset("CATIA", [["środkowy", "middle", [], "moves"], ["Ctrl + środkowy", "middle", ["Control"], "zooms"]]));
-await item(117, "Mysz jak w Rhino: prawy obraca, Shift + prawy przesuwa, Ctrl + prawy przybliża; potem z powrotem superGeometry", async () => {
-  const r = await tryPreset("Rhino", [["prawy", "right", [], "turns"], ["Shift + prawy", "right", ["Shift"], "moves"], ["Ctrl + prawy", "right", ["Control"], "zooms"], ["środkowy", "middle", [], "moves"]]);
-  await preset("superGeometry");
+await item(111, "Mysz, układ 1: prawy obraca, środkowy przesuwa, Shift/Ctrl + prawy przesuwa", async () =>
+  tryPreset("Układ 1", [["prawy", "right", [], "turns"], ["środkowy", "middle", [], "moves"], ["Shift + prawy", "right", ["Shift"], "moves"], ["Ctrl + prawy", "right", ["Control"], "moves"]]));
+await item(112, "Mysz, układ 2: Shift + środkowy obraca, środkowy przesuwa, Ctrl + Shift + środkowy przybliża", async () =>
+  tryPreset("Układ 2", [["Shift + środkowy", "middle", ["Shift"], "turns"], ["środkowy", "middle", [], "moves"], ["Ctrl + Shift + środkowy", "middle", ["Control", "Shift"], "zooms"]]));
+await item(113, "Mysz, układ 3: środkowy obraca, Ctrl + środkowy przesuwa, Shift + środkowy przybliża", async () =>
+  tryPreset("Układ 3", [["środkowy", "middle", [], "turns"], ["Ctrl + środkowy", "middle", ["Control"], "moves"], ["Shift + środkowy", "middle", ["Shift"], "zooms"]]));
+await item(114, "Mysz, układ 4: środkowy obraca, Shift + środkowy przesuwa, Ctrl + środkowy przybliża", async () =>
+  tryPreset("Układ 4", [["środkowy", "middle", [], "turns"], ["Shift + środkowy", "middle", ["Shift"], "moves"], ["Ctrl + środkowy", "middle", ["Control"], "zooms"]]));
+await item(115, "Mysz, układ 5: środkowy obraca, Shift + środkowy przesuwa, Ctrl + środkowy przybliża", async () =>
+  tryPreset("Układ 5", [["środkowy", "middle", [], "turns"], ["Shift + środkowy", "middle", ["Shift"], "moves"], ["Ctrl + środkowy", "middle", ["Control"], "zooms"]]));
+await item(116, "Mysz, układ 6: środkowy przesuwa, Ctrl + środkowy przybliża", async () =>
+  tryPreset("Układ 6", [["środkowy", "middle", [], "moves"], ["Ctrl + środkowy", "middle", ["Control"], "zooms"]]));
+await item(117, "Mysz, układ 7: prawy obraca, Shift + prawy przesuwa, Ctrl + prawy przybliża; potem z powrotem układ 1", async () => {
+  const r = await tryPreset("Układ 7", [["prawy", "right", [], "turns"], ["Shift + prawy", "right", ["Shift"], "moves"], ["Ctrl + prawy", "right", ["Control"], "zooms"], ["środkowy", "middle", [], "moves"]]);
+  await preset("Układ 1");
   await closeSettings();
   return r;
 });

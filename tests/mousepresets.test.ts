@@ -22,13 +22,14 @@ const want: Record<string, Record<string, string | null>> = {
 check("a preset for each way", MOUSE_PRESETS.map((m) => m.id).sort().join() === Object.keys(want).sort().join(), MOUSE_PRESETS.map((m) => m.id).join());
 for (const [id, presses] of Object.entries(want)) {
   const got = Object.fromEntries(Object.keys(presses).map((k) => [k, press(id, k)]));
-  check(`${mousePreset(id).apps}: ${Object.entries(presses).map(([k, v]) => `${k} ${v}`).join(", ")}`, JSON.stringify(got) === JSON.stringify(presses), JSON.stringify(got) === JSON.stringify(presses) ? "" : JSON.stringify(got));
+  check(`${mousePreset(id).label} - ${Object.entries(presses).map(([k, v]) => `${k} ${v}`).join(", ")}`, JSON.stringify(got) === JSON.stringify(presses), JSON.stringify(got) === JSON.stringify(presses) ? "" : JSON.stringify(got));
 }
 // Buttons held together (bit 1 left, 2 right, 4 middle).
 check("NX: middle + right moves, middle + left zooms, middle alone nothing more", mouseChord("nx", 4 | 2) === "pan" && mouseChord("nx", 4 | 1) === "zoom" && mouseChord("nx", 4) === null);
 check("CATIA, FreeCAD: middle + left or right turns", mouseChord("catia", 4 | 1) === "orbit" && mouseChord("catia", 4 | 2) === "orbit" && mouseChord("catia", 4) === null && mouseChord("catia", 2) === null);
 check("the others have no buttons held together", ["default", "fusion", "solidworks", "creo", "rhino"].every((id) => mouseChord(id, 7) === null));
 check("a setting not known (an older one) is the app's own way", mousePreset("shiftMiddle").id === "default" && press("whatever", "m") === "pan");
-check("every preset says what it does, and names its programs", MOUSE_PRESETS.every((m) => m.text.length > 20 && m.apps.length > 1));
+// (Changed 24.12, approved by the owner: the rows say what the buttons do, "Style n: …", and name no other program.)
+check("every preset says what it does, its row \"Style n: …\" in order, no other program named", MOUSE_PRESETS.every((m, i) => m.text.length > 20 && m.label.startsWith(`Style ${i + 1}: `) && !/Fusion|SolidWorks|Onshape|Creo|CATIA|Rhino|Blender|Inventor|AutoCAD|NX\b/.test(m.label + m.text)), MOUSE_PRESETS.map((m) => m.label));
 console.log(failed ? `${failed} FAILED` : "all passed");
 process.exit(failed ? 1 : 0);

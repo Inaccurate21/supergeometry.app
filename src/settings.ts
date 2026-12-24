@@ -340,8 +340,8 @@ export type MouseNav = "orbit" | "pan" | "zoom";
  */
 export interface MousePreset {
   id: string;
-  /** The programs that work this way (the row in Settings). */
-  apps: string;
+  /** Its row in Settings: "Style n:" and what the buttons do (the short name is the part before the colon). */
+  label: string;
   /** What it does, in words. */
   text: string;
   middle: { plain: MouseNav; shift?: MouseNav; ctrl?: MouseNav; both?: MouseNav };
@@ -350,42 +350,42 @@ export interface MousePreset {
 }
 
 /**
- * The presets. Each as its program's own
- * help gives it (2026-11); programs that work the same way share a row. The wheel's way round is its own switch
+ * The presets, named by what their buttons do (no other program's name in the app). Each as a common way of working
+ * gives it (2026-11); ways that work the same share a row. The wheel's way round is its own switch
  * (programs differ, and each lets it be turned over).
  */
 export const MOUSE_PRESETS: MousePreset[] = [
   {
     id: "default",
-    apps: "superGeometry, Onshape, Tinkercad",
+    label: "Style 1: right turns, middle moves",
     text: "Right drag turns the view. Middle drag moves it (also Shift or Ctrl + right drag).",
     middle: { plain: "pan" },
     right: { shift: "pan", ctrl: "pan" },
   },
   {
     id: "fusion",
-    apps: "Fusion, Inventor, Revit, AutoCAD",
+    label: "Style 2: Shift + middle turns, middle moves",
     text: "Shift + middle drag turns the view. Middle drag moves it. Ctrl + Shift + middle drag zooms.",
     middle: { plain: "pan", shift: "orbit", both: "zoom" },
     right: { shift: "pan" },
   },
   {
     id: "solidworks",
-    apps: "SolidWorks",
+    label: "Style 3: middle turns, Ctrl + middle moves",
     text: "Middle drag turns the view. Ctrl + middle drag moves it. Shift + middle drag zooms.",
     middle: { plain: "orbit", ctrl: "pan", shift: "zoom" },
     right: { shift: "pan" },
   },
   {
     id: "creo",
-    apps: "Creo, Solid Edge, Blender, SketchUp",
+    label: "Style 4: middle turns, Shift + middle moves",
     text: "Middle drag turns the view. Shift + middle drag moves it. Ctrl + middle drag zooms.",
     middle: { plain: "orbit", shift: "pan", ctrl: "zoom" },
     right: { shift: "pan" },
   },
   {
     id: "nx",
-    apps: "NX",
+    label: "Style 5: middle turns, middle + right moves",
     text: "Middle drag turns the view. Middle + right drag (or Shift + middle) moves it. Middle + left drag (or Ctrl + middle) zooms.",
     middle: { plain: "orbit", shift: "pan", ctrl: "zoom" },
     right: { shift: "pan" },
@@ -393,7 +393,7 @@ export const MOUSE_PRESETS: MousePreset[] = [
   },
   {
     id: "catia",
-    apps: "CATIA, FreeCAD",
+    label: "Style 6: middle moves, middle + left turns",
     text: "Middle drag moves the view. Hold the middle button and press the left or right one too: the drag turns it. Ctrl + middle drag zooms.",
     middle: { plain: "pan", ctrl: "zoom" },
     right: { shift: "pan" },
@@ -401,7 +401,7 @@ export const MOUSE_PRESETS: MousePreset[] = [
   },
   {
     id: "rhino",
-    apps: "Rhino",
+    label: "Style 7: right turns, Shift + right moves",
     text: "Right drag turns the view. Shift + right drag moves it. Ctrl + right drag zooms. Middle drag moves it too.",
     middle: { plain: "pan" },
     right: { shift: "pan", ctrl: "zoom" },

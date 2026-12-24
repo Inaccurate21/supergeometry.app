@@ -513,6 +513,12 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 
 > 14.12: punkty 23, 26, 27, 28 przekazane agentowi – ZADANIE-DLA-AGENTA-2.md; potem testy wszystkich narzędzi partiami po 50 – ZADANIE-TESTY-NARZEDZI.md (postęp w TESTY-NARZEDZI.md).
 
+## Bez nazw innych programów w ustawieniach myszy (właściciel 24.12: „Tak”)
+- [x] Ustawienia › Sterowanie › Mysz: układy przycisków nazwane „Układ 1…7” z opisem, co robią przyciski (np. „Układ 2:
+      Shift + środkowy obraca, środkowy przesuwa”), nagłówek „Przyciski myszy”; pomoc „Poruszanie się” bez listy
+      programów. Działanie układów bez zmian (zapisane ustawienie to dalej ten sam identyfikator). Testy:
+      mousepresets 13/13, settings-03 poz. 110–117 8/8 (zmienione celowo: szukały nazw programów).
+
 ## Testy w przeglądarce po poprawkach 21.12 (22.12.2026)
 - Wyniki: settings-03b 18/18; 2d-10 41/41; 2d-12 21/21; sketch-08 47/47; settings-03 47/51; sketch-07 49/52; sketch-09 13/21.
 - Naprawione od razu: nagłówek listy w szkicu po angielsku („DRAW › LINE”, poz. 427–437) oraz opis lotu ze skrótem w ustawieniach myszy (poz. 110, 121). Po poprawce przechodzą.
