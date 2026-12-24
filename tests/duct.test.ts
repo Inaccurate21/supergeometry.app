@@ -2,7 +2,7 @@
 // (laminar) flow against the textbook pressure gradient (square duct: f·Re = 56.91; round pipe: Hagen–Poiseuille,
 // 32 ν U / D²), the walls where the surface is doing better than the cubes' steps on the round pipe; the air through
 // an orifice: as much out as in, fastest in the hole; an opening not picked found; a fan in a duct running where its
-// curve meets the duct's resistance. Real air in a round pipe against Blasius with the law of the wall; spinning blades against Euler's turbine rule.
+// curve meets the duct's resistance. Real air in a round pipe against Blasius with the law of the wall; spinning blades against Euler's turbine rule; a fan from its blades against the fan laws.
 import { AIR } from "../src/analysis/airflow";
 import { boxGrid, fanOnFace, solveDuct, type Opening } from "../src/analysis/duct";
 import { check, done } from "./kit";
@@ -270,6 +270,34 @@ const tau = 0.8, nu = (tau - 0.5) / 3, UL = 0.02;
   check(`spinning blades: the swirl said (${a.fan!.swirl?.toFixed(2)} m/s past the fan), slowed by the walls down the pipe (${far.toExponential(2)})`, (a.fan!.swirl ?? 0) > 0.1 && far > 0 && far < 0.8 * near);
   const b = spin(-3000);
   check(`spinning blades the other way: the air round the other way (${roundAt(b, 6).toExponential(2)})`, Math.abs(roundAt(b, 6) + near) < 0.02 * Math.abs(near));
+}
+
+// 8. A fan worked out from its blades (count, angle, chord, hub) in the same pipe, real air: the fan laws - twice the
+// speed, twice the flow and four times the pressure; more blades, more flow; blades set flat push next to nothing.
+{
+  const L = 40, ri = 6, ro = 8, c = 8;
+  const pipe = roundTube(L, ri, ro, c);
+  const ring = (x: number): number[] => {
+    const t: number[] = [];
+    for (let k = 0; k < 64; k++) {
+      const a = (2 * Math.PI * k) / 64, b = (2 * Math.PI * (k + 1)) / 64;
+      t.push(x, c + ro * Math.cos(a), c + ro * Math.sin(a), x, c + ro * Math.cos(b), c + ro * Math.sin(b), x, c + ri * Math.cos(a), c + ri * Math.sin(a));
+    }
+    return t;
+  };
+  const g = boxGrid(pipe.positions, 40);
+  const at = fanOnFace({ tris: ring(0), normal: [-1, 0, 0] });
+  const ops: Opening[] = [
+    { tris: ring(0), normal: [-1, 0, 0], role: "open" },
+    { tris: ring(L), normal: [1, 0, 0], role: "open" },
+  ];
+  const run = (rpm: number, count: number, pitch: number) =>
+    solveDuct(g, [pipe], ops, { real: true, fan: { center: at.center, axis: at.axis, diameter: 12, rpm, blades: { count, pitch, chord: 3, hub: 4 } } }).fan!;
+  const a = run(10000, 5, 25), b = run(20000, 5, 25), few = run(10000, 3, 25), flat = run(10000, 5, 0);
+  check(`fan from blades: ${a.flow.toFixed(3)} m³/h at ${a.pressure.toFixed(2)} Pa (10 000 rpm, 5 blades at 25°) - it blows`, a.flow > 0.02 && a.pressure > 0.1);
+  check(`fan from blades, twice the speed: flow × ${(b.flow / a.flow).toFixed(2)} (2), pressure × ${(b.pressure / a.pressure).toFixed(2)} (4)`, Math.abs(b.flow / a.flow - 2) < 0.1 && Math.abs(b.pressure / a.pressure - 4) < 0.4);
+  check(`fan from blades: 3 blades ${few.flow.toFixed(3)} m³/h, under 5 blades'`, few.flow < 0.9 * a.flow && few.flow > 0);
+  check(`fan from blades set flat: ${flat.flow.toFixed(4)} m³/h - next to nothing`, Math.abs(flat.flow) < 0.1 * a.flow);
 }
 
 done();

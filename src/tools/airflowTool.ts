@@ -69,6 +69,15 @@ export class AirflowTool implements Tool {
   private fanD = 0;
   private fanOut = false;
   private fanRpm = 0;
+  private fanKind: "curve" | "blades" = "curve";
+  /** Real air in the part: chosen, or a fan from its blades (always in real air). */
+  private get realUsed(): boolean {
+    return this.real || (!!this.fanAt && this.fanKind === "blades");
+  }
+  private bladeCount = 5;
+  private bladePitch = 25;
+  private bladeChord = 0;
+  private bladeHub = 0;
   private fanBack = false;
   // The work.
   private worker: Worker | null = null;
@@ -163,11 +172,21 @@ export class AirflowTool implements Tool {
       );
       if (this.fanAt)
         items.push(
-          { type: "number", label: "Fan: flow with nothing in the way (m³/h)", value: this.fanQ, kind: "number", min: 0.01, onInput: (v) => (this.fanQ = v) },
-          { type: "number", label: "Fan: pressure with the way shut (Pa)", value: this.fanP, kind: "number", min: 0.01, onInput: (v) => (this.fanP = v) },
+          { type: "choice", label: "The fan given by", options: [{ id: "curve", label: "Its curve (flow, pressure)" }, { id: "blades", label: "Its blades" }], value: this.fanKind, onChange: (v) => ((this.fanKind = v as "curve"), this.show()) },
+          ...(this.fanKind === "curve"
+            ? ([
+                { type: "number", label: "Fan: flow with nothing in the way (m³/h)", value: this.fanQ, kind: "number", min: 0.01, onInput: (v: number) => (this.fanQ = v) },
+                { type: "number", label: "Fan: pressure with the way shut (Pa)", value: this.fanP, kind: "number", min: 0.01, onInput: (v: number) => (this.fanP = v) },
+              ] as const)
+            : ([
+                { type: "number", label: "Blades: how many", value: this.bladeCount, kind: "number", min: 1, onInput: (v: number) => (this.bladeCount = Math.max(1, Math.round(v))) },
+                { type: "number", label: "Blades: angle at the tip (°, from the turning plane)", value: this.bladePitch, kind: "number", min: 0, onInput: (v: number) => (this.bladePitch = v) },
+                { type: "number", label: "Blades: width (mm; 0: a quarter of the radius)", value: this.bladeChord, kind: "number", min: 0, onInput: (v: number) => (this.bladeChord = v) },
+                { type: "number", label: "Hub diameter (mm; 0: a third of the fan's)", value: this.bladeHub, kind: "number", min: 0, onInput: (v: number) => (this.bladeHub = v) },
+              ] as const)),
           { type: "number", label: "Fan diameter (mm)", value: this.fanD, kind: "number", min: 0.1, onInput: (v) => (this.fanD = v) },
           { type: "toggle", label: "The fan blows out", value: this.fanOut, onChange: (v) => (this.fanOut = v) },
-          { type: "number", label: "Fan: blade speed (rpm; 0: the air is only pushed, not turned)", value: this.fanRpm, kind: "number", min: 0, onInput: (v) => (this.fanRpm = v) },
+          { type: "number", label: this.fanKind === "blades" ? "Fan: blade speed (rpm)" : "Fan: blade speed (rpm; 0: the air is only pushed, not turned)", value: this.fanRpm, kind: "number", min: 0, onInput: (v) => (this.fanRpm = v) },
           { type: "toggle", label: "The blades turn the other way", value: this.fanBack, onChange: (v) => (this.fanBack = v) },
         );
       else
@@ -235,7 +254,7 @@ export class AirflowTool implements Tool {
     const v = (x: number) => (Math.abs(x) < 0.01 ? x.toExponential(2) : x.toFixed(2));
     const word = { in: "Inlet", out: "Outlet", open: "Opening" } as const;
     const lines: string[] = [];
-    if (r.fan) lines.push(`${tr("The fan runs at")} ${v(r.fan.flow)} m³/h · ${v(r.fan.pressure)} Pa${r.fan.swirl !== undefined ? ` · ${tr("the air goes round past it at")} ${v(r.fan.swirl)} m/s${this.real ? "" : ` (${tr("thick air slows the swirl down at once and costs flow: switch on real air for spinning blades")})`}` : ""}`);
+    if (r.fan) lines.push(`${tr("The fan runs at")} ${v(r.fan.flow)} m³/h · ${v(r.fan.pressure)} Pa${r.fan.swirl !== undefined ? ` · ${tr("the air goes round past it at")} ${v(r.fan.swirl)} m/s${this.realUsed ? "" : ` (${tr("thick air slows the swirl down at once and costs flow: switch on real air for spinning blades")})`}` : ""}`);
     else lines.push(`${tr("Pressure drop inlet → outlet")} ${v(r.drop)} Pa`);
     const n: Record<string, number> = {};
     for (const o of r.openings) {
@@ -244,7 +263,7 @@ export class AirflowTool implements Tool {
       lines.push(`${tr(word[o.role])} ${n[o.role]}: ${v(Math.abs(o.speed))} m/s ${way} · ${v(Math.abs(o.flow))} m³/h · ${(o.area / 100).toFixed(2)} cm²`);
     }
     lines.push(`${tr("Fastest")} ${v(r.fastest.speed)} m/s ${tr("at")} (${r.fastest.at.map((x) => x.toFixed(1)).join(", ")}) mm - ${tr("where the air is choked")}`);
-    lines.push(`${tr("grid")} ${r.dims.join("×")} (${r.grid.h.toFixed(2)} mm) · Re ≈ ${Math.round(r.re)} (${tr("real air")} ≈ ${Math.round(r.reReal)})${this.real ? ` · ${r.across >= 8 ? tr("real air with the law of the wall: the pressure drop within about 20% (checked on a straight pipe)") : tr("real air: too few cubes across the opening for the law of the wall (8 or more) - make the grid finer")}` : ` · ${tr("thick steady air: the pressure drop is an estimate")}`}`);
+    lines.push(`${tr("grid")} ${r.dims.join("×")} (${r.grid.h.toFixed(2)} mm) · Re ≈ ${Math.round(r.re)} (${tr("real air")} ≈ ${Math.round(r.reReal)})${this.realUsed ? ` · ${r.across >= 8 ? tr("real air with the law of the wall: the pressure drop within about 20% (checked on a straight pipe)") : tr("real air: too few cubes across the opening for the law of the wall (8 or more) - make the grid finer")}` : ` · ${tr("thick steady air: the pressure drop is an estimate")}`}`);
     return lines;
   }
 
@@ -267,9 +286,13 @@ export class AirflowTool implements Tool {
         if (!f) return this.app.ui.toast("Tap the face of the opening the fan sits in", "error");
         const at = fanOnFace(f);
         const s = this.fanOut ? -1 : 1;
-        fan = { center: at.center, axis: [at.axis[0] * s, at.axis[1] * s, at.axis[2] * s], diameter: this.fanD || at.diameter, q0: this.fanQ, p0: this.fanP, ...(this.fanRpm > 0 ? { rpm: this.fanBack ? -this.fanRpm : this.fanRpm } : {}) };
+        const diameter = this.fanD || at.diameter;
+        if (this.fanKind === "blades" && !(this.fanRpm > 0)) return this.app.ui.toast("Set the blades' speed (rpm)", "error");
+        const blades = this.fanKind === "blades" ? { count: this.bladeCount, pitch: this.bladePitch, chord: this.bladeChord || diameter / 8, hub: this.bladeHub || diameter / 3 } : undefined;
+        fan = { center: at.center, axis: [at.axis[0] * s, at.axis[1] * s, at.axis[2] * s], diameter, ...(blades ? { blades } : { q0: this.fanQ, p0: this.fanP }), ...(this.fanRpm > 0 ? { rpm: this.fanBack ? -this.fanRpm : this.fanRpm } : {}) };
       }
-      job = { mode: "duct", meshes, n: Number(this.ductCells), openings, fan, real: this.real, ...(fan ? {} : this.letIn === "speed" ? { speed: this.speed } : { flow: this.flow }) };
+      // (A fan from its blades always in real air: its blades' lift and drag are real air's.)
+      job = { mode: "duct", meshes, n: Number(this.ductCells), openings, fan, real: this.real || !!fan?.blades, ...(fan ? {} : this.letIn === "speed" ? { speed: this.speed } : { flow: this.flow }) };
     }
     this.worker?.terminate();
     const w = new Worker(new URL("../analysis/airflowWorker.ts", import.meta.url), { type: "module" });

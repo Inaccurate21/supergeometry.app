@@ -4,7 +4,8 @@
  *    the outlet; Dmuchnij at 10 m/s: the pressure drop, the inlet at about 10 m/s, as much out as in, lines drawn;
  * 2. smoke switched on: specks drawn, and they move;
  * 3. a fan on the bottom opening (both rings now open to the room): it runs at a flow under its free flow and a
- *    pressure under its most; with the blades spinning at 3000 rpm, how fast the air goes round past it said;
+ *    pressure under its most; with the blades spinning at 3000 rpm, how fast the air goes round past it said; then
+ *    the fan given by its blades instead of its curve: it runs;
  * 4. round the bodies again, the wind at a 10° angle of attack: the lift and the side force said (the frame is askew);
  * 5. a finer grid round the bodies: said in the card, the drag coefficient in range.
  * The app is read from the page (read only); taps and typing are real.
@@ -153,7 +154,22 @@ await t.step(3, "A fan on the bottom opening: its working point under its free f
   const c2 = await card();
   const sw = num(c2, /wiruje z prędkością ([\d.,e+-]+) m\/s/);
   check(sw > 0 && sw < 20, `the air goes round past the fan at ${sw} m/s`);
-  return c.replace(/\n/g, " | ") + " || " + c2.replace(/\n/g, " | ");
+  // A fan from its blades: picked, 5 blades at 25° by default, the 3000 rpm kept - blown again.
+  // (A choice on the bar shows what it is set to; tapped, its options open.)
+  if (!(await P.locator("button:visible").filter({ hasText: /^\s*Łopatki\s*$/ }).count())) await click(P, btn(/Charakterystykę/));
+  await sleep(300);
+  await click(P, btn(/^\s*Łopatki\s*$/));
+  await sleep(400);
+  const bf = await P.evaluate(() => [...document.querySelectorAll(".field-label")].map((e) => e.textContent.trim()));
+  check(bf.some((f) => /Łopatki: liczba/.test(f)) && !bf.some((f) => /wydajność bez oporu/.test(f)), `blade fields instead of the curve's: ${JSON.stringify(bf)}`);
+  await click(P, btn(/^\s*Dmuchnij ponownie\s*$/));
+  await P.waitForFunction(() => /Liczenie/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
+  await P.waitForFunction(() => /Wentylator pracuje przy/.test(document.body.innerText) && !/Liczenie/.test(document.body.innerText), null, { timeout: 240000 });
+  await sleep(800);
+  const c3 = await card();
+  const q3 = num(c3, /Wentylator pracuje przy ([\d.,e+-]+) m³\/h/);
+  check(q3 > 0 && c3 !== c2, `the fan from its blades runs at ${q3} m³/h`);
+  return c.replace(/\n/g, " | ") + " || " + c2.replace(/\n/g, " | ") + " || " + c3.replace(/\n/g, " | ");
 });
 
 await t.step(4, "Round the bodies, the wind at 10° angle of attack: lift and side force said", async () => {

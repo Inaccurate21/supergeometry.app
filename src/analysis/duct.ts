@@ -25,10 +25,14 @@ export interface Fan {
   axis: Vec3;
   /** Diameter (mm). */
   diameter: number;
-  /** Flow with nothing in the way (m³/h). */
-  q0: number;
+  /** Flow with nothing in the way (m³/h; its curve - not needed with `blades`). */
+  q0?: number;
   /** Pressure with the way shut (Pa). */
-  p0: number;
+  p0?: number;
+  /** Worked out from its blades instead of a curve (needs `rpm`): how many, their angle at the tip from the turning
+   *  plane (degrees; nearer the middle steeper, as a propeller's of even pitch), their width (chord, mm) and the hub's
+   *  diameter (mm, no blade inside it). */
+  blades?: { count: number; pitch: number; chord: number; hub: number };
   /** Spinning blades: turns a minute, right-handed round `axis` (negative: the other way). 0 or none: the fan only
    *  pushes along its axis (a disc). */
   rpm?: number;
@@ -133,6 +137,8 @@ export interface DuctSetup {
   fanDir?: Vec3;
   /** Per fan cube the way round its axis over its radius (cubes; spinning blades). */
   fanRound?: Float32Array;
+  /** A fan from its blades: per fan cube the way it turns, radius, blade angle and the blades' share (see solveLattice). */
+  fanBlades?: { round: Float32Array; r: Float32Array; beta: Float32Array; share: Float32Array };
   fanThick: number;
 }
 
@@ -296,6 +302,30 @@ export function ductSetup(grid: Grid, meshes: Meshes, openings: Opening[], fan?:
       });
       out.fanRound = round;
     }
+    if (fan.blades) {
+      if (!fan.rpm) throw new Error("a fan from its blades needs its speed (rpm)");
+      const R = fan.diameter / 2 / grid.h, hub = fan.blades.hub / 2 / grid.h;
+      const tanTip = Math.tan((Math.min(80, Math.max(-80, fan.blades.pitch)) * Math.PI) / 180);
+      const sg = Math.sign(fan.rpm);
+      const round = new Float32Array(3 * cells.length), rr = new Float32Array(cells.length);
+      const beta = new Float32Array(cells.length), share = new Float32Array(cells.length);
+      cells.forEach((i, k) => {
+        const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
+        const p = toWorld(grid, [x + 0.5, y + 0.5, z + 0.5]);
+        const d: Vec3 = [p[0] - fan.center[0], p[1] - fan.center[1], p[2] - fan.center[2]];
+        const a = dot(d, ax);
+        const rv: Vec3 = [(d[0] - a * ax[0]) / grid.h, (d[1] - a * ax[1]) / grid.h, (d[2] - a * ax[2]) / grid.h];
+        const r = Math.hypot(rv[0], rv[1], rv[2]);
+        if (r < Math.max(hub, 0.5)) return;
+        round[3 * k] = (sg * (ax[1] * rv[2] - ax[2] * rv[1])) / r;
+        round[3 * k + 1] = (sg * (ax[2] * rv[0] - ax[0] * rv[2])) / r;
+        round[3 * k + 2] = (sg * (ax[0] * rv[1] - ax[1] * rv[0])) / r;
+        rr[k] = r;
+        beta[k] = Math.atan((R * tanTip) / r);
+        share[k] = (fan.blades!.count * (fan.blades!.chord / grid.h)) / (2 * Math.PI * r * out.fanThick);
+      });
+      out.fanBlades = { round, r: rr, beta, share };
+    }
     // In grid terms (identity frame: as it is).
     out.fanDir = ax;
   }
@@ -370,14 +400,19 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
   const areas = set.openings.map(faceCells);
   let vref: number;
   let fanLat: { force: (flux: number) => number; flux0: number; p0: number } | undefined;
-  if (opt.fan) {
+  if (opt.fan?.blades) {
+    // From its blades: the reference speed a share of the tips' (the air through a fan goes some way below them).
+    vref = ((Math.abs(opt.fan.rpm!) * 2 * Math.PI) / 60) * (opt.fan.diameter / 2) * 1e-3 * 0.35;
+    fanLat = { flux0: 0, p0: 0, force: () => 0 };
+  } else if (opt.fan) {
+    if (!(opt.fan.q0! > 0 && opt.fan.p0! > 0)) throw new Error("set the fan's free flow and its most pressure");
     const nf = set.fanCells!.length / set.fanThick;
     // Its free flow through the cubes it fills (q0 when nothing is in the way, whatever the grid makes of its disc).
-    const vfree = opt.fan.q0 / 3600 / (nf * h * h * 1e-6);
+    const vfree = opt.fan.q0! / 3600 / (nf * h * h * 1e-6);
     // The reference speed: the most the air can go through it - no faster than its free flow, nor than its whole
     // pressure turned to speed (½ρv² = p0). The air then runs at a good share of the lattice's speed, never past it.
-    vref = Math.min(vfree, Math.sqrt((2 * opt.fan.p0) / AIR));
-    const p0 = (opt.fan.p0 / (AIR * vref * vref)) * ul * ul;
+    vref = Math.min(vfree, Math.sqrt((2 * opt.fan.p0!) / AIR));
+    const p0 = (opt.fan.p0! / (AIR * vref * vref)) * ul * ul;
     const flux0 = ul * nf * (vfree / vref);
     fanLat = { flux0, p0, force: (flux) => (p0 * Math.max(-0.5, 1 - flux / flux0)) / set.fanThick };
   } else {
@@ -412,7 +447,11 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
   };
   // Spinning blades: the way round over ω r, ω in the lattice's time (a step is h / vref × the lattice speed).
   let swirl: Float32Array | undefined;
-  if (set.fanRound && opt.fan?.rpm) {
+  let bladesLat: NonNullable<NonNullable<Parameters<typeof solveLattice>[0]["fan"]>["blades"]> | undefined;
+  if (set.fanBlades && opt.fan?.rpm) {
+    const wLat = ((Math.abs(opt.fan.rpm) * 2 * Math.PI) / 60) * ((h * 1e-3 * ul) / vref);
+    bladesLat = { ...set.fanBlades, omega: wLat };
+  } else if (set.fanRound && opt.fan?.rpm) {
     const wLat = ((Math.abs(opt.fan.rpm) * 2 * Math.PI) / 60) * ((h * 1e-3 * ul) / vref);
     swirl = set.fanRound.map((v) => v / wLat);
   }
@@ -426,7 +465,7 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
     regular: !!opt.real,
     walls,
     ...(law ? { wallDist: wallDistances(grid.dims, kind), mix2: mixingLengths(grid.dims, kind, 0.07 * widthCells) } : {}),
-    fan: set.fanCells && fanLat ? { cells: set.fanCells, dir: set.fanDir!, thick: set.fanThick, force: fanLat.force, swirl } : undefined,
+    fan: set.fanCells && fanLat ? { cells: set.fanCells, dir: set.fanDir!, thick: set.fanThick, force: fanLat.force, swirl, blades: bladesLat } : undefined,
     settle: opt.fan ? undefined : settle,
     progress: opt.progress,
   });

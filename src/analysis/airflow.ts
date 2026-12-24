@@ -228,6 +228,11 @@ export interface LatticeInput {
      *  The blades turn the air as they push it: by Euler's turbine rule c_θ = Δp / (ρ ω r), so a push across of
      *  the push along × the axial speed / (ω r). */
     swirl?: Float32Array;
+    /** A fan worked out from its blades (in place of `force`'s curve): per fan cube the way round in the turning
+     *  direction (3 each), its radius (cubes), the blades' angle there (rad, from the turning plane), and
+     *  count × chord / (2π r × thick) - the blades' share of the ring the cube sits in; ω (rad per step). Each cube
+     *  is pushed by the lift and drag of the blades' section going through the air at its speed (blade elements). */
+    blades?: { round: Float32Array; r: Float32Array; beta: Float32Array; share: Float32Array; omega: number };
   };
   /** Forces on the solid counted over this last share of the steps (0: not counted). */
   tail?: number;
@@ -440,6 +445,7 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
   const fanMask = inp.fan ? new Int32Array(N) : null;
   if (inp.fan && fanMask) inp.fan.cells.forEach((c, k) => (fanMask[c] = k + 1));
   const swirl = inp.fan?.swirl;
+  const blades = inp.fan?.blades;
   const perLayer = inp.fan ? inp.fan.cells.length / inp.fan.thick : 1;
   let fanF = 0;
   let fanFlux = 0;
@@ -458,6 +464,7 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
     const k = s >= ramp ? 1 : Math.sin(((s / ramp) * Math.PI) / 2) ** 2;
     let fx = 0, fy = 0, fz = 0;
     let fanAcc = 0;
+    let bladeAx = 0;
     const fd = inp.fan?.dir;
     const Fx = fd ? fanF * fd[0] : 0, Fy = fd ? fanF * fd[1] : 0, Fz = fd ? fanF * fd[2] : 0;
     // (The axial speed through the fan: its last flux over its cubes in a layer.)
@@ -530,7 +537,30 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
           const fk = fanMask !== null ? fanMask[i] - 1 : -1;
           const pushed = fk >= 0;
           let Fxi = Fx, Fyi = Fy, Fzi = Fz;
-          if (pushed) {
+          if (pushed && blades) {
+            // The blade's section meets the air at its own speed round less the air's: the angle of attack is the
+            // blade's angle less the way the air comes at it. Lift across that way (thin wing: 2π α up to the stall
+            // at 12°, a flat plate's past it), drag along it; the air gets the opposite of what the blade feels.
+            const fd0 = inp.fan!.dir;
+            const tx = blades.round[3 * fk], ty = blades.round[3 * fk + 1], tz = blades.round[3 * fk + 2];
+            const ua = ux * fd0[0] + uy * fd0[1] + uz * fd0[2];
+            const wt = blades.omega * blades.r[fk] - (ux * tx + uy * ty + uz * tz);
+            const phi = Math.atan2(ua, wt);
+            const al = blades.beta[fk] - phi;
+            const aa = Math.abs(al);
+            const cl = aa < 0.21 ? 2 * Math.PI * al : Math.sign(al) * 1.1 * Math.abs(Math.sin(2 * al)) * (aa < Math.PI / 2 ? 1 : -1);
+            const cd = 0.02 + 1.8 * Math.sin(al) ** 2;
+            const q = 0.5 * rho * (ua * ua + wt * wt) * blades.share[fk] * k;
+            const fa = q * (cl * Math.cos(phi) - cd * Math.sin(phi));
+            const ft = q * (cl * Math.sin(phi) + cd * Math.cos(phi));
+            Fxi = fa * fd0[0] + ft * tx;
+            Fyi = fa * fd0[1] + ft * ty;
+            Fzi = fa * fd0[2] + ft * tz;
+            bladeAx += fa;
+            ux += Fxi / (2 * rho);
+            uy += Fyi / (2 * rho);
+            uz += Fzi / (2 * rho);
+          } else if (pushed) {
             if (swirl) {
               // Spinning blades: the push round the axis (at most as big as the push along it).
               const t = Math.min(1, uAx * Math.hypot(swirl[3 * fk], swirl[3 * fk + 1], swirl[3 * fk + 2])) * fanF;
@@ -707,7 +737,9 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
     if (inp.fan) {
       fanFlux = fanAcc / inp.fan.thick;
       // (Eased towards the push its flux asks for: the fan's curve and the flow settle together, without swinging.)
-      fanF += 0.05 * (inp.fan.force(fanFlux) * k - fanF);
+      // (From blades: the mean push along the axis per fan cube, for what it lifts.)
+      if (blades) fanF = bladeAx / inp.fan.cells.length;
+      else fanF += 0.05 * (inp.fan.force(fanFlux) * k - fanF);
     }
     const tmp = f;
     f = g;

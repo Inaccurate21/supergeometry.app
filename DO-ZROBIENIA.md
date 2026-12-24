@@ -661,6 +661,12 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
       Eulera, przeciwny kierunek daje wir w drugą stronę, a wir słabnie dalej w rurze. To model tarczy z wirem, nie
       kształt łopatek – kąt i profil łopatek nie są brane pod uwagę. Przy gęstym powietrzu wir od razu się wytraca
       i zabiera przepływ (okno to mówi).
+    - [x] **wentylator z łopatek – zrobione 25.12**: drugi sposób podania wentylatora – liczba łopatek, kąt na końcu
+      (bliżej środka bardziej stromy, jak śmigło o stałym skoku), szerokość, piasta, obroty i kierunek. Każda komórka
+      tarczy dostaje siłę nośną i opór przekroju łopatki (cienki profil 2πα do przeciągnięcia przy 12°, dalej płaska
+      płyta) od prędkości względnej powietrza; zawsze z prawdziwym powietrzem. Test: prawa podobieństwa wentylatorów –
+      2× obroty → przepływ ×1,98, ciśnienie ×3,99; 3 łopatki dają mniej niż 5; łopatki płasko nie pchają. Bez strat na
+      końcach łopatek i wzajemnego wpływu łopatek (model tarczy z elementów łopatek, nie kształt 3D łopatki).
 
 ## Z etapu 17 (23.12.2026) – świadome uproszczenia
 - [x] Zagnij ponownie (L78): wynik jako bryła dokładna – zrobione 23.12 (etap 23: płyta cięta wzdłuż linii pasa gięcia,
