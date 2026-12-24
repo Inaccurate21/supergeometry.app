@@ -17,6 +17,17 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-24",
+    added: [
+      "In a sketch, tap a line, a point or a circle's centre, then an edge of the face you are drawing on, and type how far apart they are. The distance stays when the body changes. Parallel, Perpendicular, Tangent and the others work with an edge too.",
+      "A linear pattern can run along a line of a sketch, down a slanted face for example. It follows the line when you turn it.",
+      "Line has its two ways, 2 Points and Midpoint, in one button, and every sketch starts with 2 Points.",
+    ],
+    fixed: [
+      "Pattern or Mirror chosen first, then a small hole tapped: the hole is repeated, not the whole body. The sketch it was cut from no longer takes the tap.",
+    ],
+  },
+  {
     date: "2026-12-22",
     added: [
       "Strength, under More: tap the faces that are held and the one that is pushed, and see how a part would bend and where it is loaded most. An estimate, for printed plastics.",
