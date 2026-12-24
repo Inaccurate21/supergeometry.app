@@ -2942,7 +2942,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // unturned and the same size all the way: an extrusion, made as one (the
       // sweep's faces looked the same but wouldn't take a chamfer round a
       // gear's teeth that the extrusion's took).
-      const ends = Math.abs(k - 1) < 1e-9 && Math.abs(twist) < 1e-9 && !place ? straightRun(spine) : null;
+      const ends = Math.abs(k - 1) < 1e-9 && Math.abs(twist) < 1e-9 && !place && !(typeof f.taper === "number" && Math.abs(f.taper) > 1e-9) ? straightRun(spine) : null;
       if (ends) {
         const faces = sourceFaces(f.source, ctx);
         const [a, b] = ends;
@@ -2964,6 +2964,23 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       }
       const scaled = Math.abs(k - 1) > 1e-9;
       const twisted = Math.abs(twist) > 1e-9;
+      const tapered = typeof f.taper === "number" && Math.abs(f.taper) > 1e-9;
+      if (tapered) {
+        if (scaled || twisted || parallel) throw new Error("A taper goes with neither an End size, a Twist nor Orientation parallel - set those back, or the taper to 0");
+        if (Math.abs(f.taper!) >= 89) throw new Error("The taper must be less than 89°");
+        const L = spine.edges.reduce((sum, e) => sum + e.length, 0);
+        const d = L * Math.tan((f.taper! * Math.PI) / 180);
+        if (dist(spine.startPoint.toTuple() as Vec3, spine.endPoint.toTuple() as Vec3) < 1e-6 * Math.max(1, L)) throw new Error("Round a closed path the profile's end meets its start, so it can't taper on the way - set the taper to 0, or leave a gap in the path");
+        if (sharpCorners(spine)) throw new Error("A tapered profile can't get round a sharp corner of the path - round the corner (a small fillet in the path's sketch), or set the taper to 0");
+        const parts = withHoles(f.source, ctx, (w0, outer0) => {
+          const w = place ? place(w0) : w0;
+          // (A hole closes in as the outline grows.)
+          return taperedSweep(w, spine, w0 === outer0 ? d : -d, corner);
+        });
+        combine(f.id, f.mode, f.target, fuseAll(parts), false, ctx);
+        ctx.sweeps.set(f.id, spine);
+        return;
+      }
       // Facing the same way all along, the profile has no thickness where the
       // path runs in the profile's own plane (up a post, then sideways): that
       // leg came out missing without a word, or as a body "damaged", and a
@@ -9384,6 +9401,62 @@ function looseSheets(shape: Shape3D): Shape3D[] {
     ex.delete();
   }
   return out;
+}
+
+/**
+ * A profile swept along a path, its outline moved out by `d` (in, negative) by the path's end, evenly along it: swept
+ * once to find where the profile ends up, that end offset in its own plane (sharp corners kept sharp), then swept
+ * through both.
+ */
+function taperedSweep(wire: Wire, spine: Wire, d: number, corner: "round" | "right"): Shape3D {
+  const oc = getOC();
+  const keep: { delete(): void }[] = [];
+  const k = <T extends { delete(): void }>(x: T): T => (keep.push(x), x);
+  const fail = () => new Error("The tapered profile didn't build along this path - try less taper, or a smoother path");
+  try {
+    const first = k(new oc.BRepOffsetAPI_MakePipeShell(spine.wrapped));
+    first.SetMode(false);
+    first.SetTransitionMode(corner === "right" ? oc.BRepBuilderAPI_TransitionMode.BRepBuilderAPI_RightCorner : oc.BRepBuilderAPI_TransitionMode.BRepBuilderAPI_RoundCorner);
+    first.Add(wire.wrapped, false, false);
+    first.Build();
+    if (!first.IsDone()) throw fail();
+    const face = k(new oc.BRepBuilderAPI_MakeFace(oc.TopoDS.Wire(first.LastShape()), true));
+    if (!face.IsDone()) throw fail();
+    // (Which way the offset goes follows the wire's own turn - a hole's runs the other way: the end kept whose area
+    // grew or shrank as `d` asks.)
+    const area0 = areaProperties(cast(face.Face()) as Face).area;
+    const offsetBy = (by: number): any => {
+      const off = k(new oc.BRepOffsetAPI_MakeOffset());
+      off.Init(face.Face(), oc.GeomAbs_JoinType.GeomAbs_Intersection, false);
+      off.Perform(by, 0);
+      if (!off.IsDone()) return null;
+      const ends: any[] = [];
+      const ex = k(new oc.TopExp_Explorer(off.Shape(), oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE));
+      for (; ex.More(); ex.Next()) ends.push(oc.TopoDS.Wire(ex.Current()));
+      return ends.length === 1 ? ends[0] : null;
+    };
+    const grew = (w: any) => {
+      const f = k(new oc.BRepBuilderAPI_MakeFace(w, true));
+      return f.IsDone() ? areaProperties(cast(f.Face()) as Face).area - area0 : NaN;
+    };
+    let end = offsetBy(d);
+    if (end && !(grew(end) * d > 0)) end = offsetBy(-d);
+    if (!end || !(grew(end) * d > 0)) throw new Error("The taper closes the profile up before the path's end - use less taper");
+    const ends = [end];
+    const both = k(new oc.BRepOffsetAPI_MakePipeShell(spine.wrapped));
+    both.SetMode(false);
+    both.SetTransitionMode(corner === "right" ? oc.BRepBuilderAPI_TransitionMode.BRepBuilderAPI_RightCorner : oc.BRepBuilderAPI_TransitionMode.BRepBuilderAPI_RoundCorner);
+    both.Add(wire.wrapped, false, false);
+    both.Add(ends[0], false, false);
+    both.Build();
+    if (!both.IsDone()) throw fail();
+    both.MakeSolid();
+    const shape = cast(both.Shape());
+    if (!isShape3D(shape) || subShapes(shape, "SOLID").length !== 1 || !shapeValid(shape)) throw fail();
+    return shape;
+  } finally {
+    for (const x of keep) x.delete();
+  }
 }
 
 const SWEEP_BROKEN = "The sweep came out broken along this path: the profile doesn't stand square to the path - draw it on a plane square to the path where it stands, or set Profile position to Start";

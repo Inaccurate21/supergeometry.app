@@ -565,6 +565,9 @@ export interface SweepFeature extends FeatureBase {
   orientation?: "normal" | "parallel";
   /** At a sharp corner of the path: rounded (the default) or mitred. */
   corner?: "round" | "mitre";
+  /** Degrees the sides lean out along the path (in, negative): the profile's outline moved out by the run times the
+   *  angle's tangent - any shape, sharp corners kept sharp, holes closing in as the outline grows. */
+  taper?: number;
 }
 
 export interface LoftFeature extends FeatureBase {

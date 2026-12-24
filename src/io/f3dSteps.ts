@@ -546,11 +546,14 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
       if ("refused" in shapes) return shapes;
       const twist = (Number((d.twistAngle as F3dParam | undefined)?.value ?? 0) * 180) / Math.PI;
       // A taper (the file's angle out): on one circle standing on the path's end, its edge leaning by the angle all
-      // the way is the circle growing evenly - our end size. Any other shape: not ours (a taper there is an offset).
+      // the way is the circle growing evenly - our end size. Any other shape: our taper (its outline moved out).
       let scale = 1;
-      if (Math.abs(taperRad) > 1e-9) {
-        const circ = shapes.regions.length === 1 && shapes.regions[0].k?.length === 1 ? shapes.sk.sketch.entities.find((e) => e.id === shapes.regions[0].k![0]) : undefined;
-        if (circ?.kind !== "circle") return { refused: `${name}: a taper` };
+      let taper = 0;
+      const circ = Math.abs(taperRad) > 1e-9 && shapes.regions.length === 1 && shapes.regions[0].k?.length === 1 ? shapes.sk.sketch.entities.find((e) => e.id === shapes.regions[0].k![0]) : undefined;
+      if (Math.abs(taperRad) > 1e-9 && circ?.kind !== "circle") {
+        if (Math.abs(twist) > 1e-9 || d.orientation === "ParallelOrientationType") return { refused: `${name}: a taper with a twist` };
+        taper = (taperRad * 180) / Math.PI;
+      } else if (Math.abs(taperRad) > 1e-9 && circ?.kind === "circle") {
         const at3 = (sk: MadeSketch, [u, v]: number[]): Vec3 => {
           const pl = sk.plane;
           const y = cross(pl.normal, pl.xDir);
@@ -576,7 +579,7 @@ export async function makeF3dSteps(sketches: MadeSketch[], steps: F3dStepJson[],
         if (!(scale > 0)) return { refused: `${name}: a taper closing to a point` };
       }
       const id = newId("sweep");
-      out.push({ at: st.index ?? Infinity, f: { id, name, type: "sweep", source: { kind: "profile", sketch: shapes.sk.id, regions: shapes.regions }, path, mode, ...(Math.abs(twist) > 1e-9 ? { twist } : {}), ...(reach < 1 - 1e-9 ? { reach } : {}), ...(Math.abs(scale - 1) > 1e-12 ? { scale } : {}), ...(d.orientation === "ParallelOrientationType" ? { orientation: "parallel" } : {}) } as Feature });
+      out.push({ at: st.index ?? Infinity, f: { id, name, type: "sweep", source: { kind: "profile", sketch: shapes.sk.id, regions: shapes.regions }, path, mode, ...(Math.abs(twist) > 1e-9 ? { twist } : {}), ...(reach < 1 - 1e-9 ? { reach } : {}), ...(Math.abs(scale - 1) > 1e-12 ? { scale } : {}), ...(taper ? { taper } : {}), ...(d.orientation === "ParallelOrientationType" ? { orientation: "parallel" } : {}) } as Feature });
       // (Its box: round the path's sketch and the profile's - near enough.)
       if (mode === "new") {
         const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];

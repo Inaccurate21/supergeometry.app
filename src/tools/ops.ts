@@ -1501,6 +1501,8 @@ export class SweepOp extends FeatureOp<SweepFeature> {
     return [
       { type: "number", label: "End size", value: this.feature.scale ?? 1, kind: "number", min: 0.01, expr: this.feature.exprs?.scale, onExpr: (e) => this.setExpr("scale", e), onInput: (v) => ((this.feature.scale = v > 0 ? v : 1), this.update()) },
       { type: "number", label: "Twist", value: this.feature.twist ?? 0, kind: "angle", expr: this.feature.exprs?.twist, onExpr: (e) => this.setExpr("twist", e), onInput: (v) => ((this.feature.twist = v || undefined), this.update()) },
+      // The sides leaning out (in, negative) along the path, any shape: its outline moved out evenly, corners kept sharp.
+      { type: "number", label: "Taper along the path", value: this.feature.taper ?? 0, kind: "angle", onInput: (v) => ((this.feature.taper = v || undefined), this.update()) },
       {
         type: "choice",
         label: "Profile position",

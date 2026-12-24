@@ -270,6 +270,17 @@ const upLine: F3dSketchJson = { name: "Path", index: 1, model_frame: { sketch_to
   check("a sweep of a 10 mm circle 30 mm up a sketch line: a rod", v.length === 1 && Math.abs(v[0] - Math.PI * 25 * 30) < 0.5, JSON.stringify(["refused" in r ? r : r.steps.at(-1), v]));
 }
 {
+  // A 10 mm square swept 30 mm up the same line, its sides leaning out 5°: our taper - a frustum of squares, 10 → 10 + 2·30·tan 5°.
+  const sq: F3dSketchJson = { name: "Square", index: 0, points: [pt("a", -0.5, -0.5, { connected: ["s0", "s3"] }), pt("b", 0.5, -0.5, { connected: ["s0", "s1"] }), pt("c", 0.5, 0.5, { connected: ["s1", "s2"] }), pt("d", -0.5, 0.5, { connected: ["s2", "s3"] })], curves: [["s0", "a", "b"], ["s1", "b", "c"], ["s2", "c", "d"], ["s3", "d", "a"]].map(([id, a, b]) => ({ id, type: "SketchLine", startSketchPoint: a, endSketchPoint: b })) };
+  const ks = makeF3dSketches([sq, upLine], parameters).sketches;
+  let k = 0;
+  const tp = await makeF3dSteps(ks, [{ index: 2, name: "Sweep5", objectType: "SweepFeature", detail: { operation: "NewBodyFeatureOperation", isSolid: true, profile: [{ kind: "profile", sketch_timeline_index: 0 }], _f3d_profile_loops: [{ loops: [{ outer: true, curves: ["s0", "s1", "s2", "s3"].map((id) => ({ id })) }] }], path: [{ _type: "PathEntity", entity: { kind: "sketch_entity", sketch_timeline_index: 1, id: "l0" } }], distanceOne: { value: 1 }, distanceTwo: { value: 0 }, taperAngle: { value: (5 * Math.PI) / 180 }, twistAngle: { value: 0 } } }], parameters, (t) => `${t}-${++k}`, facesAt);
+  const tv = "refused" in tp ? [] : (await bodyHealth(tp.steps)).map((b) => b.volume ?? 0);
+  const e = 10 + 60 * Math.tan((5 * Math.PI) / 180);
+  const want = (30 * (100 + 10 * e + e * e)) / 3;
+  check("a square swept with a 5 degree taper out: our taper, a frustum of squares by hand", !("refused" in tp) && Math.abs((tp.steps.at(-1) as any).taper - 5) < 1e-9 && tv.length === 1 && Math.abs(tv[0] - want) < want * 0.002, JSON.stringify(["refused" in tp ? tp : tp.steps.at(-1), tv, want]));
+}
+{
   const hole = (more: Record<string, unknown>): F3dStepJson => ({ index: 3, name: "Hole1", objectType: "HoleFeature", detail: { holeType: "SimpleHoleType", holeDiameter: { value: 0.6 }, tipAngle: { value: 0 }, position: [1, -1, 2], direction: [0, 0, -1], extentDefinition: { _type: "DistanceExtentDefinition", distance: { value: 1 } }, ...more } });
   const r = await one(base({}), [hole({})]);
   const v = await vol(r);
