@@ -250,7 +250,7 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
       const title = file.name.replace(/\.(fcstd|f3d|f3z)$/i, "");
       // An .f3d file's sketches: ours, on their planes, before its bodies (as its timeline has them).
       const rebuilt = f3d?.rebuilt;
-      const sketches: Feature[] = rebuilt ? [] : (f3d?.made.sketches ?? []).map((k) => ({ ...app.store.newIdentity("sketch"), name: k.name, type: "sketch" as const, plane: k.plane, entities: k.entities, ...(k.constraints.length ? { constraints: k.constraints } : {}), ...(k.texts?.length ? { texts: k.texts } : {}) }) as Feature);
+      const sketches: Feature[] = rebuilt ? [] : (f3d?.made.sketches ?? []).map((k) => ({ ...app.store.newIdentity("sketch"), name: k.name, type: "sketch" as const, plane: k.plane, entities: k.entities, ...(k.constraints.length ? { constraints: k.constraints } : {}), ...(k.texts?.length ? { texts: k.texts } : {}), ...(k.repeats?.length ? { repeats: k.repeats } : {}) }) as Feature);
       const hiddenSketches = rebuilt ? rebuilt.hidden : sketches.filter((_, i) => !f3d!.made.sketches[i].on).map((k) => k.id);
       // (Its steps, where they build its bodies as it has them: those, and not the exact bodies.)
       const shapeSteps = rebuilt ? [] : shapes.map((s) => ({ ...app.store.newIdentity("import"), name: s.name, type: "import" as const, format: "brep" as const, fileName: `${s.name} (${file.name})`, data: toBase64(s.brep), apart: true }));

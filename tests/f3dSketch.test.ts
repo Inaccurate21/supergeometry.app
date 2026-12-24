@@ -120,4 +120,35 @@ check("a mirrored frame keeps its y: the normal from x and y", nearV(sketchPlane
   check("a text: our text, 5 mm, at (10, 20), in the middle, 90°; the one along a curve counted as left out", m.sketches[0]?.texts?.length === 1 && t?.text === "AB" && t.size === 5 && t.at[0] === 10 && t.at[1] === 20 && t.align === "center" && Math.abs(t.angle - 90) < 1e-9 && m.left.curves === 1, JSON.stringify([m.sketches[0]?.texts, m.left]));
 }
 
+// Patterns: four circles round a point, their count the parameter n - ours, its copies the file's own (renamed as
+// ours are and tied to their originals), following n; three lines in a row, a count of its own.
+{
+  const circ = (id: string, c: string, x: number, y: number) => ({ id, type: "SketchCircle", centerSketchPoint: c, radius: 0.5, geometry: { center: [x, y, 0], radius: 0.5 } });
+  const m = makeF3dSketches([{ name: "Holes", index: 0,
+    points: [pt("o", 0, 0, { connected: ["k"] }), pt("q0", 3, 0), pt("q1", 0, 3), pt("q2", -3, 0), pt("q3", 0, -3), pt("a0", 0, 5), pt("b0", 1, 5), pt("a1", 2, 5), pt("b1", 3, 5), pt("a2", 4, 5), pt("b2", 5, 5)],
+    curves: [circ("c0", "q0", 3, 0), circ("c1", "q1", 0, 3), circ("c2", "q2", -3, 0), circ("c3", "q3", 0, -3),
+      ...[0, 1, 2].map((i) => ({ id: `l${i}`, type: "SketchLine", startSketchPoint: `a${i}`, endSketchPoint: `b${i}` }))],
+    constraints: [
+      { id: "k", type: "CircularPatternConstraint", refs: { entities: ["c0", "c1", "c2", "c3", "o"] }, props: { centerPoint: "o", createdEntities: ["c1", "c2", "c3"], quantity: { name: "d7", expression: "n", value: 4 }, totalAngle: { value: 2 * Math.PI, unit: "rad" } } },
+      { id: "r", type: "RectangularPatternConstraint", refs: { entities: ["l0", "l1", "l2"] }, props: { createdEntities: ["l1", "l2"], quantityOne: { value: 3 }, quantityTwo: { value: 1 } } },
+    ],
+  }], { user: [{ name: "n", expression: "4" }], model: [] });
+  const h = m.sketches[0];
+  const [rc, rl] = h.repeats ?? [];
+  check("a circular pattern of n: ours, round its point, all the way, its count n; the copies renamed ours", rc?.kind === "circular" && rc.countExpr === "n" && rc.count === 4 && Math.abs(rc.angle! - 360) < 1e-9 && nearV(rc.at!, [0, 0]) && JSON.stringify(rc.src) === '["c0"]' && h.entities.filter((e) => e.id.startsWith("rp-")).length === 5 && m.left.constraints === 0, JSON.stringify([h.repeats, h.entities.map((e) => e.id), m.left]));
+  check("a row of three lines: ours, its step 20 mm along x, a count of its own", rl?.kind === "linear" && rl.countExpr === "3" && nearV(rl.step!, [20, 0]), JSON.stringify(rl));
+  check("n comes in as a variable", m.variables.some((v) => v.name === "n"), JSON.stringify(m.variables));
+  // n made 6: six circles, 60° apart.
+  const d = emptyDoc();
+  d.variables = [{ name: "n", expr: "6" }];
+  d.features.push({ id: "s1", name: h.name, type: "sketch", plane: h.plane, entities: h.entities, constraints: h.constraints, repeats: h.repeats } as SketchFeature);
+  const probs = resolveDoc(d);
+  const circles = (d.features[0] as SketchFeature).entities.filter((e) => e.kind === "circle") as (SketchEntity & { kind: "circle" })[];
+  check("n made 6: six circles round the point, 60° apart", !probs.length && circles.length === 6 && circles.some((c) => nearV(c.center, [30 * Math.cos(Math.PI / 3), 30 * Math.sin(Math.PI / 3)], 1e-6)), JSON.stringify({ probs, c: circles.map((c) => c.center) }));
+  // A pattern whose copies are not where ours would put them: left as its copies, counted.
+  const bad = makeF3dSketches([{ name: "Odd", points: [pt("o", 0, 0), pt("q0", 3, 0), pt("q1", 1, 1)], curves: [circ("c0", "q0", 3, 0), circ("c1", "q1", 1, 1)],
+    constraints: [{ id: "k", type: "CircularPatternConstraint", refs: { entities: ["c0", "c1", "o"] }, props: { centerPoint: "o", createdEntities: ["c1"], quantity: { value: 2 }, totalAngle: { value: Math.PI } } }] }], null);
+  check("copies not where ours would be: left as they are, counted", !bad.sketches[0].repeats && bad.sketches[0].entities.filter((e) => e.kind === "circle").length === 2 && bad.left.constraints === 1, JSON.stringify([bad.sketches[0].repeats, bad.left]));
+}
+
 done();

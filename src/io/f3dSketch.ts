@@ -7,9 +7,10 @@
 // curves share held together, and the constraints and sizes we have the same of put on; the user parameters (and
 // the model parameters their formulas or the sizes use) become variables.
 
-import type { PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchText, Variable, Vec2, Vec3 } from "../doc/types";
+import type { PlaneDef, PointRef, SketchConstraint, SketchEntity, SketchRepeat, SketchText, Variable, Vec2, Vec3 } from "../doc/types";
 import { pointOf, pointsOf } from "../sketch/constraints";
-import { offsetEntity } from "../sketch/edit";
+import { offsetEntity, rotateXf, transformEntity, translateXf, type Xf } from "../sketch/edit";
+import { REPEAT_PREFIX, repeatCurves } from "../sketch/repeat";
 
 /** A sketch as the reader gives it (see sg-f3d's `read_design`): JSON, cm and radians. */
 export interface F3dSketchJson {
@@ -21,10 +22,24 @@ export interface F3dSketchJson {
   model_frame?: { sketch_to_model?: number[][] };
   points?: { id: string; xyz?: number[]; isFixed?: boolean; connected?: string[] }[];
   curves?: F3dCurve[];
-  constraints?: { id?: string; type?: string; refs?: { entities?: string[] }; props?: { parentCurves?: string[]; childCurves?: string[]; distance?: number } }[];
+  constraints?: { id?: string; type?: string; refs?: { entities?: string[] }; props?: F3dConstraintProps }[];
   dimensions?: { id?: string; type?: string; parameter?: F3dParam; textPosition?: number[]; refs?: { entities?: string[] }; props?: { orientation?: string } }[];
   /** Its texts: the words, their height (cm), where the text stands in the sketch (cm) and turned how far (radians). */
   texts?: { id?: string; text?: string; height?: number; position?: number[]; angle?: number; definition?: { _type?: string; horizontalAlignment?: string } }[];
+}
+
+/** A constraint's own values (an offset's; a pattern's - its count and spread, each with its parameter). */
+interface F3dConstraintProps {
+  parentCurves?: string[];
+  childCurves?: string[];
+  distance?: number;
+  createdEntities?: (string | null)[];
+  centerPoint?: string;
+  quantity?: F3dParam;
+  totalAngle?: F3dParam;
+  suppressedInstances?: number[];
+  quantityOne?: F3dParam;
+  quantityTwo?: F3dParam;
 }
 
 interface F3dCurve {
@@ -68,6 +83,8 @@ export interface MadeSketch {
   constraints: SketchConstraint[];
   /** Its texts, ours (in our font: the file's own is not here) - their curves added by `withF3dTexts`. */
   texts?: SketchText[];
+  /** Its patterns: copies that follow a count (a variable's, when the file's count is a parameter's). */
+  repeats?: SketchRepeat[];
 }
 
 export interface MadeSketches {
@@ -245,6 +262,7 @@ export function makeSketch(s: F3dSketchJson, known: (name: string) => boolean, l
   const kindOf = (id: string) => entities.find((e) => e.id === id)?.kind;
   // The curves another is kept an offset of: the size of that offset is said by the offset itself.
   const offsetSized = new Set<string>();
+  const patterns: NonNullable<F3dSketchJson["constraints"]> = [];
   for (const k of s.constraints ?? []) {
     const ids = k.refs?.entities ?? [];
     const ps = ids.filter((id) => !isCurve.has(id)).map(P);
@@ -299,11 +317,37 @@ export function makeSketch(s: F3dSketchJson, known: (name: string) => boolean, l
           if (ps.length === 2 && cs.length === 1 && kindOf(cs[0]) === "line") add({ type: "symmetric", pts: [ps[0]!, ps[1]!], curves: cs });
           break;
       }
+    // (A pattern: made one of ours below, once every curve is here.)
+    if (/^(Circular|Rectangular)PatternConstraint$/.test(k.type ?? "")) {
+      patterns.push(k);
+      continue;
+    }
     if (constraints.length === before) left.constraints++;
   }
 
   // The sizes: each the parameter's value, its formula kept where what it names is a variable.
   const formula = (p: F3dParam | undefined) => formulaOf(p, known);
+
+  // The patterns: each of ours - its copies the file's own, renamed as ours are, and tied to their originals - so
+  // that they follow the count (its variable's, if the file's is a parameter's). One we have nothing the same of
+  // (two ways, copies left out, copies not where ours would be) stays its copies, counted as left out.
+  const repeats: SketchRepeat[] = [];
+  for (const [pk, k] of patterns.entries()) {
+    const made = patternOf(k, pk, entities, (id) => C(id) ?? (entities.some((e) => e.id === `pt-${id}`) ? `pt-${id}` : undefined), (id) => (P(id) ? pointAt(entities, P(id)!) : null), formula);
+    if (!made) {
+      left.constraints++;
+      continue;
+    }
+    // (Renamed everywhere: what was tied to a copy stays tied to it.)
+    const to = (id: string) => made.rename.get(id) ?? id;
+    for (const e of entities) e.id = to(e.id);
+    for (const c of constraints) {
+      if (c.curves) c.curves = c.curves.map(to);
+      if (c.pts) c.pts = c.pts.map((q) => ({ ...q, e: to(q.e) }));
+    }
+    constraints.push(...repeatCurves(entities, made.repeat).links);
+    repeats.push(made.repeat);
+  }
   for (const d of s.dimensions ?? []) {
     const ids = d.refs?.entities ?? [];
     const p = d.parameter;
@@ -369,7 +413,71 @@ export function makeSketch(s: F3dSketchJson, known: (name: string) => boolean, l
       }
     if (constraints.length === before && !(d.type === "SketchOffsetCurvesDimension" && ids.some((id) => offsetSized.has(id)))) left.dimensions++;
   }
-  return { name: s.name ?? "Sketch", ...(typeof s.index === "number" ? { index: s.index } : {}), on: s.on !== false, plane: sketchPlane(s), entities, constraints };
+  return { name: s.name ?? "Sketch", ...(typeof s.index === "number" ? { index: s.index } : {}), on: s.on !== false, plane: sketchPlane(s), entities, constraints, ...(repeats.length ? { repeats } : {}) };
+}
+
+/**
+ * A pattern of the file's sketch as ours (see makeSketch): its originals, how each copy is moved from them (worked
+ * out from the file's copies themselves, and checked on every one), its count and its formula, and its copies'
+ * new names. Null: not one we have the same of.
+ */
+function patternOf(
+  k: NonNullable<F3dSketchJson["constraints"]>[number],
+  n: number,
+  entities: SketchEntity[],
+  ours: (id: string) => string | undefined,
+  pointAtId: (id: string) => Vec2 | null,
+  formula: (p: F3dParam | undefined) => string | null | undefined,
+): { repeat: SketchRepeat; rename: Map<string, string> } | null {
+  const pr = k.props ?? {};
+  const circular = k.type === "CircularPatternConstraint";
+  const count = Math.round(num((circular ? pr.quantity : pr.quantityOne)?.value));
+  if (!(count >= 2) || pr.suppressedInstances?.length || (!circular && Math.round(num(pr.quantityTwo?.value, 1)) > 1)) return null;
+  const created = pr.createdEntities ?? [];
+  const center = circular ? pr.centerPoint : undefined;
+  const all = (k.refs?.entities ?? []).filter((id) => id !== center);
+  const originals = all.filter((id) => !created.includes(id));
+  if (!originals.length || created.length !== originals.length * (count - 1)) return null;
+  const byId = (id: string | undefined) => (id ? entities.find((e) => e.id === id) : undefined);
+  // Its originals that are curves (or points) of ours, by their place in the file's list.
+  const src = originals.map((id, j) => ({ j, e: byId(ours(id)) })).filter((x): x is { j: number; e: SketchEntity } => !!x.e);
+  if (!src.length) return null;
+  const copy = (kk: number, j: number) => byId(ours(created[(kk - 1) * originals.length + j] ?? ""));
+  const near = (a: SketchEntity, b: SketchEntity | undefined) => !!b && a.kind === b.kind && pointsOf(a).every((q, i) => { const r = pointsOf(b)[i]; return !!r && Math.hypot(q.at[0] - r.at[0], q.at[1] - r.at[1]) < 1e-4; });
+  // How the first copy is moved from its original: a turn round the centre (the way it goes), or a shift.
+  const first = copy(1, src[0].j);
+  if (!first) return null;
+  const at = center ? pointAtId(center) : null;
+  if (circular && !at) return null;
+  const total = (num(pr.totalAngle?.value) * 180) / Math.PI;
+  let step: Vec2 | undefined, angle: number | undefined;
+  let move: (kk: number) => Xf;
+  if (circular) {
+    const full = Math.abs(Math.abs(total) - 360) < 1e-6;
+    const turn = Math.abs(total) / (full ? count : count - 1);
+    const sign = near(transformEntity(src[0].e, rotateXf(at!, (turn * Math.PI) / 180)), first) ? 1 : near(transformEntity(src[0].e, rotateXf(at!, (-turn * Math.PI) / 180)), first) ? -1 : 0;
+    if (!sign) return null;
+    angle = sign * Math.abs(total);
+    move = (kk) => rotateXf(at!, (sign * turn * kk * Math.PI) / 180);
+  } else {
+    const a = pointsOf(src[0].e)[0]?.at, b = pointsOf(first)[0]?.at;
+    if (!a || !b) return null;
+    step = [b[0] - a[0], b[1] - a[1]];
+    move = (kk) => translateXf(step![0] * kk, step![1] * kk);
+  }
+  const id = `f3dp${n + 1}`;
+  const rename = new Map<string, string>();
+  for (let kk = 1; kk < count; kk++)
+    for (const [i, { j, e }] of src.entries()) {
+      const c = copy(kk, j);
+      if (!c || !near(transformEntity(e, move(kk)), c)) return null;
+      rename.set(c.id, `${REPEAT_PREFIX}${id}-${kk}-${i}`);
+    }
+  const expr = formula(circular ? pr.quantity : pr.quantityOne);
+  return {
+    repeat: { id, src: src.map((x) => x.e.id), kind: circular ? "circular" : "linear", count, countExpr: expr ?? String(count), ...(circular ? { at: at!, angle } : { step }) },
+    rename,
+  };
 }
 
 /** Where a point of the sketch's curves is (before anything is solved). */
@@ -392,7 +500,7 @@ export function makeF3dSketches(sketches: F3dSketchJson[], parameters: F3dParame
     const texts = textsOf(s, left);
     return { ...m, name: [...path, m.name].join(" / "), ...(texts.length ? { texts } : {}) };
   }).filter((s) => s.entities.length || s.texts?.length);
-  const variables = variablesFor(parameters, made.flatMap((s) => s.constraints.flatMap((c) => (c.expr ? [c.expr] : []))));
+  const variables = variablesFor(parameters, made.flatMap((s) => [...s.constraints.flatMap((c) => (c.expr ? [c.expr] : [])), ...(s.repeats ?? []).map((r) => r.countExpr)]));
   return { sketches: made, variables, left };
 }
 
