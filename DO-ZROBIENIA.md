@@ -521,6 +521,8 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 
 ## Testy w przeglądarce po poprawkach 21.12 (22.12.2026)
 - Wyniki: settings-03b 18/18; 2d-10 41/41; 2d-12 21/21; sketch-08 47/47; settings-03 47/51; sketch-07 49/52; sketch-09 13/21.
+- Ponownie 24.12 (całe pliki): settings-03 51/51, sketch-09 21/21, sketch-07 52/53 – brakujący krok (poz. 361, komunikat
+  o zakresie pół po angielsku) poprawiony i sprawdzony osobno, 3d.real 19/19.
 - Naprawione od razu: nagłówek listy w szkicu po angielsku („DRAW › LINE”, poz. 427–437) oraz opis lotu ze skrótem w ustawieniach myszy (poz. 110, 121). Po poprawce przechodzą.
 - Testy do dostosowania do zatwierdzonych zmian z 21.12 (to nie są błędy aplikacji) – dostosowane 24.12:
   - poz. 101: na tablecie „+” jest odrzucany z komunikatem (pasek górny by się nie zmieścił) – test sprawdza teraz
