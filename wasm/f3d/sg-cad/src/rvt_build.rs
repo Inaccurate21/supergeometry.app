@@ -170,6 +170,36 @@ fn prism(shapes: &[Vec<Vec<[f64; 2]>>], origin: P3, x: P3, y: P3, z: P3, w0: f64
     orient((all, tri))
 }
 
+/// What an insert's void geometry (its type's bodies, placed by `t`) cuts from a wall, in its side view (`view`): the
+/// bodies' outline seen square to the wall (`n`, at the insert) - so long as each is a prism along `n` (every face square
+/// to it or along it) reaching through the wall (`across` it from the first to the second of `through`). Else why not.
+fn void_cut(s: &bld::Symbol, t: &[f64; 12], view: &dyn Fn(P3) -> [f64; 2], n: P3, across: &dyn Fn(P3) -> f64, through: (f64, f64)) -> Result<Vec<Vec<[f64; 2]>>, String> {
+    let mut caps: Vec<Vec<[f64; 2]>> = Vec::new();
+    for solid in &s.cut_solids {
+        let (pts, tris) = crate::rvt_mesh::solid_mesh(solid).map_err(|e| format!("did not read: {e}"))?;
+        let pts: Vec<P3> = pts.iter().map(|p| bld::apply(t, *p)).collect();
+        let (mut a0, mut a1) = (f64::INFINITY, f64::NEG_INFINITY);
+        for p in &pts { let a = across(*p); a0 = a0.min(a); a1 = a1.max(a); }
+        if a0 > through.0 + 1e-6 || a1 < through.1 - 1e-6 { return Err("does not reach through the wall".into()); }
+        for tri in &tris {
+            let [a, b, c] = tri.map(|i| pts[i as usize]);
+            let Some(m) = unit(cross(sub(b, a), sub(c, a))) else { continue };
+            let k = dot(m, n);
+            if k.abs() < 1e-6 { continue; }
+            if k.abs() < 1.0 - 1e-6 { return Err("is no prism square through the wall".into()); }
+            if k > 0.0 { caps.push(vec![view(a), view(b), view(c)]); }
+        }
+    }
+    let shapes: Vec<Vec<Vec<[f64; 2]>>> = caps.overlay(&Vec::<Vec<[f64; 2]>>::new(), OverlayRule::Subject, FillRule::NonZero);
+    let mut out = Vec::new();
+    for shape in shapes {
+        if shape.len() > 1 { return Err("has a hole through it (the wall would stand inside its cut)".into()); }
+        out.extend(shape.into_iter().filter(|r| r.len() >= 3));
+    }
+    if out.is_empty() { return Err("cuts nothing".into()); }
+    Ok(out)
+}
+
 /// Shapes (each an outline, then its holes) in an unrolled side view, cut into strips at `cuts` along its first axis
 /// and bent back by `place` (a view point and an offset across to the plan), from `w0` to `w1` across: a closed mesh.
 /// (Strips a few degrees wide keep each triangle close to the curved wall; the strips' shared edges meet, so only
@@ -281,7 +311,7 @@ pub fn wall(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> O
         if l < 1e-12 { [0.0, 0.0] } else { [-dy / l, dx / l] }
     };
     let side = |o: f64| -> Vec<[f64; 2]> { (0..p.len()).map(|i| { let n = left(i); [p[i][0] + n[0] * o, p[i][1] + n[1] * o] }).collect() };
-    let holes = openings(model, b, w, notes);
+    let holes = openings(model, b, w, (lo.min(hi), lo.max(hi)), notes);
     let under = attached_top(model, b, w, notes);
     if let Curve::Arc { radius, start, end, .. } = &w.curve {
         if holes.is_empty() && under.is_empty() { return Some(outward(band(&side(lo), &side(hi), base, base + height))); }
@@ -342,17 +372,22 @@ pub fn wall(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> O
 
 /// The openings a line wall's inserts and opening elements cut, in its side view (along its line from its start,
 /// up from 0; feet). What is not cut, said in `notes`.
-fn openings(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> Vec<Vec<[f64; 2]>> {
+fn openings(model: &Model, b: &Building, w: &Wall, through: (f64, f64), notes: &mut Vec<String>) -> Vec<Vec<[f64; 2]>> {
     let mut out = Vec::new();
     // Its side view: along its line (an arc's: round it, at its own radius) from its start, up from 0; and which way
     // is square to it at a point of the plan.
     type View = Box<dyn Fn(P3) -> [f64; 2]>;
     type Square = Box<dyn Fn(P3) -> P3>;
-    let (view, square): (View, Square) = match &w.curve {
+    type Across = Box<dyn Fn(P3) -> f64>;
+    let (view, square, across): (View, Square, Across) = match &w.curve {
         Curve::Line { start, end } => {
             let Some(d) = unit([end[0] - start[0], end[1] - start[1], 0.0]) else { return out };
             let s = *start;
-            (Box::new(move |p: P3| [(p[0] - s[0]) * d[0] + (p[1] - s[1]) * d[1], p[2]]), Box::new(move |_| [-d[1], d[0], 0.0]))
+            (
+                Box::new(move |p: P3| [(p[0] - s[0]) * d[0] + (p[1] - s[1]) * d[1], p[2]]),
+                Box::new(move |_| [-d[1], d[0], 0.0]),
+                Box::new(move |p: P3| -(p[0] - s[0]) * d[1] + (p[1] - s[1]) * d[0]),
+            )
         }
         Curve::Arc { center, x_axis, y_axis, radius, start, end } => {
             let (c, x, y, r, a0) = (*center, *x_axis, *y_axis, *radius, *start);
@@ -367,6 +402,15 @@ fn openings(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> V
                     [r * (a - a0), p[2]]
                 }),
                 Box::new(move |p: P3| unit([p[0] - c[0], p[1] - c[1], 0.0]).unwrap_or([1.0, 0.0, 0.0])),
+                // (Across: from the arc along its left - square to the way it runs, from its start to its end.)
+                Box::new(move |p: P3| {
+                    let q = sub(p, c);
+                    let a = dot(q, y).atan2(dot(q, x));
+                    let tangent = [y[0] * a.cos() - x[0] * a.sin(), y[1] * a.cos() - x[1] * a.sin(), 0.0];
+                    let left = [-tangent[1], tangent[0], 0.0];
+                    let on = [c[0] + r * (x[0] * a.cos() + y[0] * a.sin()), c[1] + r * (x[1] * a.cos() + y[1] * a.sin()), 0.0];
+                    dot([p[0] - on[0], p[1] - on[1], 0.0], left)
+                }),
             )
         }
         _ => return out,
@@ -386,7 +430,14 @@ fn openings(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> V
         let Some(t) = inst.transform else { notes.push(format!("insert {id} in wall {}: it has no transform", w.id)); continue };
         let symbols: Vec<&bld::Symbol> = [inst.symbol, inst.master].into_iter().flatten().filter_map(|s| b.symbols.get(&s)).collect();
         let Some(sym) = symbols.iter().find(|s| !s.cut_loops.is_empty()) else {
-            let why = if symbols.iter().any(|s| !s.cut_solids.is_empty()) { "its type's void geometry is not cut here" } else if symbols.is_empty() { "its type is not read" } else { "its type has neither cut loops nor void geometry" };
+            if let Some(s) = symbols.iter().find(|s| !s.cut_solids.is_empty()) {
+                match void_cut(s, &t, &*view, square([t[9], t[10], t[11]]), &*across, through) {
+                    Ok(rings) => { out.extend(rings); notes.push("opening cut".into()); }
+                    Err(why) => notes.push(format!("insert {id} in wall {}: its type's void geometry {why}", w.id)),
+                }
+                continue;
+            }
+            let why = if symbols.is_empty() { "its type is not read" } else { "its type has neither cut loops nor void geometry" };
             notes.push(format!("insert {id} in wall {}: {why}", w.id));
             continue;
         };

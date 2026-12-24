@@ -734,6 +734,13 @@ pub mod building {
     pub const FLOOR_E: i64 = 52;
     pub const WALL_E: i64 = 53;
     pub const PLATFORM: f64 = 2.0;
+    /// (superGeometry) [`curved`]'s straight wall with a window whose type
+    /// cuts by its void geometry (a box) only.
+    pub const WALL_F: i64 = 54;
+    pub const VOID_TYPE: i64 = 55;
+    pub const WINDOW_F: i64 = 56;
+    pub const NICHE_TYPE: i64 = 57;
+    pub const NICHE_G: i64 = 58;
     /// The house's element table's ids: the project's and its own.
     pub const HOUSE: [i64; 7] = [
         ROOF_TYPE,
@@ -779,10 +786,17 @@ pub mod building {
         profile_roof: u16,
         face: u16,
         family_symbol: u16,
+        edge_pnt: u16,
+        edge: u16,
+        edge_loop: u16,
+        geometry: u16,
     }
 
     /// A container of owned pointers.
     const POINTERS: u32 = 0x510e;
+    /// A reference to a numbered object, and a container of them.
+    const REFERENCE: u32 = 0x030e;
+    const REFERENCES: u32 = 0x530e;
 
     fn schema() -> (Vec<u8>, Tags) {
         let mut w = SchemaWriter::new();
@@ -963,7 +977,40 @@ pub mod building {
             Some(roof_base),
             &[("m_curveLoops", word(POINTERS))],
         );
-        let face = w.class("Face", None, &[("m_pSurf", word(OWNED))]);
+        // (superGeometry: and its first loop, for a body's faces.)
+        let face = w.class(
+            "Face",
+            None,
+            &[("m_pSurf", word(OWNED)), ("m_pFirstLoop", word(OWNED))],
+        );
+        // (superGeometry) A B-rep body's pieces (mitcad#345, as the reader's
+        // own tests write them): an edge's end points in its two faces'
+        // (u, v), the edge, a face's loop and the body.
+        let edge_pnt = w.class("EdgePnt", None, &[("uv", matrix(2, 2))]);
+        let edge = w.class(
+            "Edge",
+            None,
+            &[
+                ("m_pFace", word(REFERENCES)),
+                ("m_next", word(REFERENCES)),
+                ("m_prev", word(REFERENCES)),
+                ("m_firstAndLastEdgePnts", word(POINTERS)),
+            ],
+        );
+        let edge_loop = w.class(
+            "EdgeLoop",
+            None,
+            &[
+                ("m_next", word(REFERENCE)),
+                ("m_prev", word(REFERENCE)),
+                ("m_nextLoop", word(OWNED)),
+            ],
+        );
+        let geometry = w.class(
+            "Geometry",
+            None,
+            &[("m_pFaces", word(POINTERS)), ("m_pEdges", word(POINTERS))],
+        );
         let curve_loop = w.class("CurveLoop", None, &[("m_curves", word(POINTERS))]);
         let helper = w.class(
             "FloorExtrusionHelper",
@@ -1026,6 +1073,8 @@ pub mod building {
                         class: None,
                     },
                 ),
+                // (superGeometry) Its void geometry.
+                ("m_complexCutGeoms", word(POINTERS)),
             ],
         );
         let elem_rec = w.class(
@@ -1086,6 +1135,10 @@ pub mod building {
             profile_roof,
             face,
             family_symbol,
+            edge_pnt,
+            edge,
+            edge_loop,
+            geometry,
         };
         (w.finish(), tags)
     }
@@ -1214,6 +1267,18 @@ pub mod building {
     /// rectangle in its xz plane from its origin up (centred on it across),
     /// cutting along its y axis; or none.
     fn insert_type(t: &Tags, id: i64, name: &str, opening: Option<(f64, f64)>) -> Vec<u8> {
+        insert_type_void(t, id, name, opening, None)
+    }
+
+    /// (superGeometry) An insert type as [`insert_type`], with void
+    /// geometry besides: a box between two corners (its type's coordinates).
+    fn insert_type_void(
+        t: &Tags,
+        id: i64,
+        name: &str,
+        opening: Option<(f64, f64)>,
+        void: Option<([f64; 3], [f64; 3])>,
+    ) -> Vec<u8> {
         let mut b = Bytes::new(8, t.family_symbol);
         element(&mut b, t, false, id, -1);
         b.pointer(t.symbol_info);
@@ -1226,6 +1291,10 @@ pub mod building {
                 b.u32(0).u32(0);
             }
         }
+        match void {
+            Some(_) => b.u32(1).pointer(t.geometry),
+            None => b.u32(0),
+        };
         // Its name, then its loop and the loop's lines.
         b.text(name);
         if let Some((w, h)) = opening {
@@ -1243,7 +1312,95 @@ pub mod building {
                 line3(&mut b, c[i], c[(i + 1) % 4]);
             }
         }
+        if let Some((lo, hi)) = void {
+            void_box(&mut b, t, lo, hi);
+        }
         b.out
+    }
+
+    /// (superGeometry) A box as a B-rep `Geometry`'s contents (its pointer
+    /// written before): six planes, each its loop of four edges, counter-
+    /// clockwise seen from outside; faces numbered 1 to 6, edges 11 on.
+    fn void_box(b: &mut Bytes, t: &Tags, lo: [f64; 3], hi: [f64; 3]) {
+        let corner = |k: usize| [if k & 1 == 0 { lo[0] } else { hi[0] }, if k & 2 == 0 { lo[1] } else { hi[1] }, if k & 4 == 0 { lo[2] } else { hi[2] }];
+        // Each face's corners, counter-clockwise from outside.
+        let faces: [[usize; 4]; 6] = [
+            [0, 2, 3, 1], // z low
+            [4, 5, 7, 6], // z high
+            [0, 1, 5, 4], // y low
+            [2, 6, 7, 3], // y high
+            [0, 4, 6, 2], // x low
+            [1, 3, 7, 5], // x high
+        ];
+        // The edges by their corners (lower first), each side's face and place in its loop.
+        let mut edges: Vec<(usize, usize)> = Vec::new();
+        let mut sides: Vec<Vec<(usize, usize)>> = Vec::new();
+        let mut loops: Vec<Vec<usize>> = Vec::new();
+        for (fi, f) in faces.iter().enumerate() {
+            let mut l = Vec::new();
+            for k in 0..4 {
+                let (a, c) = (f[k].min(f[(k + 1) % 4]), f[k].max(f[(k + 1) % 4]));
+                let e = edges.iter().position(|x| *x == (a, c)).unwrap_or_else(|| {
+                    edges.push((a, c));
+                    sides.push(Vec::new());
+                    edges.len() - 1
+                });
+                sides[e].push((fi, k));
+                l.push(e);
+            }
+            loops.push(l);
+        }
+        let face_no = |f: usize| 1 + f as u32;
+        let edge_no = |e: usize| 11 + e as u32;
+        let plane = |f: usize| {
+            let c = faces[f].map(corner);
+            let d = |a: [f64; 3], b: [f64; 3]| [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let unit = |v: [f64; 3]| {
+                let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                [v[0] / l, v[1] / l, v[2] / l]
+            };
+            (c[0], unit(d(c[0], c[1])), unit(d(c[0], c[3])))
+        };
+        let uv = |f: usize, p: [f64; 3]| {
+            let (o, x, y) = plane(f);
+            let q = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+            [q[0] * x[0] + q[1] * x[1] + q[2] * x[2], q[0] * y[0] + q[1] * y[1] + q[2] * y[2]]
+        };
+        b.u32(6);
+        for f in 0..6 {
+            b.u32(face_no(f)).u16(t.face);
+        }
+        b.u32(edges.len() as u32);
+        for e in 0..edges.len() {
+            b.u32(edge_no(e)).u16(t.edge);
+        }
+        for _ in 0..6 {
+            b.pointer(t.plane).pointer(t.edge_loop);
+        }
+        for e in 0..edges.len() {
+            let s = &sides[e];
+            b.u32(2).u32(face_no(s[0].0)).u32(face_no(s[1].0));
+            b.u32(2);
+            for (f, k) in s {
+                b.u32(edge_no(loops[*f][(k + 1) % 4]));
+            }
+            b.u32(2);
+            for (f, k) in s {
+                b.u32(edge_no(loops[*f][(k + 3) % 4]));
+            }
+            b.u32(2).pointer(t.edge_pnt).pointer(t.edge_pnt);
+        }
+        for f in 0..6 {
+            let (o, x, y) = plane(f);
+            b.f64s(&o).f64s(&x).f64s(&y).f64s(&[0.0, 0.0, 1.0, 1.0]);
+            b.u32(edge_no(loops[f][0])).u32(edge_no(loops[f][3])).null();
+        }
+        for e in 0..edges.len() {
+            for p in [corner(edges[e].0), corner(edges[e].1)] {
+                let (a, c) = (uv(sides[e][0].0, p), uv(sides[e][1].0, p));
+                b.f64s(&[a[0], a[1], c[0], c[1]]);
+            }
+        }
     }
 
     /// A family instance of `symbol` hosted by `host`, at a transform (the
@@ -1272,7 +1429,7 @@ pub mod building {
         b.u32(1).pointer(t.curve_loop);
         // The faces' planes, then the footprint's lines.
         for _ in 0..4 {
-            b.pointer(t.plane);
+            b.pointer(t.plane).null();
         }
         b.u32(4);
         for _ in 0..4 {
@@ -1546,7 +1703,37 @@ pub mod building {
             ]);
         }
         if curved {
-            declared.extend([WALL_D, DOOR_D, FLOOR_E, WALL_E]);
+            declared.extend([WALL_D, DOOR_D, FLOOR_E, WALL_E, WALL_F, VOID_TYPE, WINDOW_F, NICHE_TYPE, NICHE_G]);
+            // A straight wall along x at y = 10 from x 30 to 40, and a window in it whose type has no cut loops,
+            // only void geometry: a box 3 ft wide, from 3 to 6 ft up, 2 ft through (the wall half a foot thick).
+            records.extend([
+                (
+                    WALL_F,
+                    header(&t, OST_WALLS, t.wall, Some([30.0, 9.75, 0.0, 40.0, 10.25, HEIGHT])),
+                    wall(&t, WALL_F, [30.0, 10.0, 0.0], [40.0, 10.0, 0.0], &[], None),
+                ),
+                (
+                    VOID_TYPE,
+                    header(&t, crate::categories::OST_WINDOWS, t.family_symbol, None),
+                    insert_type_void(&t, VOID_TYPE, "Window cut by its void", None, Some(([-1.5, -1.0, 3.0], [1.5, 1.0, 6.0]))),
+                ),
+                (
+                    WINDOW_F,
+                    header(&t, crate::categories::OST_WINDOWS, t.instance, Some([33.5, 9.75, 3.0, 36.5, 10.25, 6.0])),
+                    insert(&t, WINDOW_F, VOID_TYPE, WALL_F, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 35.0, 10.0, 0.0]),
+                ),
+                // And a niche whose void stops inside the wall (0.2 ft of its 0.5): not cut through, said.
+                (
+                    NICHE_TYPE,
+                    header(&t, crate::categories::OST_WINDOWS, t.family_symbol, None),
+                    insert_type_void(&t, NICHE_TYPE, "Niche", None, Some(([-0.5, -0.1, 1.0], [0.5, 0.1, 2.0]))),
+                ),
+                (
+                    NICHE_G,
+                    header(&t, crate::categories::OST_WINDOWS, t.instance, Some([37.5, 9.9, 1.0, 38.5, 10.1, 2.0])),
+                    insert(&t, NICHE_G, NICHE_TYPE, WALL_F, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 38.0, 10.0, 0.0]),
+                ),
+            ]);
             // A platform: 10 × 5 at (30, 0), its top at PLATFORM ft, half a foot thick; a wall along its middle from
             // the ground level, its base attached to the platform (so standing on it, up to its own top).
             let mut platform = Bytes::new(8, t.floor);

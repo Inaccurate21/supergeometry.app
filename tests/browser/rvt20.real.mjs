@@ -78,10 +78,10 @@ await t.step(4, "Insert file, house.rvt: a wall and the roof more (five bodies),
   return s;
 });
 
-await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out, the wall standing on the platform (eight bodies more)", async () => {
+await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out, the wall standing on the platform, the window cut by its void (nine bodies more)", async () => {
   const n0 = (await bodies()).length;
   await insert(join(DIR, "curved.rvt"));
-  await waitBodies(n0 + 8);
+  await waitBodies(n0 + 9);
   await idle(page);
   const b = await bodies();
   const arc = b.filter((x) => x.name.endsWith(":50")).at(-1);
@@ -89,8 +89,10 @@ await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out,
   check(!!arc && Math.abs(arc.volume - want) < want * 5e-3, `curved wall: ${JSON.stringify(arc)} of ${want}`);
   const onIt = b.filter((x) => x.name.endsWith(":53")).at(-1);
   check(!!onIt && near(onIt.volume, 40 * FT3), `the wall on the platform: ${JSON.stringify(onIt)}`);
+  const voided = b.filter((x) => x.name.endsWith(":54")).at(-1);
+  check(!!voided && near(voided.volume, 45.5 * FT3), `the wall with the void-cut window: ${JSON.stringify(voided)}`);
   const s = await said();
-  check(/otwory wycięte w ścianach: 2/.test(s), `said: ${s}`);
+  check(/otwory wycięte w ścianach: 3/.test(s), `said: ${s}`);
   return `${(arc.volume / FT3).toFixed(2)} ft³, on the platform ${(onIt.volume / FT3).toFixed(2)} ft³; ${s}`;
 });
 

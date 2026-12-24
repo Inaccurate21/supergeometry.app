@@ -100,7 +100,14 @@ check("…door and window themselves (only their boxes known) left out and count
   // No wall left where the door is: at (10, 40) no triangle crosses the doorway's middle, 3.5 ft up; above it, 8.5 ft up, wall.
   const crossing = (t: Float32Array, z: number) => { for (let i = 0; i < t.length; i += 9) { const zs = [t[i + 2], t[i + 5], t[i + 8]], xs = [t[i], t[i + 3], t[i + 6]]; if (Math.min(...zs) <= z * FT && Math.max(...zs) >= z * FT && Math.min(...xs) <= 10 * FT && Math.max(...xs) >= 10 * FT && Math.min(t[i + 1], t[i + 4], t[i + 7]) > 39 * FT) return true; } return false; };
   check("…an opening at the door (no wall 3.5 ft up at x 10), wall above it (8.5 ft up)", !!arc && !crossing(arc.triangles, 3.5) && crossing(arc.triangles, 8.5), show(c));
-  check("…both doors' cuts counted, nothing said of the curved wall", c.counts["openings cut"] === 2 && !c.notes.some((n) => /wall 50/.test(n)), show(c));
+  check("…both doors' cuts and the window's void counted, nothing said of the curved wall", c.counts["openings cut"] === 3 && !c.notes.some((n) => /wall 50/.test(n)), show(c));
+  // A straight wall 10 ft along x at y = 10, 10 ft high, half a foot thick, with a window whose type has only void
+  // geometry - a box 3 ft wide, 3 to 6 ft up, 2 ft through: 50 - 3 · 3 · 0.5 = 45.5 ft³; and a niche whose void stops
+  // inside the wall (0.2 of its 0.5 ft): not cut, said why.
+  const voided = by(c, 54);
+  check("…the window cut by its type's void geometry: 45.5 ft³", !!voided && near(vol(voided.triangles), 45.5 * FT ** 3, 1e-5), show(c));
+  check("…closed and facing out, the window's corners at x 33.5 and 36.5 ft, 3 and 6 ft up", !!voided && closed(voided.triangles) && vol(voided.triangles) > 0 && [[33.5, 3], [36.5, 3], [33.5, 6], [36.5, 6]].every(([x, z]) => { const t = voided.triangles; for (let i = 0; i < t.length; i += 3) if (Math.abs(t[i] - x * FT) < 0.01 && Math.abs(t[i + 2] - z * FT) < 0.01) return true; return false; }), show(c));
+  check("…the niche's void, not through the wall, left and said", c.notes.includes("insert 58 in wall 54: its type's void geometry does not reach through the wall"), show(c));
   // A platform 10 × 5 ft, its top 2 ft up, and a wall along its middle from the ground level, its base attached to the
   // platform: standing on it, 2 to 10 ft - 10 · 0.5 · 8 = 40 ft³; the platform 10 · 5 · 0.5 = 25 ft³.
   const onIt = by(c, 53), platform = by(c, 52);

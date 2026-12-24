@@ -703,7 +703,15 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 - [x] 25.12: **przypięcie dołu ściany** do stropu, płyty lub sufitu: ściana stoi na jego górze (jej góra zostaje,
   gdzie była); przypięcie dołu do dachu lub płaszczyzny – komunikat. W curved.rvt podest 10×5 ft (góra 2 ft) i ściana
   na nim: 40 ft³ (2–10 ft), co do 1e-5. rvt20.test 35/35, przeglądarka rvt20 5/5.
-- Zostało: cięcie „geometrią pustki” typu (void), dachy
+- [x] 25.12: **cięcie geometrią pustki** (void) typu drzwi/okna, gdy typ nie ma pętli cięcia: bryła pustki ustawiona jak
+  wstawienie, jej obrys widziany prostopadle do ściany wycięty – o ile jest graniastosłupem prostopadłym do ściany
+  i przechodzi przez całą jej grubość (inaczej komunikat z powodem: nie przechodzi na wylot / nie jest prostopadła /
+  ma otwór w środku). Generator plików próbnych umie teraz zapisać bryłę B-rep (prostopadłościan) jako pustkę typu.
+  W curved.rvt okno 3×3 ft z samej pustki: ściana 45,5 ft³ co do 1e-5, narożniki otworu co do 0,01 mm; wnęka
+  płytsza niż ściana – zostawiona z komunikatem. rvt20.test 38/38, cad19 50/50, przeglądarka rvt20 5/5.
+  (Własne testy czytnika w Rust nie kompilują się – brak paczki mitcad_test_time z repozytorium czytnika; tak było
+  wcześniej.)
+- Zostało: dachy
   wyciągane (extrusion roof), schody, balustrady, ściany kurtynowe i same rodziny (meble, drzwi, okna) bez geometrii
   w pliku – policzone jako „znane tylko jako prostopadłościan obrysu”.
 - Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.
