@@ -3881,11 +3881,17 @@ export function openDraft2D(app: AppContext): void {
    * shown. Read by LibreDWG (see src/io/dwg.ts), fetched the first time; what it says while it works and what was
    * left out are said on the command line. A DXF it cannot read is read the plain way: its curves, onto one layer.
    */
-  const readFile = async (file: File): Promise<void> => {
+  const readFile = async (file: File, pictures: File[] = []): Promise<void> => {
     const said0 = (m: string, cls?: string) => say(`${file.name}: ${m}`, cls);
     try {
-      const { readDrawing, mergeDrawing, readSummary } = await import("../io/dwg");
+      const { readDrawing, mergeDrawing, readSummary, withPictures } = await import("../io/dwg");
       const r = await readDrawing(await file.arrayBuffer(), file.name, entId, (t) => say(tr(t), "d2-muted"));
+      // (Its pictures' files, picked with it: put in their frames.)
+      if (pictures.length && r.pictures?.length) {
+        const urls = new Map<string, string>();
+        for (const f of pictures) urls.set(f.name, await new Promise<string>((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.readAsDataURL(f); }));
+        withPictures(r, urls);
+      }
       if (!r.ents.length) {
         const left = Object.entries(r.left);
         return said0(`${tr("nothing in this file could be read into the drawing")}${left.length ? ` (${left.map(([w, n]) => `${tr(w)}: ${n}`).join(", ")})` : ""}`, "d2-err");
@@ -3901,10 +3907,13 @@ export function openDraft2D(app: AppContext): void {
   const dxfIn = async () => {
     const i = document.createElement("input");
     i.type = "file";
-    i.accept = ".dxf,.dwg";
+    // (Its pictures' files can be picked with it: they go into their frames.)
+    i.accept = ".dxf,.dwg,image/*";
+    i.multiple = true;
     i.addEventListener("change", () => {
-      const file = i.files?.[0];
-      if (file) void readFile(file);
+      const all = [...(i.files ?? [])];
+      const file = all.find((f) => /\.(dxf|dwg)$/i.test(f.name));
+      if (file) void readFile(file, all.filter((f) => f !== file && (/^image\//.test(f.type || "") || /\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(f.name))));
     });
     i.click();
   };

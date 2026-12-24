@@ -5,7 +5,7 @@
 // by LibreDWG itself: its own two small samples (the 2000 and the 2018 formats), its example with every kind of
 // object, and a drawing of ours saved as DXF and read back.
 import { readFileSync } from "node:fs";
-import { drawingToDraft, dwgVersion, indexColor, linetypeOf, looksLikeDwg, mergeDrawing, nurbsPoints, plainText, readDrawing, readSummary, type DwgDb, type DwgEnt } from "../src/io/dwg";
+import { withPictures, drawingToDraft, dwgVersion, indexColor, linetypeOf, looksLikeDwg, mergeDrawing, nurbsPoints, plainText, readDrawing, readSummary, type DwgDb, type DwgEnt } from "../src/io/dwg";
 import { draftToDXF, extents } from "../src/draft2d/render";
 import { emptyDraft, type Draft2D, type Ent2D, type V2 } from "../src/draft2d/types";
 import { piecesOf, pieceLen } from "../src/draft2d/geom";
@@ -419,6 +419,11 @@ const kinds = (es: Ent2D[]) => {
   check("a sheet with something of its own: a block named after it - its paper's edge, its viewport's frame (not the sheet's own), its title", sheets.length === 1 && sheets[0].block === "_Arkusz A4" && !!a4 && only(a4.ents, "text")[0]?.text === "Title" && only(a4.ents, "pline").length === 2 && only(a4.ents, "pline").some((p) => nearV(p.pts[2], [297, 210])) && only(a4.ents, "pline").some((p) => nearV(p.pts[0], [30, 60])), { sheets, a4 });
   check("a sheet of only views: not brought", !Object.keys(r.blocks).some((b) => /Pusty/.test(b)) && r.made.sheets === 1);
   check("the sheet beside the drawing, to its right", sheets[0].p[0] > 70, sheets[0]?.p);
+  // The picture's file given with the drawing (its name in another letter case): the picture in its frame.
+  const put = withPictures(r, new Map([["PLAN.PNG", "data:image/png;base64,AAAA"]]));
+  const img = only(r.ents, "image")[0];
+  check("its picture's file given with it: the picture in its frame, where it lies, as big; frame and name gone", put === 1 && !!img && nearV(img.p, [50, 0]) && near(img.w, 20) && near(img.hgt, 10) && img.src.startsWith("data:image/png") && !only(r.ents, "text").some((t) => t.text === "plan.png") && !r.left["raster pictures (their files are not in the drawing: their frames drawn)"] && r.made.image === 1, { img, left: r.left });
+  check("a file of another name: nothing put in", withPictures(r, new Map([["other.png", "data:,"]])) === 0);
 }
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

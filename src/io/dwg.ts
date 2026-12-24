@@ -65,6 +65,8 @@ export interface DrawingRead {
   /** The units the file was drawn in (null: it does not say), and what its numbers were multiplied by to give mm. */
   units: string | null;
   scale: number;
+  /** The file's pictures (each a file beside the drawing): where each lies, and the frame and name drawn for it. */
+  pictures?: { file: string; p: V2; w: number; hgt: number; turned: boolean; ids: string[] }[];
   /** What was left out, counted by kind (a name to show). */
   left: Record<string, number>;
   /** How many objects of each of our kinds were made (blocks' own objects not counted). */
@@ -266,6 +268,7 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
   const left: Record<string, number> = {};
   const made: Record<string, number> = {};
   const leave = (what: string, n = 1) => (left[what] = (left[what] ?? 0) + n);
+  const pictures: NonNullable<DrawingRead["pictures"]> = [];
 
   // ---- layers
   const dashes = new Map<string, boolean>();
@@ -679,7 +682,13 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
         const tall = Math.hypot(corners[3][0] - corners[0][0], corners[3][1] - corners[0][1]);
         const out: Ent2D[] = [{ ...base(e), t: "pline", pts: corners, closed: true }];
         if (file) out.push({ ...base(e), t: "text", p: [corners[0][0] + tall * 0.04, corners[0][1] + tall * 0.04], text: file, h: Math.max(tall * 0.06, 1e-3) });
-        if (top) leave("raster pictures (their files are not in the drawing: their frames drawn)");
+        if (top) {
+          leave("raster pictures (their files are not in the drawing: their frames drawn)");
+          // (Kept, so the picture's file, given with the drawing, can be put in its frame: see withPictures.)
+          const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
+          const turned = Math.abs(corners[1][1] - corners[0][1]) > 1e-9 || Math.abs(corners[3][0] - corners[0][0]) > 1e-9;
+          if (file) pictures.push({ file, p: [Math.min(...xs), Math.min(...ys)], w: Math.max(...xs) - Math.min(...xs), hgt: Math.max(...ys) - Math.min(...ys), turned, ids: out.map((x) => x.id) });
+        }
         return count(out);
       }
       case "SEQEND":
@@ -753,7 +762,34 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
     right += gap + (hi[0] - lo[0]);
     made["sheets"] = (made["sheets"] ?? 0) + 1;
   }
-  return { layers, ents, blocks, units: unit ? unit[0] : null, scale: k, left, made };
+  return { layers, ents, blocks, units: unit ? unit[0] : null, scale: k, left, made, ...(pictures.length ? { pictures } : {}) };
+}
+
+/**
+ * The drawing's pictures put in their frames from their files, given with it (by file name, letter case aside; as
+ * data URLs): each frame and name drawn for one becomes the picture itself, where it lies and as big. One laid
+ * turned stays a frame (a picture here is not turned). Gives how many were put in.
+ */
+export function withPictures(r: DrawingRead, files: Map<string, string>): number {
+  const byName = new Map([...files].map(([n, src]) => [n.toLowerCase(), src] as const));
+  let n = 0;
+  for (const pic of r.pictures ?? []) {
+    const src = byName.get(pic.file.toLowerCase());
+    if (!src || pic.turned) continue;
+    const at = r.ents.findIndex((e) => e.id === pic.ids[0]);
+    if (at < 0) continue;
+    const frame = r.ents[at];
+    r.ents = r.ents.filter((e) => !pic.ids.includes(e.id));
+    r.ents.splice(at, 0, { id: frame.id, layer: frame.layer, ...(frame.color ? { color: frame.color } : {}), t: "image", p: pic.p, w: pic.w, hgt: pic.hgt, src });
+    n++;
+  }
+  const key = "raster pictures (their files are not in the drawing: their frames drawn)";
+  if (n && r.left[key]) {
+    r.left[key] -= n;
+    if (r.left[key] <= 0) delete r.left[key];
+  }
+  if (n) r.made.image = (r.made.image ?? 0) + n;
+  return n;
 }
 
 /**
