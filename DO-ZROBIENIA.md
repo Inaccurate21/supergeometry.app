@@ -578,6 +578,9 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
   L129 Więcej › Kursy (5 krótkich lekcji, karta przechodzi dalej sama), L124 Render › Śledzenie promieni (odbicia, szkło,
   miękkie cienie; w wątkach roboczych), P14 importery w paczkach dodatków jako moduły WebAssembly (Wstaw › Plik czyta nimi
   nowe rodzaje plików). Testy: tests/work18.test.ts (44/44), tests/browser/work18.real.mjs (4/4).
+- 25.12 – eksport XT: Plik › Eksportuj › XT (.x_t) i XT (binarny) (.x_b): bryły dokładne w kolorach; przy okazji
+  czytnik XT/.f3d/.sldprt/.ipt/.3dm: bryła z wnęką jedna (nie dwie), cała kula/torus bez krawędzi z objętością.
+  Testy: tests/xtwrite.test.ts (56/56), tests/browser/xt-export.real.mjs (5/5).
 
 ## Znalezione przy testach etapu 4 (22.12) – do sprawdzenia, nie związane z analizą
 - [x] tests/browser/tools-03.real.mjs nr 148 (Szkic › Łuk › Krzywa stożkowa) – sprawdzone 23.12: to test był nieaktualny (sposób łuku nazywa się teraz „Krzywa stożkowa”, zmiana z partii 6–7 testów 2); test poprawiony, przechodzi.
