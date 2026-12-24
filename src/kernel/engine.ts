@@ -10401,7 +10401,21 @@ function matchSides(ctx: Ctx, out: Ctx, linked: { repeat: string; side: "origina
   }
 }
 
+/** The way a row of copies runs: along its sketch line as that lies now, or as it was picked. */
+function rowDir(op: Extract<Extract<Feature, { type: "transform" }>["op"], { kind: "linear" }>, ctx: Ctx): Vec3 {
+  if (!op.ref) return op.dir;
+  const s = ctx.sketches.get(op.ref.sketch);
+  const e = s?.entities.find((x) => x.id === op.ref!.entity);
+  if (s && e?.kind === "line") {
+    const d = sub(toWorld(s.plane, e.b), toWorld(s.plane, e.a));
+    if (len(d) > 1e-9) return scale(norm(d), op.ref.rev ? -1 : 1);
+  }
+  editNotes.push("The sketch line the copies run along is gone, so they go the way it last went - pick a direction again to change it.");
+  return op.dir;
+}
+
 function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
+  if (f.op.kind === "linear" && f.op.ref) f = { ...f, op: { ...f.op, dir: rowDir(f.op, ctx) } };
   const op = f.op;
   if (f.hole) return holePattern(f, ctx);
   if (f.steps?.length) return featureRepeat(f, ctx);

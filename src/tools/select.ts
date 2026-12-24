@@ -191,6 +191,10 @@ export class SelectTool implements Tool {
 
   /** Sketch curves win near them; a face outline copied into a sketch ("bnd-…") is the body's edge. */
   private pickAt(p: ToolPointer) {
+    // A tool waiting for a part of a body: a sketch in front of it (the circle a hole was cut from, still shown) is
+    // seen through. It took the tap, and the tool went on waiting.
+    const wants = this.pending?.accepts;
+    if (wants && !wants.some((k) => k === "profile" || k === "curve" || k === "point")) return this.app.view.pick(p.x, p.y, { edgeTolPx: p.tol, curves: false, profiles: false });
     const hit = this.app.view.pick(p.x, p.y, { edgeTolPx: p.tol, curves: true });
     if (hit?.kind !== "curve" && hit?.kind !== "point") return hit;
     const under = this.app.view.pick(p.x, p.y, { edgeTolPx: p.tol });
@@ -241,8 +245,10 @@ export class SelectTool implements Tool {
     if (!forced && hit?.kind === "vertex" && wants && !wants.includes("vertex") && (wants.includes("edge") || wants.includes("face") || wants.includes("profile"))) hit = this.app.view.pick(p.x, p.y, { edgeTolPx: p.tol, vertices: false }) ?? hit;
     // Waiting for a face and not an edge (Lip's rim, Shell's open faces): the face under the finger, not the edge a
     // finger's width away. (A box's rim 1.5 wide gave its edge at every tap, and the tool went on waiting.)
-    if (!forced && (hit?.kind === "edge" || hit?.kind === "vertex") && wants && wants.includes("face") && !wants.includes("edge") && !wants.includes(hit.kind)) {
-      const under = this.app.view.pick(p.x, p.y, { edgeTolPx: 0, edges: false, vertices: false });
+    // (Nor where a body will do, a pattern or a mirror: the wall of a small hole gave its rim, and the whole body was
+    // repeated instead of the hole.)
+    if (!forced && (hit?.kind === "edge" || hit?.kind === "vertex") && wants && wants.includes("face") && (wants.includes("body") || (!wants.includes("edge") && !wants.includes(hit.kind)))) {
+      const under = this.app.view.pick(p.x, p.y, { edgeTolPx: 0, edges: false, vertices: false, profiles: wants.includes("profile") });
       if (under?.kind === "face") hit = under;
     }
     // Faces of several bodies in the same place (a bolt flush with the flange
