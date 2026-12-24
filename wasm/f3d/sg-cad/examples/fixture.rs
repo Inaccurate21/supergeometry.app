@@ -12,7 +12,8 @@
 //!   XT (the cube); a .zip with the cube in the text form, and the same cube a second time (read once).
 //! - small.rvt, small.rfa: the .rvt reader's test project (an element with a saved mesh: a pyramid) and family;
 //!   building.rvt, house.rvt: its building project (two levels, two walls with a material, a floor with a hole, a
-//!   chair known by its box only) and its house (a roof, a third wall, a door and a window besides).
+//!   chair known by its box only) and its house (a roof, a third wall, a door and a window besides); curved.rvt: the
+//!   house with a curved wall (half a circle) and a door in it besides.
 //! - sample.3dm: the reader's sample model (cm): a box, a cylinder, a plate with a hole, an extrusion, a mesh, a
 //!   curve, a block placed twice.
 use std::fs;
@@ -67,6 +68,7 @@ fn main() {
     fs::write(out.join("small.rfa"), mitcad_rvt::testfile::family()).unwrap();
     fs::write(out.join("building.rvt"), mitcad_rvt::testfile::building::project()).unwrap();
     fs::write(out.join("house.rvt"), mitcad_rvt::testfile::building::house()).unwrap();
+    fs::write(out.join("curved.rvt"), mitcad_rvt::testfile::building::curved()).unwrap();
     fs::write(out.join("sample.3dm"), mitcad_3dm::testfile::sample()).unwrap();
 }
 

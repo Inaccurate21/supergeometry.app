@@ -725,6 +725,10 @@ pub mod building {
     /// wall B: it cannot cut its wall, and says why.
     pub const WINDOW_TYPE: i64 = 48;
     pub const WINDOW: i64 = 49;
+    /// (superGeometry) [`curved`]'s arc wall and the door in it.
+    pub const WALL_D: i64 = 50;
+    pub const DOOR_D: i64 = 51;
+    pub const ARC_RADIUS: f64 = 10.0;
     /// The house's element table's ids: the project's and its own.
     pub const HOUSE: [i64; 7] = [
         ROOF_TYPE,
@@ -751,6 +755,7 @@ pub mod building {
         material: u16,
         material_elem: u16,
         line: u16,
+        arc: u16,
         driver: u16,
         wall: u16,
         curve_loop: u16,
@@ -1031,6 +1036,18 @@ pub mod building {
                 ("m_bExpandAllOnLoad", word(BOOL)),
             ],
         );
+        // (superGeometry) An arc, for the curved wall of `curved`.
+        let arc = w.class(
+            "GArc",
+            None,
+            &[
+                ("m_center", array(F64, 3)),
+                ("m_radius", word(F64)),
+                ("m_xVec", array(F64, 3)),
+                ("m_yVec", array(F64, 3)),
+                ("m_endParams", array(F64, 2)),
+            ],
+        );
         let tags = Tags {
             outline,
             parents,
@@ -1045,6 +1062,7 @@ pub mod building {
             material,
             material_elem,
             line,
+            arc,
             driver,
             wall,
             curve_loop,
@@ -1263,16 +1281,38 @@ pub mod building {
 
     /// The building project (release 2024, ids of 8 bytes).
     pub fn project() -> Vec<u8> {
-        write(false)
+        write(false, false)
     }
 
     /// The building project with the house's gable roof and the wall
     /// attached to it (mitcad#348), its door and its window (mitcad#345).
     pub fn house() -> Vec<u8> {
-        write(true)
+        write(true, false)
     }
 
-    fn write(house: bool) -> Vec<u8> {
+    /// (superGeometry) The house with a curved wall besides: half a circle of
+    /// radius [`ARC_RADIUS`] round (10, 30) from (20, 30) to (0, 30), with a
+    /// door of the house's type in it at its middle (10, 40), cutting along
+    /// the radius there.
+    pub fn curved() -> Vec<u8> {
+        write(true, true)
+    }
+
+    /// (superGeometry) A wall along an arc round `center` of `radius`, from
+    /// angle `a0` to `a1` (radians, counter-clockwise from +x), no joins.
+    fn wall_arc(t: &Tags, id: i64, center: [f64; 3], radius: f64, a0: f64, a1: f64) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.wall);
+        element(&mut b, t, true, id, LEVEL_GROUND);
+        b.id(WALL_TYPE).id(LEVEL_UPPER).pointer(t.driver);
+        b.null();
+        b.u32(1).id(-1_001_101).f64s(&[HEIGHT]);
+        b.u32(0);
+        b.pointer(t.arc);
+        b.f64s(&center).f64s(&[radius]).f64s(&[1.0, 0.0, 0.0]).f64s(&[0.0, 1.0, 0.0]).f64s(&[a0, a1]);
+        b.out
+    }
+
+    fn write(house: bool, curved: bool) -> Vec<u8> {
         let (schema, t) = schema();
         let level = |id, name: &str, z: f64| {
             let mut b = Bytes::new(8, t.level);
@@ -1483,6 +1523,34 @@ pub mod building {
                         Some([-0.25, 5.0, 3.0, 0.25, 7.0, 6.0]),
                     ),
                     insert(&t, WINDOW, WINDOW_TYPE, WALL_B, turned(0.0, 6.0, 3.0)),
+                ),
+            ]);
+        }
+        if curved {
+            declared.extend([WALL_D, DOOR_D]);
+            let doors = crate::categories::OST_DOORS;
+            let r = ARC_RADIUS;
+            records.extend([
+                (
+                    WALL_D,
+                    header(
+                        &t,
+                        OST_WALLS,
+                        t.wall,
+                        Some([10.0 - r - 0.25, 30.0, 0.0, 10.0 + r + 0.25, 30.0 + r + 0.25, HEIGHT]),
+                    ),
+                    wall_arc(&t, WALL_D, [10.0, 30.0, 0.0], r, 0.0, std::f64::consts::PI),
+                ),
+                (
+                    DOOR_D,
+                    header(
+                        &t,
+                        doors,
+                        t.instance,
+                        Some([8.5, 30.0 + r - 0.25, 0.0, 11.5, 30.0 + r + 0.25, DOOR_HEIGHT]),
+                    ),
+                    // Its type's x along the wall there (x), its cut along y (the radius).
+                    insert(&t, DOOR_D, DOOR_TYPE, WALL_D, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 10.0, 30.0 + r, 0.0]),
                 ),
             ]);
         }

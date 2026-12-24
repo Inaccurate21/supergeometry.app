@@ -86,6 +86,23 @@ check("…on the upper level, named by family and type", roof?.name === "Upper /
 check("…the door's cut counted; the window's type has no cut - said, counted", h.counts["openings cut"] === 1 && h.notes.includes("insert 49 in wall 31: its type has neither cut loops nor void geometry"), show(h));
 check("…door and window themselves (only their boxes known) left out and counted", h.counts["only a box known (left out)"] === 3, show(h));
 
+// The curved house (25.12): the house with half a circle of wall besides - radius 10 ft round (10, 30), 6 in thick, 10 ft
+// high - and the house's 3 × 7 ft door at its middle (10, 40), cutting along the radius there.
+{
+  const c = await read("curved.rvt");
+  const arc = by(c, 50);
+  // The ring's half: π/2 · (10.25² − 9.75²) · 10 = 50π ft³; less the door's wedge: its loop at x 8.5 … 11.5 on y = 40 seen
+  // round the arc spans 2·atan(1.5 / 10) of it, cut along the radius through the wall, 7 ft up: Δθ/2 · 10 · 7.
+  const dTheta = 2 * Math.atan(1.5 / 10);
+  const want = (50 * Math.PI - (dTheta / 2) * 10 * 7) * FT ** 3;
+  check(`curved.rvt: the curved wall less its door, ${(vol(arc?.triangles ?? new Float32Array()) / FT ** 3).toFixed(3)} ft³ of ${(want / FT ** 3).toFixed(3)} (within 0.5% - the arc in strips of 5°)`, !!arc && Math.abs(vol(arc.triangles) - want) < want * 5e-3, show(c));
+  check("…closed and facing out", !!arc && closed(arc.triangles) && vol(arc.triangles) > 0, show(c));
+  // No wall left where the door is: at (10, 40) no triangle crosses the doorway's middle, 3.5 ft up; above it, 8.5 ft up, wall.
+  const crossing = (t: Float32Array, z: number) => { for (let i = 0; i < t.length; i += 9) { const zs = [t[i + 2], t[i + 5], t[i + 8]], xs = [t[i], t[i + 3], t[i + 6]]; if (Math.min(...zs) <= z * FT && Math.max(...zs) >= z * FT && Math.min(...xs) <= 10 * FT && Math.max(...xs) >= 10 * FT && Math.min(t[i + 1], t[i + 4], t[i + 7]) > 39 * FT) return true; } return false; };
+  check("…an opening at the door (no wall 3.5 ft up at x 10), wall above it (8.5 ft up)", !!arc && !crossing(arc.triangles, 3.5) && crossing(arc.triangles, 8.5), show(c));
+  check("…both doors' cuts counted, nothing said of the curved wall", c.counts["openings cut"] === 2 && !c.notes.some((n) => /wall 50/.test(n)), show(c));
+}
+
 // Damaged
 const bytes = new Uint8Array(readFileSync("tests/fixtures/cad/building.rvt"));
 const cut = await readBytes(bytes.slice(0, 1500), "cut.rvt");

@@ -695,7 +695,12 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   w czytniku MitCad). Sprawdzone na domku z testów: ściana szczytowa 58,5 ft³ (z drzwiami 3×7 ft wyciętymi, szczyt
   13 ft), dach dwuspadowy 77·√5 ft³, narożniki co do 0,01 mm; okno, którego typ nie ma pętli cięcia, zgłoszone
   z powodem. rvt20.test 29/29, cad19 50/50.
-- Zostało: otwory w ścianach łukowych, cięcie „geometrią pustki” typu (void), przypięcie dołu ściany, dachy
+- [x] 25.12: **otwory w ścianach łukowych** (drzwi, okna i otwory-elementy: ściana rozwinięta wzdłuż łuku, otwory
+  wycięte w rozwinięciu, zgięta z powrotem w paski co ≤5°; cięcie wzdłuż promienia; góra dociągana pod dach/strop też
+  dla ściany łukowej). Nowy plik próbny curved.rvt (domek z półokrągłą ścianą o promieniu 10 ft i drzwiami 3×7 ft
+  pośrodku – z naszego generatora, MIT): objętość 146,47 ft³ wobec 146,66 z rachunku (−0,12% przez cięciwy pasków),
+  siatka zamknięta, w miejscu drzwi pusto, nad nimi ściana. rvt20.test 33/33, cad19 50/50.
+- Zostało: cięcie „geometrią pustki” typu (void), przypięcie dołu ściany, dachy
   wyciągane (extrusion roof), schody, balustrady, ściany kurtynowe i same rodziny (meble, drzwi, okna) bez geometrii
   w pliku – policzone jako „znane tylko jako prostopadłościan obrysu”.
 - Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.

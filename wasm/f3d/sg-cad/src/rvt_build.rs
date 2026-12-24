@@ -170,6 +170,73 @@ fn prism(shapes: &[Vec<Vec<[f64; 2]>>], origin: P3, x: P3, y: P3, z: P3, w0: f64
     orient((all, tri))
 }
 
+/// Shapes (each an outline, then its holes) in an unrolled side view, cut into strips at `cuts` along its first axis
+/// and bent back by `place` (a view point and an offset across to the plan), from `w0` to `w1` across: a closed mesh.
+/// (Strips a few degrees wide keep each triangle close to the curved wall; the strips' shared edges meet, so only
+/// the shapes' own boundary gets sides.)
+fn bent_prism(shapes: &[Vec<Vec<[f64; 2]>>], cuts: &[f64], place: &dyn Fn([f64; 2], f64) -> P3, w0: f64, w1: f64) -> Mesh {
+    let mut flat: Vec<[f64; 2]> = Vec::new();
+    let mut keys: HashMap<(i64, i64), u32> = HashMap::new();
+    let tol = 1e-7;
+    // (A point on a cut snapped onto it exactly; points the same within `tol` taken once.)
+    let mut index = |p: [f64; 2]| -> u32 {
+        let mut p = p;
+        for c in cuts { if (p[0] - c).abs() < 1e-6 { p[0] = *c; } }
+        let k = ((p[0] / tol).round() as i64, (p[1] / tol).round() as i64);
+        for dk in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] {
+            if let Some(i) = keys.get(&(k.0 + dk.0, k.1 + dk.1)) { return *i; }
+        }
+        flat.push(p);
+        keys.insert(k, flat.len() as u32 - 1);
+        flat.len() as u32 - 1
+    };
+    let mut caps: Vec<[u32; 3]> = Vec::new();
+    let mut all_rings: Vec<Vec<Vec<u32>>> = Vec::new();
+    let zs = shapes.iter().flatten().flatten().map(|p| p[1]);
+    let (zlo, zhi) = zs.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), z| (a.min(z), b.max(z)));
+    let (zlo, zhi) = (zlo - 1.0, zhi + 1.0);
+    for k in 0..cuts.len().saturating_sub(1) {
+        let (u0, u1) = (cuts[k], cuts[k + 1]);
+        // (Just past the shapes' own height: a strip reaching far beyond them made the overlay's grid coarse.)
+        let strip = vec![[u0, zlo], [u1, zlo], [u1, zhi], [u0, zhi]];
+        for shape in shapes {
+            let pieces: Vec<Vec<Vec<[f64; 2]>>> = shape.overlay(&[strip.clone()], OverlayRule::Intersect, FillRule::NonZero);
+            for piece in pieces {
+                let rings: Vec<Vec<u32>> = piece.iter().filter(|r| r.len() >= 3).map(|r| {
+                    let mut ids: Vec<u32> = r.iter().map(|p| index(*p)).collect();
+                    ids.dedup();
+                    while ids.len() > 1 && ids.first() == ids.last() { ids.pop(); }
+                    ids
+                }).filter(|r| r.len() >= 3).collect();
+                if !rings.is_empty() { all_rings.push(rings); }
+            }
+        }
+    }
+    let pts: Vec<P3> = flat.iter().map(|p| [p[0], p[1], 0.0]).collect();
+    for rings in &all_rings {
+        for t in crate::rvt_mesh::triangulate_rings(&pts, &rings[0], &rings[1..]) {
+            let (a, b, c) = (pts[t[0] as usize], pts[t[1] as usize], pts[t[2] as usize]);
+            // (Turned the same way: counter-clockwise in the view.)
+            caps.push(if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) >= 0.0 { t } else { [t[0], t[2], t[1]] });
+        }
+    }
+    let n = flat.len() as u32;
+    let mut all: Vec<P3> = flat.iter().map(|p| place(*p, w0)).collect();
+    all.extend(flat.iter().map(|p| place(*p, w1)));
+    let mut tri: Vec<[u32; 3]> = Vec::new();
+    let mut edges: HashMap<(u32, u32), i32> = HashMap::new();
+    for t in &caps {
+        tri.push([t[0], t[2], t[1]]);
+        tri.push([t[0] + n, t[1] + n, t[2] + n]);
+        for k in 0..3 { *edges.entry((t[k], t[(k + 1) % 3])).or_default() += 1; }
+    }
+    for (a, b) in edges.keys().filter(|(a, b)| !edges.contains_key(&(*b, *a))) {
+        tri.push([*a, *b, b + n]);
+        tri.push([*a, b + n, a + n]);
+    }
+    orient((all, tri))
+}
+
 /// A plane's height over a point of the plan.
 fn height_at(n: P3, o: f64, x: f64, y: f64) -> f64 { (o - n[0] * x - n[1] * y) / n[2] }
 
@@ -210,9 +277,38 @@ pub fn wall(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> O
     let side = |o: f64| -> Vec<[f64; 2]> { (0..p.len()).map(|i| { let n = left(i); [p[i][0] + n[0] * o, p[i][1] + n[1] * o] }).collect() };
     let holes = openings(model, b, w, notes);
     let under = attached_top(model, b, w, notes);
+    if let Curve::Arc { radius, start, end, .. } = &w.curve {
+        if holes.is_empty() && under.is_empty() { return Some(outward(band(&side(lo), &side(hi), base, base + height))); }
+        // Unrolled: along the arc (at its own radius) from its start, up; less its openings; bent back round in
+        // strips of a few degrees, through its width; its top then cut under what it is attached to.
+        let length = radius * (end - start);
+        let mut top = base + height;
+        if !under.is_empty() {
+            top = f64::NEG_INFINITY;
+            for (pl, o) in &under { for q in side(lo).iter().chain(side(hi).iter()) { top = top.max(height_at(*pl, *o, q[0], q[1])); } }
+            top += 1.0;
+        }
+        let outline = vec![[0.0, base], [length, base], [length, top], [0.0, top]];
+        let shapes: Vec<Vec<Vec<[f64; 2]>>> = if holes.is_empty() { vec![vec![outline]] } else { outline.overlay(&holes, OverlayRule::Difference, FillRule::NonZero) };
+        let strips = (((end - start).abs() / (5f64).to_radians()).ceil() as usize).clamp(2, 128);
+        let cuts: Vec<f64> = (0..=strips).map(|i| length * i as f64 / strips as f64).collect();
+        let curve = w.curve.clone();
+        let place = |q: [f64; 2], off: f64| -> P3 {
+            let f = (q[0] / length).clamp(0.0, 1.0);
+            let (a, e) = (curve.at((f - 1e-6).max(0.0)), curve.at((f + 1e-6).min(1.0)));
+            let c = curve.at(f);
+            let (dx, dy) = (e[0] - a[0], e[1] - a[1]);
+            let l = dx.hypot(dy).max(1e-15);
+            [c[0] - dy / l * off, c[1] + dx / l * off, q[1]]
+        };
+        let mut m = bent_prism(&shapes, &cuts, &place, lo, hi);
+        for (pl, o) in &under { m = clip(&m, *pl, *o, true); }
+        if m.1.is_empty() { return None; }
+        return Some(outward(m));
+    }
     let Curve::Line { start, end } = &w.curve else {
-        if !holes.is_empty() { notes.push(format!("wall {}: openings in a wall that is no straight line are not cut", w.id)); }
-        if !under.is_empty() { notes.push(format!("wall {}: the top of a wall that is no straight line keeps its own height", w.id)); }
+        if !holes.is_empty() { notes.push(format!("wall {}: openings in a wall that is no straight line or arc are not cut", w.id)); }
+        if !under.is_empty() { notes.push(format!("wall {}: the top of a wall that is no straight line or arc keeps its own height", w.id)); }
         return Some(outward(band(&side(lo), &side(hi), base, base + height)));
     };
     if holes.is_empty() && under.is_empty() { return Some(outward(band(&side(lo), &side(hi), base, base + height))); }
@@ -242,10 +338,33 @@ pub fn wall(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> O
 /// up from 0; feet). What is not cut, said in `notes`.
 fn openings(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> Vec<Vec<[f64; 2]>> {
     let mut out = Vec::new();
-    let Curve::Line { start, end } = &w.curve else { return out };
-    let Some(d) = unit([end[0] - start[0], end[1] - start[1], 0.0]) else { return out };
-    let n = [-d[1], d[0], 0.0];
-    let view = |p: P3| [(p[0] - start[0]) * d[0] + (p[1] - start[1]) * d[1], p[2]];
+    // Its side view: along its line (an arc's: round it, at its own radius) from its start, up from 0; and which way
+    // is square to it at a point of the plan.
+    type View = Box<dyn Fn(P3) -> [f64; 2]>;
+    type Square = Box<dyn Fn(P3) -> P3>;
+    let (view, square): (View, Square) = match &w.curve {
+        Curve::Line { start, end } => {
+            let Some(d) = unit([end[0] - start[0], end[1] - start[1], 0.0]) else { return out };
+            let s = *start;
+            (Box::new(move |p: P3| [(p[0] - s[0]) * d[0] + (p[1] - s[1]) * d[1], p[2]]), Box::new(move |_| [-d[1], d[0], 0.0]))
+        }
+        Curve::Arc { center, x_axis, y_axis, radius, start, end } => {
+            let (c, x, y, r, a0) = (*center, *x_axis, *y_axis, *radius, *start);
+            let mid = (a0 + *end) / 2.0;
+            (
+                Box::new(move |p: P3| {
+                    let q = sub(p, c);
+                    let mut a = dot(q, y).atan2(dot(q, x));
+                    // (The angle taken nearest the arc's middle.)
+                    while a < mid - std::f64::consts::PI { a += 2.0 * std::f64::consts::PI; }
+                    while a > mid + std::f64::consts::PI { a -= 2.0 * std::f64::consts::PI; }
+                    [r * (a - a0), p[2]]
+                }),
+                Box::new(move |p: P3| unit([p[0] - c[0], p[1] - c[1], 0.0]).unwrap_or([1.0, 0.0, 0.0])),
+            )
+        }
+        _ => return out,
+    };
     // (Its inserts: those it takes the cut of, and the doors, windows and cutting inserts it hosts.)
     let mut ids: Vec<i64> = w.cutouts.clone();
     for i in b.instances.values().filter(|i| i.host == Some(w.id)) {
@@ -267,6 +386,7 @@ fn openings(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> V
         };
         // (Cut square to the wall: its loops seen from the side.)
         let dir = sym.cut_dirs.first().map(|v| bld::turn(&t, *v)).and_then(unit);
+        let n = square([t[9], t[10], t[11]]);
         if dir.is_none_or(|z| dot(z, n).abs() < 1.0 - 1e-6) { notes.push(format!("insert {id} in wall {}: a cut not square to its wall is not made", w.id)); continue; }
         for l in &sym.cut_loops {
             let mut ring: Vec<[f64; 2]> = Vec::new();
@@ -284,7 +404,7 @@ fn openings(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> V
             continue;
         }
         for l in &o.loops {
-            let ring: Vec<[f64; 2]> = l.iter().flat_map(along).map(view).collect();
+            let ring: Vec<[f64; 2]> = l.iter().flat_map(along).map(|q| view(q)).collect();
             if ring.len() >= 3 { out.push(ring); }
         }
         if o.loops.is_empty() { notes.push(format!("opening {} in wall {}: its boundary did not read", o.id, w.id)); } else { notes.push("opening cut".into()); }
