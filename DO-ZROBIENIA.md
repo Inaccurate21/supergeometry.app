@@ -211,7 +211,10 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
       „Również narysowane dookoła (szkic, owinięty)” – szkic na płaszczyźnie wzdłuż osi walca (np. tekst) trafia do
       podglądu i do SVG/DXF tam, gdzie położyłoby go Owinięcie (długość łuku = szerokość szkicu, ta sama strona i
       zwrot), bez wycinania go w bryle. Testy: tests/rotarywrap23.test.ts 6/6 (zgodność z rowkiem z Owinięcia),
-      wood6.real krok 12. Na stożku jeszcze nie (Owinięcie też tylko na walcu).
+      wood6.real krok 12. Na stożku – zrobione 24.12 (razem z Owinięciem na stożku): szkic kładziony tak, jak stożek
+      się rozwija na płasko (długości i kąty zachowane), wypukły i wklęsły, a laser obrotowy rysuje go tam, gdzie
+      Owinięcie (zgodność z wklęsłym kwadratem z Owinięcia co do 0,000001 rad). Testy: tests/wrapcone24.test.ts 14/14,
+      tests/wrap.test.ts 68/68 (dwa sprawdzenia zmienione celowo: stożek był odrzucany, teraz owija się).
 
 ## Z etapu 5 – większe (przeniesione 22.12, do zrobienia w osobnych krokach)
 

@@ -10407,5 +10407,17 @@
  "Sound of hits": "Dźwięk uderzeń",
  "walls, floors and roofs built from their dimensions: {0}": "ściany, stropy i dachy zbudowane z wymiarów: {0}",
  "openings cut in walls: {0}": "otwory wycięte w ścianach: {0}",
- "openings that could not be cut: {0}": "otwory, których nie dało się wyciąć: {0}"
+ "openings that could not be cut: {0}": "otwory, których nie dało się wyciąć: {0}",
+ "Wrap goes on a round face (a cylinder) or a cone": "Owijanie działa na okrągłej ścianie (walcu) albo na stożku",
+ "Wrap goes on a straight round face or a cone": "Owinięcie idzie na prostą okrągłą ścianę albo na stożek",
+ "Draw the sketch on a plane along the cone's axis": "Narysuj szkic na płaszczyźnie wzdłuż osi stożka",
+ "The sketch is longer than the way round the cone": "Szkic jest dłuższy niż obwód stożka",
+ "A shape of the sketch is off the cone, past its end: move it onto the face": "Kształt szkicu wychodzi poza stożek, za jego koniec: przesuń go na ścianę",
+ "A shape of the sketch runs over the cone's tip: move it or make it smaller": "Kształt szkicu wychodzi za wierzchołek stożka: przesuń go albo zmniejsz",
+ "The sketch's middle is past the cone's tip: move it onto the cone": "Środek szkicu jest za wierzchołkiem stożka: przesuń go na stożek",
+ "Wrap goes on a straight round face (a cylinder) or a cone, and this face is part of a ball": "Owinięcie idzie na prostą okrągłą ścianę (walec) albo na stożek, a ta ściana jest częścią kuli",
+ "Wrap goes on a straight round face (a cylinder) or a cone, and this face is flat": "Owinięcie idzie na prostą okrągłą ścianę (walec) albo na stożek, a ta ściana jest płaska",
+ "Wrap goes on a straight round face (a cylinder) or a cone, and this face is curved, not a straight round face": "Owinięcie idzie na prostą okrągłą ścianę (walec) albo na stożek, a ta ściana jest wygięta, nie jest prostą okrągłą ścianą",
+ "Wrap goes on a straight round face (a cylinder) or a cone, and the face it was built on is not one any more - it is flat now": "Owinięcie idzie na prostą okrągłą ścianę (walec) albo na stożek, a ściana, na której powstało, już taka nie jest – jest teraz płaska",
+ "Wrap goes on a straight round face (a cylinder) or a cone, and the face it was built on is not one any more - it is curved now": "Owinięcie idzie na prostą okrągłą ścianę (walec) albo na stożek, a ściana, na której powstało, już taka nie jest – jest teraz wygięta"
 }

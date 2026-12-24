@@ -5471,7 +5471,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       const body = need(bodies, f.face.body);
       let round: Face;
       try {
-        round = resolveFace(body, f.face, (g) => g.geomType === "CYLINDRE");
+        round = resolveFace(body, f.face, (g) => g.geomType === "CYLINDRE" || g.geomType === "CONE");
       } catch (err) {
         // The face is still there but is no longer a cylinder (the body under it given a draft or a taper): it was
         // called gone, and to be picked again, which Wrap cannot take.
@@ -5481,15 +5481,15 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         } catch {
           now = null;
         }
-        if (now && now.geomType !== "CYLINDRE") {
+        if (now && now.geomType !== "CYLINDRE" && now.geomType !== "CONE") {
           // The face is where and as big as when it was picked: it was never a cylinder (a cone picked), and to say
           // it is not one any more misled.
           const was = faceInfoKept(now);
-          const kind = now.geomType === "CONE" ? "a cone (it tapers)" : now.geomType === "SPHERE" ? "part of a ball" : now.geomType === "PLANE" ? "flat" : "curved, not a straight round face";
+          const kind = now.geomType === "SPHERE" ? "part of a ball" : now.geomType === "PLANE" ? "flat" : "curved, not a straight round face";
           if (Math.abs(was.area - f.face.area) <= 1e-4 * f.face.area && dist(was.center, f.face.center) <= 1e-4 * Math.sqrt(f.face.area))
-            throw new Error(`Wrap goes on a straight round face (a cylinder), and this face is ${kind}`);
+            throw new Error(`Wrap goes on a straight round face (a cylinder) or a cone, and this face is ${kind}`);
           // (Said as it is now: the round side of a post drawn as a hexagon instead was said to be "tapered or curved".)
-          throw new Error(`Wrap goes on a straight round face (a cylinder), and the face it was built on is not one any more - it is ${now.geomType === "PLANE" ? "flat" : now.geomType === "CONE" ? "tapered" : "curved"} now`);
+          throw new Error(`Wrap goes on a straight round face (a cylinder) or a cone, and the face it was built on is not one any more - it is ${now.geomType === "PLANE" ? "flat" : "curved"} now`);
         }
         throw err;
       }

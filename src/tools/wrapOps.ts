@@ -159,8 +159,12 @@ export class WrapOp extends FeatureOp<WrapFeature> {
         () => this.onto,
         // (How far it stands out to start with: by the size of the face it goes on.)
         (ref) => ((this.onto = ref), (f.face = ref), this.ownHeight && (f.height = Math.sign(f.height || 1) * startSize(Math.sqrt(ref.area), 0.03, 1))),
-        (s) => !!app.view.body(s.body)?.faces[s.face]?.round,
-        "Wrap goes on a round face (a cylinder)",
+        // (A cone too: the sketch laid on as it unrolls.)
+        (s) => {
+          const g = app.view.body(s.body)?.faces[s.face];
+          return !!g?.round || g?.bend?.kind === "cone";
+        },
+        "Wrap goes on a round face (a cylinder) or a cone",
       ),
     ];
     // (Undo inside the tool takes back the face tapped with the draft: left as it was, the slot still showed the

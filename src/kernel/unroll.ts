@@ -4,6 +4,7 @@
 // coordinates are laid flat: a cylinder's round goes straight out (r·angle), a cone's round becomes an arc of the
 // circle as wide as the cone's side is long (its angle the cone's, shrunk by sin of its half angle).
 
+import { coneFrame, type ConeFrame } from "./coneUnroll";
 import { getOC, type Face } from "replicad";
 import type { Vec2, Vec3 } from "../doc/types";
 import { measureArea } from "./ocFree";
@@ -154,6 +155,9 @@ export interface RotaryFace {
   /** A cylinder's axis as its face's U and V count (for sketches wrapped round it): the axis's point, its X (U = 0)
    *  and Z (V up it), the radius, U where the face starts, and the least V on it (x = 0). */
   axis?: { loc: Vec3; x: Vec3; y: Vec3; z: Vec3; r: number; u0: number; lo: number };
+  /** A cone's frame as its face's U and V count (for sketches wrapped round it), U where the face starts, and the least
+   *  distance from the tip on it (x = 0). */
+  cone?: { frame: ConeFrame; u0: number; lo: number };
 }
 
 export function rotaryFace(face: Face, perEdge = 96): RotaryFace | null {
@@ -224,7 +228,8 @@ export function rotaryFace(face: Face, perEdge = 96): RotaryFace | null {
       axis = { loc: v3(pos.Location()), x: v3(pos.XDirection()), y: v3(pos.YDirection()), z: v3(pos.Direction()), r: cyl.Radius(), u0, lo };
       cyl.delete();
     }
-    return { kind: type === T.GeomAbs_Cylinder ? "cylinder" : "cone", edges: raw.map((l) => l.map(([x, y]) => [x - lo, y] as Vec2)), r0, r1, side: hi - lo, half, ...(axis ? { axis } : {}) };
+    const cone = type === T.GeomAbs_Cone ? { frame: coneFrame(at), u0, lo } : undefined;
+    return { kind: type === T.GeomAbs_Cylinder ? "cylinder" : "cone", edges: raw.map((l) => l.map(([x, y]) => [x - lo, y] as Vec2)), r0, r1, side: hi - lo, half, ...(axis ? { axis } : {}), ...(cone ? { cone } : {}) };
   } finally {
     for (const x of gc) x.delete();
     ad.delete();

@@ -8,6 +8,7 @@ import { add, cross, dist, dot, norm, scale, sub } from "../geom";
 import { cylinderOf } from "./faceEdit";
 import { measureVolume, quickVolume } from "./ocFree";
 import { pinchedEdges, subShapes, validNow } from "./health";
+import { coneFrame, coneUnroll, type ConeFrame } from "./coneUnroll";
 
 const tup = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
 
@@ -209,6 +210,7 @@ function splitFaces(body: Shape3D, edges: Edge[]): Shape3D {
  */
 export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number, band = false, rel = false): Shape3D {
   if (Math.abs(height) < 1e-6) throw new Error("Height is zero");
+  if (round.geomType === "CONE") return wrapOntoCone(body, round, src, height);
   const cy = cylinderOf(round);
   if (!cy) throw new Error("Wrap goes on a round face (a cylinder)");
   // (Towards the axis as far as it or past it: the shape squeezed to nothing there - a broken body, or none at all.)
@@ -287,6 +289,11 @@ export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number, b
     });
     solids.push(made.length > 1 ? (made[0].fuse(made[1]) as Shape3D) : made[0]);
   }
+  return shapesOnto(body, solids, height);
+}
+
+/** The wrapped shapes made solid, raised from the body (height > 0) or sunk into it - checked to have done just that. */
+function shapesOnto(body: Shape3D, solids: Shape3D[], height: number): Shape3D {
   const onto = (from: Shape3D, list: Shape3D[]) => {
     let out = from;
     for (const s of list) {
@@ -328,6 +335,59 @@ export function wrapOnto(body: Shape3D, round: Face, src: Src, height: number, b
   throw new Error(`The shapes could not be ${height > 0 ? "raised from" : "sunk into"} the round face cleanly - move them a little, or change their size`);
 }
 
+/** The cone's unrolling for a sketch (coneUnroll.ts), with which way the face's material lies (`s`). */
+export function coneMap(round: Face, src: Src): { map: (p: Vec3) => [number, number]; uv: (x: number, y: number) => [number, number]; s: number; zMid: number } {
+  const oc = getOC();
+  const ad = new oc.BRepAdaptor_Surface(round.wrapped, true);
+  let f: ConeFrame;
+  try {
+    f = coneFrame((u, v) => {
+      const p = ad.EvalD0(u, v);
+      try {
+        return [p.X(), p.Y(), p.Z()];
+      } finally {
+        p.delete();
+      }
+    });
+  } finally {
+    ad.delete();
+  }
+  const c = coneUnroll(f, src[0].normal, tup(src[0].face.center));
+  // The sketch's middle height.
+  const zs = src.flatMap(({ face }) => [face.clone().outerWire(), ...face.clone().innerWires()]).flatMap((w) => chain(w.edges as Edge[])).flatMap((e) => [0, 0.5, 1].map((t) => c.map(e.at(t))[1]));
+  const zMid = (Math.min(...zs) + Math.max(...zs)) / 2;
+  // Normals out from the axis: a raised cone (a boss), else a hollow one.
+  const mid = tup(round.pointOnSurface(0.5, 0.5));
+  const radial = sub(sub(mid, f.loc), scale(f.z, dot(sub(mid, f.loc), f.z)));
+  const s = dot(tup(round.normalAt(mid)), radial) > 0 ? 1 : -1;
+  return { map: c.map, uv: c.uvAt(zMid), s, zMid };
+}
+
+/** Wrap & Emboss on a cone: the sketch's shapes laid on it as it unrolls (lengths kept), raised or sunk square to it. */
+function wrapOntoCone(body: Shape3D, round: Face, src: Src, height: number): Shape3D {
+  const cm = coneMap(round, src);
+  const b = round.UVBounds;
+  const solids: Shape3D[] = [];
+  for (const { face } of src) {
+    const loops = [face.clone().outerWire(), ...face.clone().innerWires()].map((w) => chain(w.edges as Edge[]));
+    const m0 = (p: Vec3): [number, number] => { const q = cm.map(p); return cm.uv(q[0], q[1] - cm.zMid); };
+    const us = loops.flat().flatMap((e) => [0, 0.25, 0.5, 0.75, 1].map((t) => m0(e.at(t))[0]));
+    const vs = loops.flat().flatMap((e) => [0, 0.25, 0.5, 0.75, 1].map((t) => m0(e.at(t))[1]));
+    if (Math.max(...us) - Math.min(...us) > 2 * Math.PI - 1e-6) throw new Error("The sketch is longer than the way round the cone");
+    if (Math.min(...vs) >= b.vMax - 1e-6 || Math.max(...vs) <= b.vMin + 1e-6) throw new Error("A shape of the sketch is off the cone, past its end: move it onto the face");
+    // (Turned whole turns so it lies in the face's own range round: a shape across the seam stays one piece.)
+    const um = (Math.min(...us) + Math.max(...us)) / 2;
+    const turn = 2 * Math.PI * Math.floor((um - b.uMin) / (2 * Math.PI));
+    const m = (p: Vec3): [number, number] => { const q = m0(p); return [q[0] - turn, q[1]]; };
+    const drawings = loops.map((loop) => loopDrawing(loop, m, true));
+    let dr = drawings[0];
+    for (const h of drawings.slice(1)) dr = dr.cut(h);
+    const sk = dr.sketchOnFace(round, "native") as unknown as { faces?: () => Face; face?: () => Face };
+    solids.push(thicken(sk.faces ? sk.faces() : sk.face!(), height, { s: cm.s }));
+  }
+  return shapesOnto(body, solids, height);
+}
+
 type Run = { at: (t: number) => Vec3; kind: string };
 
 /** A wire's edges one after another, each the way the loop goes. */
@@ -355,10 +415,11 @@ function chain(edges: Edge[]): Run[] {
 }
 
 /** A loop in the unrolled face (lengths round it, heights along it): lines stay lines. */
-function loopDrawing(loop: Run[], m: (p: Vec3) => [number, number]): Drawing {
+function loopDrawing(loop: Run[], m: (p: Vec3) => [number, number], bent = false): Drawing {
   let pen = draw(m(loop[0].at(0)));
   for (const run of loop) {
-    if (run.kind === "LINE") pen = pen.lineTo(m(run.at(1)));
+    // (`bent`: lines too come out curved - on a cone's unrolled face a straight line is no straight line round it.)
+    if (run.kind === "LINE" && !bent) pen = pen.lineTo(m(run.at(1)));
     else {
       // Any curve (a circle, an ellipse, a spline, a letter's outline): smooth pieces through its points, each
       // leaving and arriving the way the curve goes there. (Straight pieces between 32 of its points made an ellipse a

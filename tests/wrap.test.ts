@@ -159,22 +159,28 @@ for (const R of [20, 100]) {
   check("two shapes side by side: the side they share drawn once (7 lines)", both.length === 7 && both.every((e) => e.kind === "line"), String(both.length));
 }
 
-// The cylinder given a draft after the wrap was made: its side is a cone now, which Wrap cannot take. Said so (it was
-// called gone, to be picked again).
+// (Changed 24.12, on purpose: Wrap now goes on cones too - laid on as the cone unrolls, tests/wrapcone24.test.ts.
+// Before, both of these were refused with a word that it is a cone.)
+// The cylinder given a draft after the wrap was made: its side is a cone now, and the label goes onto it - the body
+// grows by about the label raised (20 x 10 x 2 = 400 mm³, a little more further out) and stays sound.
 {
+  const plainDrafted = await after([{ ...cyl[0] }, { ...cyl[1], draft: 5 } as Feature], "C");
+  const v1 = plainDrafted.body ? measureVolume(plainDrafted.body) : NaN;
   const drafted = await bodyAfter([{ ...cyl[0] }, { ...cyl[1], draft: 5 } as Feature, ...wrapOf(lbl, 2).slice(2)], "C");
-  check("the cylinder drafted after the wrap: told the face is no longer a straight round one", !!drafted.err && /not one any more/.test(drafted.err), drafted.err);
+  const grew = drafted.s ? measureVolume(drafted.s) - v1 : NaN;
+  check("the cylinder drafted after the wrap: the label goes onto the cone it is now (about 420 mm³ more, sound)", !drafted.err && grew > 400 && grew < 440 && isHealthy(healthOf(drafted.s)), drafted.err ?? grew.toFixed(3));
 }
 
-// A face that was a cone from the start, picked for Wrap: told plainly it is a cone (it was told the face was not a
-// cylinder any more, as if it had been one).
+// A face that was a cone from the start, picked for Wrap: the label goes on it.
 {
   const cone: Feature[] = [{ ...cyl[0] }, { ...cyl[1], draft: 5 } as Feature];
   const made = await after(cone, "C");
+  const v1 = made.body ? measureVolume(made.body) : NaN;
   const side = made.r.bodies.find((b) => b.id === "C")?.faces.find((g) => Math.abs(g.normal[2]) > 0.01 && Math.abs(g.normal[2]) < 0.99);
   const ref = side && ({ body: "C", center: side.center, normal: side.normal, area: side.area } as any);
-  const got = ref ? await bodyAfter([...cone, sketch("ws", tangent, lbl), { id: "W", name: "W", type: "wrap", source: profile("ws", lbl), face: ref, height: 2 } as Feature], "C") : { err: "no cone face" };
-  check("Wrap on a face that was always a cone: says it is a cone", !!got.err && /this face is a cone/.test(got.err) && !/any more/.test(got.err), got.err);
+  const got = ref ? await bodyAfter([...cone, sketch("ws", tangent, lbl), { id: "W", name: "W", type: "wrap", source: profile("ws", lbl), face: ref, height: 2 } as Feature], "C") : { err: "no cone face", s: null };
+  const grew = got.s ? measureVolume(got.s) - v1 : NaN;
+  check("Wrap on a face that was always a cone: the label raised on it (about 420 mm³ more, sound)", !got.err && grew > 400 && grew < 440 && isHealthy(healthOf(got.s)), got.err ?? grew.toFixed(3));
 }
 
 // A big drum, 2 m across: a sketch the way round long but for a hundredth of a mm (as near as a thousandth of a mm is
