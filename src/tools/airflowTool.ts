@@ -240,7 +240,7 @@ export class AirflowTool implements Tool {
       lines.push(`${tr(word[o.role])} ${n[o.role]}: ${v(Math.abs(o.speed))} m/s ${way} · ${v(Math.abs(o.flow))} m³/h · ${(o.area / 100).toFixed(2)} cm²`);
     }
     lines.push(`${tr("Fastest")} ${v(r.fastest.speed)} m/s ${tr("at")} (${r.fastest.at.map((x) => x.toFixed(1)).join(", ")}) mm - ${tr("where the air is choked")}`);
-    lines.push(`${tr("grid")} ${r.dims.join("×")} (${r.grid.h.toFixed(2)} mm) · Re ≈ ${Math.round(r.re)} (${tr("real air")} ≈ ${Math.round(r.reReal)})${this.real ? "" : ` · ${tr("thick steady air: the pressure drop is an estimate")}`}`);
+    lines.push(`${tr("grid")} ${r.dims.join("×")} (${r.grid.h.toFixed(2)} mm) · Re ≈ ${Math.round(r.re)} (${tr("real air")} ≈ ${Math.round(r.reReal)})${this.real ? ` · ${r.across >= 8 ? tr("real air with the law of the wall: the pressure drop within about 20% (checked on a straight pipe)") : tr("real air: too few cubes across the opening for the law of the wall (8 or more) - make the grid finer")}` : ` · ${tr("thick steady air: the pressure drop is an estimate")}`}`);
     return lines;
   }
 

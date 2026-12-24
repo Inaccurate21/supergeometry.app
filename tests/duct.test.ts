@@ -2,7 +2,7 @@
 // (laminar) flow against the textbook pressure gradient (square duct: f·Re = 56.91; round pipe: Hagen–Poiseuille,
 // 32 ν U / D²), the walls where the surface is doing better than the cubes' steps on the round pipe; the air through
 // an orifice: as much out as in, fastest in the hole; an opening not picked found; a fan in a duct running where its
-// curve meets the duct's resistance.
+// curve meets the duct's resistance. Real air in a round pipe against Blasius with the law of the wall.
 import { AIR } from "../src/analysis/airflow";
 import { boxGrid, fanOnFace, solveDuct, type Opening } from "../src/analysis/duct";
 import { check, done } from "./kit";
@@ -182,6 +182,48 @@ const tau = 0.8, nu = (tau - 0.5) / 3, UL = 0.02;
   check(`fan: runs at ${(fanFlow / free).toFixed(2)} of its free flow (the curves cross at 0.5)`, Math.abs(fanFlow / free - 0.5) < 0.08);
   check(`fan: in ${a.flow.toFixed(4)} m³/h at one end, out ${(-b.flow).toFixed(4)} at the other`, a.flow > 0 && Math.abs(a.flow + b.flow) < 0.05 * a.flow);
   check(`fan: lifts ${r.fan!.pressure.toExponential(2)} Pa of its ${p0.toExponential(2)} (about half)`, Math.abs(r.fan!.pressure / p0 - 0.5) < 0.1);
+}
+
+// 6. Real air (Re 10 000) through a round pipe 10 mm across, about 9 cubes over it: the pressure gradient where the flow
+// has run 5 diameters against Blasius (f = 0.316 Re^-¼). With the law of the wall at the walls; without it (the eddy
+// model alone) the slow layer at the wall is many cubes thick and the drop comes out several times too big.
+{
+  const D = 10, L = 100, ri = 5, ro = 7, c = 7;
+  const pipe = roundTube(L, ri, ro, c);
+  const ring = (x: number): number[] => {
+    const t: number[] = [];
+    for (let k = 0; k < 64; k++) {
+      const a = (2 * Math.PI * k) / 64, b = (2 * Math.PI * (k + 1)) / 64;
+      t.push(x, c + ro * Math.cos(a), c + ro * Math.sin(a), x, c + ro * Math.cos(b), c + ro * Math.sin(b), x, c + ri * Math.cos(a), c + ri * Math.sin(a));
+    }
+    return t;
+  };
+  const ops: Opening[] = [
+    { tris: ring(0), normal: [-1, 0, 0], role: "in" },
+    { tris: ring(L), normal: [1, 0, 0], role: "out" },
+  ];
+  const g = boxGrid(pipe.positions, 86);
+  const speed = 15;
+  const re = (speed * D * 1e-3) / 1.5e-5;
+  const want = ((0.316 / Math.pow(re, 0.25)) * AIR * speed * speed) / (2 * D * 1e-3);
+  const gradient = (law: boolean) => {
+    const r = solveDuct(g, [pipe], ops, { speed, real: true, wallLaw: law });
+    const [nx, ny, nz] = r.dims;
+    const mean = (gx: number) => {
+      let p = 0, n = 0;
+      for (let z = 0; z < nz; z++)
+        for (let y = 0; y < ny; y++) {
+          const i = gx + nx * (y + ny * z);
+          if (!r.solid[i]) ((p += r.p[i]), n++);
+        }
+      return p / n;
+    };
+    const xa = Math.round(nx * 0.55), xb = Math.round(nx * 0.85);
+    return { grad: (mean(xa) - mean(xb)) / ((xb - xa) * r.grid.h * 1e-3), across: D / r.grid.h };
+  };
+  const law = gradient(true), plain = gradient(false);
+  check(`real air in a pipe (Re ${re}, ${law.across.toFixed(1)} cubes across): ${law.grad.toFixed(0)} Pa/m with the law of the wall, Blasius ${want.toFixed(0)} - within 20%`, Math.abs(law.grad / want - 1) < 0.2);
+  check(`real air in a pipe: without the law of the wall ${plain.grad.toFixed(0)} Pa/m - the law at least 3 times nearer`, Math.abs(plain.grad / want - 1) > 3 * Math.abs(law.grad / want - 1));
 }
 
 done();

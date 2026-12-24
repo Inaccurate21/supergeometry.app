@@ -644,13 +644,15 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
       siły – zderzenie gubiło połowę pędu od siły. Nowy test: rura pchana siłą w każdej komórce vs Hagen–Poiseuille,
       zwykłe i uregulowane zderzenia zgodne co do 1% (wcześniej uregulowane o ~45% wolniej).
   - Uczciwie o tym, czego nie dopiąłem (do zrobienia kiedyś):
-    - **tarcie o ścianki na grubej siatce (brak funkcji ścianowej)** – spróbowałem trzech wersji prawa ściany
-      (lepkość komórki przy ściance z prawa ściany; ściana przesuwana z prędkością poślizgu; prędkość komórki przy
-      ściance narzucona z prawa ściany), sprawdzanych na rurze w ruchu burzliwym (Re 10 000) vs wzór Blasiusa przy
-      6, 10 i 16 komórkach przez średnicę. Najlepsza dała 2% przy 16 komórkach, ale 37–55% przy 10 i 83% przy 6;
-      inne były niestabilne. Nie wchodzi do aplikacji, póki nie daje stałej dokładności na siatkach, których używamy.
-      Szkic zostaje poza repozytorium. Do tego czasu spadki ciśnienia w wąskich kanałach przy „Prawdziwym powietrzu”
-      są zawyżone, a przy domyślnym gęstym powietrzu to porównanie kształtów.
+    - [x] **tarcie o ścianki (funkcja ścianowa) – zrobione 25.12 w przepływie przez części** (czwarta wersja): odbicie od
+      ścianki oddaje swoje tarcie wzdłuż ścianki, a komórkę przy ściance hamuje naprężenie z prawa ściany (warstwa lepka,
+      potem logarytmiczna), odczytane z prędkości komórki dalej od ścianki. W tej komórce podmieniana jest tylko część
+      ścinająca naprężenia, a długość wirów rośnie od ścianki (κ·y, najwyżej 0,07 szerokości). Rura okresowa vs Blasius
+      (Re 10 000): −25% / −1% / +12% przy 6 / 10 / 16 komórkach na średnicę. Prawdziwa rura z wlotem i wylotem
+      (test w duct.test): −8% przy 8,6 komórki na średnicę i +3% przy 11,4; bez funkcji ścianowej wynik był 5–6 razy
+      za duży. W oknie przepływu przez części widać, czy w poprzek otworu jest co najmniej 8 komórek.
+    - tunel wokół brył zostaje bez funkcji ścianowej: na sześcianie podnosiła opór (Cd 1,87 zamiast 1,68), a tam
+      liczy się głównie ciśnienie, nie tarcie. Do zrobienia kiedyś: funkcja ścianowa przy oderwaniu strugi.
     - Cd sześcianu przy prawdziwym powietrzu 1,67 na siatce 8 sześcianików na bryłę (prawdziwy ~1,05 w otwartej
       przestrzeni, tu 11% tunelu zasłonięte) – na grubej siatce to nadal szacunek.
     - wentylator to tarcza pchająca powietrze (bez wirowania łopatek); obracające się śmigło – kiedyś.

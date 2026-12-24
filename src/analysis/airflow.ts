@@ -197,6 +197,16 @@ export interface LatticeInput {
   wrap?: boolean;
   /** Wrapped round along x too (a pipe with no ends: for tests of a flow settled all along it). */
   wrapX?: boolean;
+  /** The speed the air starts at (lattice units; none: still). */
+  init?: Vec3;
+  /** The law of the wall (real air on a coarse grid): per air cube next to a wall, how far its centre is from it
+   *  (cubes; 0: not next to one). The wall's bounce then only pushes back across the wall: what it takes along the
+   *  wall is handed back, and the cube is dragged instead by the law of the wall's stress over the wall's area in it
+   *  (viscous layer, then the log law). On a grid a few cubes across a channel the bounce alone - with the eddy model
+   *  seeing a steep slope at the wall - drags many times too hard. */
+  wallDist?: Float32Array;
+  /** The eddies' size squared (cubes²) per cube, in place of Smagorinsky's (0.17 cube)². */
+  mix2?: Float32Array;
   /** Most steps. */
   steps: number;
   /** The air's own relaxation time (0.5 + 3 × its viscosity in lattice units). */
@@ -228,6 +238,101 @@ export interface LatticeOut {
   fan?: { flux: number; force: number };
 }
 
+/** The law of the wall: κ and E of the log law (u⁺ = ln(E y⁺) / κ), and where it takes over from the viscous layer. */
+const KAPPA = 0.41, E_WALL = 9.8, Y_LOG = 11.06;
+
+/**
+ * The law of the wall: the friction speed squared (u_τ², the wall's drag per area over the density) for air going
+ * `u` past it at `yCell` from it: u⁺ = y⁺ in the viscous layer, the log law above y⁺ ≈ 11 (Newton's method for u_τ).
+ */
+export function wallFriction(u: number, yCell: number, nu: number): number {
+  if (u < 1e-12) return 0;
+  // The law read half a cube out at least: a cube whose centre is nearly on the wall still carries the speed of the
+  // air round it, not that of the air a hair from the wall (read there, the drag would come out huge).
+  const y = Math.max(yCell, 0.5);
+  let ut = Math.sqrt((nu * u) / y);
+  if ((y * ut) / nu > Y_LOG) {
+    ut = (u * KAPPA) / Math.log(E_WALL * Y_LOG);
+    for (let k = 0; k < 40; k++) {
+      const lg = Math.log((E_WALL * y * ut) / nu);
+      const next = Math.max(1e-12, ut - ((ut * lg) / KAPPA - u) / ((lg + 1) / KAPPA));
+      const stop = Math.abs(next - ut) < 1e-9 * ut;
+      ut = next;
+      if (stop) break;
+    }
+  }
+  return ut * ut;
+}
+
+/** The law of the wall's speed at `y` from the wall for the friction speed `ut`. */
+export function wallSpeed(ut: number, y: number, nu: number): number {
+  const yp = (y * ut) / nu;
+  return yp < Y_LOG ? (ut * ut * y) / nu : (ut * Math.log(E_WALL * yp)) / KAPPA;
+}
+
+/** How far each air cube next to a wall is from it (cubes): along each link that hits the wall (the link's fraction
+ *  where known, half way where not), the shortest. */
+export function wallDistances(dims: [number, number, number], kind: Uint8Array, walls?: Float32Array): Float32Array {
+  const [nx, ny, nz] = dims;
+  const N = nx * ny * nz;
+  const out = new Float32Array(N);
+  for (let z = 0; z < nz; z++)
+    for (let y = 0; y < ny; y++)
+      for (let x = 0; x < nx; x++) {
+        const i = x + nx * (y + ny * z);
+        if (kind[i] !== AIRC) continue;
+        let d = Infinity;
+        for (let q = 1; q < 19; q++) {
+          const sx = x - CX[q], sy = y - CY[q], sz = z - CZ[q];
+          if (sx < 0 || sy < 0 || sz < 0 || sx >= nx || sy >= ny || sz >= nz) continue;
+          if (kind[sx + nx * (sy + ny * sz)] !== SOLID) continue;
+          const qd = walls ? walls[q * N + i] : -1;
+          d = Math.min(d, (qd >= 0 ? qd : 0.5) * (q <= 6 ? 1 : Math.SQRT2));
+        }
+        if (Number.isFinite(d)) out[i] = Math.max(0.05, d);
+      }
+  return out;
+}
+
+/**
+ * The mixing length squared per air cube (cubes²): κ × its way to the nearest wall, at most `lmax` (in a pipe
+ * Nikuradse's 0.14 of the radius at the middle: 0.07 of the width). The way by a chamfer distance over the 26
+ * neighbours.
+ */
+export function mixingLengths(dims: [number, number, number], kind: Uint8Array, lmax: number, walls?: Float32Array): Float32Array {
+  const [nx, ny, nz] = dims;
+  const N = nx * ny * nz;
+  const d = new Float32Array(N).fill(1e9);
+  const near = wallDistances(dims, kind, walls);
+  for (let i = 0; i < N; i++) if (kind[i] === SOLID) d[i] = 0;
+  const offs: [number, number, number, number][] = [];
+  for (let dz = -1; dz <= 1; dz++)
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) if (dx + nx * (dy + ny * dz) < 0) offs.push([dx, dy, dz, Math.hypot(dx, dy, dz)]);
+  for (const pass of [1, -1])
+    for (let k = 0; k < N; k++) {
+      const i = pass === 1 ? k : N - 1 - k;
+      if (d[i] === 0) continue;
+      const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
+      let best = d[i];
+      for (const [dx, dy, dz, w] of offs) {
+        const ax = x + pass * dx, ay = y + pass * dy, az = z + pass * dz;
+        if (ax < 0 || ay < 0 || az < 0 || ax >= nx || ay >= ny || az >= nz) continue;
+        const v = d[ax + nx * (ay + ny * az)] + w;
+        if (v < best) best = v;
+      }
+      d[i] = best;
+    }
+  const out = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    if (kind[i] === SOLID) continue;
+    const y = near[i] > 0 ? near[i] : d[i] - 0.5;
+    const l = Math.min(KAPPA * Math.max(0, y), lmax);
+    out[i] = l * l;
+  }
+  return out;
+}
+
 /** The air through the box of cubes (lattice Boltzmann, D3Q19, BGK or regularised, with Smagorinsky eddies). */
 export function solveLattice(inp: LatticeInput): LatticeOut {
   const [nx, ny, nz] = inp.dims;
@@ -238,6 +343,76 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
   const walls = inp.walls;
   const wrap = !!inp.wrap;
   const wrapX = !!inp.wrapX;
+  const mix2 = inp.mix2;
+  const nuLam = (tau0 - 0.5) / 3;
+  // The cubes next to a wall: per cube its wall's normal (into the air) and the wall's area in it (6 Σ w c·n over the
+  // links that hit the wall: 1 for a flat face).
+  const wallDist = inp.wallDist;
+  const wallK = wallDist ? new Int32Array(N).fill(-1) : null;
+  const wallGeo: number[] = [];
+  if (wallDist && wallK)
+    for (let i = 0; i < N; i++) {
+      if (!(wallDist[i] > 0) || kind[i] !== AIRC) continue;
+      const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
+      let gx = 0, gy = 0, gz = 0;
+      const hit: number[] = [];
+      for (let q = 1; q < 19; q++) {
+        let ax = x - CX[q];
+        if (wrapX) ax = (ax + nx) % nx;
+        let ay = y - CY[q], az = z - CZ[q];
+        if (wrap) ((ay = (ay + ny) % ny), (az = (az + nz) % nz));
+        if (ax < 0 || ay < 0 || az < 0 || ax >= nx || ay >= ny || az >= nz) continue;
+        if (kind[ax + nx * (ay + ny * az)] !== SOLID) continue;
+        hit.push(q);
+        gx += W[q] * CX[q];
+        gy += W[q] * CY[q];
+        gz += W[q] * CZ[q];
+      }
+      const gl = Math.hypot(gx, gy, gz);
+      if (gl < 1e-12) continue;
+      const n = [gx / gl, gy / gl, gz / gl];
+      let A = 0;
+      // Its way from the wall: straight across (along the normal) - along a slanted link it reads too far.
+      let yPerp = Infinity;
+      for (const q of hit) {
+        const cn = CX[q] * n[0] + CY[q] * n[1] + CZ[q] * n[2];
+        A += 6 * W[q] * Math.max(0, cn);
+        if (cn > 0.5) {
+          const qd = walls ? walls[q * N + i] : -1;
+          yPerp = Math.min(yPerp, (qd >= 0 ? qd : 0.5) * cn);
+        }
+      }
+      const yw = Number.isFinite(yPerp) ? Math.max(0.05, yPerp) : wallDist[i];
+      // The cube further out along the normal that no wall touches (the law is read from its speed - the cube next
+      // to the wall carries the bounce's disturbance), and its way from the wall.
+      let far = -1, farY = 0;
+      for (const m of [1, 2, 3]) {
+        const o = n.map((c) => Math.round(c * m));
+        let bx = x + o[0];
+        if (wrapX) bx = (bx + nx) % nx;
+        let by = y + o[1], bz = z + o[2];
+        if (wrap) ((by = (by + ny) % ny), (bz = (bz + nz) % nz));
+        if (bx < 0 || by < 0 || bz < 0 || bx >= nx || by >= ny || bz >= nz) break;
+        const j = bx + nx * (by + ny * bz);
+        if (kind[j] !== AIRC) break;
+        if (!(wallDist[j] > 0)) {
+          far = j;
+          farY = yw + o[0] * n[0] + o[1] * n[1] + o[2] * n[2];
+          break;
+        }
+      }
+      // What the bounce takes for the pressure alone (per unit density): 2 w c into the wall on each link that hits
+      // it. Off a corner or an edge its part along the wall is the pressure pushing on the other face, not drag:
+      // it is not handed back.
+      let qx = 0, qy = 0, qz = 0;
+      for (const q of hit) {
+        qx -= 2 * W[q] * CX[q];
+        qy -= 2 * W[q] * CY[q];
+        qz -= 2 * W[q] * CZ[q];
+      }
+      wallK[i] = wallGeo.length / 10;
+      wallGeo.push(n[0], n[1], n[2], A, yw, far, farY, qx, qy, qz);
+    }
   let f = new Float32Array(19 * N);
   let g = new Float32Array(19 * N);
   const feq = (q: number, rho: number, ux: number, uy: number, uz: number) => {
@@ -246,7 +421,10 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
   };
   // The air starts still and the speed let in rises smoothly over the first third (a sudden start sends pressure
   // waves up and down the tunnel that take long to die away).
-  for (let i = 0; i < N; i++) if (kind[i] !== SOLID) for (let q = 0; q < 19; q++) f[q * N + i] = W[q];
+  {
+    const [a, b, c] = inp.init ?? [0, 0, 0];
+    for (let i = 0; i < N; i++) if (kind[i] !== SOLID) for (let q = 0; q < 19; q++) f[q * N + i] = feq(q, 1, a, b, c);
+  }
   const ramp = Math.max(1, Math.round(steps / 3));
   const open: number[] = [];
   for (let i = 0; i < N; i++) if (kind[i] === OPEN) open.push(i);
@@ -293,6 +471,7 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
           // Pulled from the neighbours (across: wrapped round in a tunnel), bounced back off solid cubes - at the
           // wall's own place along the link where it is known.
           let rho = 0, mx = 0, my = 0, mz = 0;
+          let ex = 0, ey = 0, ez = 0;
           for (let q = 0; q < 19; q++) {
             let sx = x - CX[q];
             if (wrapX) sx = (sx + nx) % nx;
@@ -324,11 +503,9 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
                   if (kind[a] === AIRC) v = 2 * qd * fp + (1 - 2 * qd) * f[p * N + a];
                 } else v = fp / (2 * qd) + ((2 * qd - 1) / (2 * qd)) * f[q * N + i];
               }
-              if (counting) {
-                fx += CX[p] * (fp + v);
-                fy += CY[p] * (fp + v);
-                fz += CZ[p] * (fp + v);
-              }
+              ex += CX[p] * (fp + v);
+              ey += CY[p] * (fp + v);
+              ez += CZ[p] * (fp + v);
             } else v = f[q * N + j];
             pop[q] = v;
             rho += v;
@@ -358,7 +535,53 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
             pyz += CY[q] * CZ[q] * ne;
           }
           const Q = Math.sqrt(pxx * pxx + pyy * pyy + pzz * pzz + 2 * (pxy * pxy + pxz * pxz + pyz * pyz));
-          const tau = 0.5 * (tau0 + Math.sqrt(tau0 * tau0 + (18 * Math.SQRT2 * CS2 * Q) / rho));
+          let tau = 0.5 * (tau0 + Math.sqrt(tau0 * tau0 + (18 * Math.SQRT2 * (mix2 ? mix2[i] : CS2) * Q) / rho));
+          const wk = wallK ? wallK[i] : -1;
+          // Next to a wall (the law of the wall): the friction speed² from the law, read at the cube further out.
+          let lawT2 = 0, ltx = 0, lty = 0, ltz = 0;
+          if (wk >= 0) {
+            const o = 10 * wk;
+            const n0 = wallGeo[o], n1 = wallGeo[o + 1], n2 = wallGeo[o + 2];
+            const un = ux * n0 + uy * n1 + uz * n2;
+            ltx = ux - un * n0;
+            lty = uy - un * n1;
+            ltz = uz - un * n2;
+            let ur = Math.hypot(ltx, lty, ltz), yr = wallGeo[o + 4];
+            const far = wallGeo[o + 5];
+            if (far >= 0) {
+              let r = 0, ax = 0, ay = 0, az = 0;
+              for (let q = 0; q < 19; q++) {
+                const v = f[q * N + far];
+                r += v;
+                ax += v * CX[q];
+                ay += v * CY[q];
+                az += v * CZ[q];
+              }
+              const an = (ax * n0 + ay * n1 + az * n2) / r;
+              ur = Math.sqrt(Math.max(0, (ax * ax + ay * ay + az * az) / (r * r) - an * an));
+              yr = wallGeo[o + 6];
+            }
+            lawT2 = wallFriction(ur, yr, nuLam);
+            // The eddies as big as the log law has them half a cube further out (κ u_τ y).
+            tau = Math.max(tau, 0.5 + 3 * KAPPA * Math.sqrt(lawT2) * (Math.max(wallGeo[o + 4], 0.5) + 0.5));
+            const tl = Math.hypot(ltx, lty, ltz);
+            if (tl > 1e-12 && inp.regular) {
+              // Its stress the law's (the layer by the wall carries the same stress throughout), not what the bounce
+              // off the grid's steps left in it.
+              const ex0 = ltx / tl, ey0 = lty / tl, ez0 = ltz / tl;
+              // Only the shear across the wall swapped (n·Π·t); the push straight onto it and the rest kept.
+              const k = (-tau / (tau - 0.5)) * rho * lawT2;
+              const pnt =
+                n0 * (pxx * ex0 + pxy * ey0 + pxz * ez0) + n1 * (pxy * ex0 + pyy * ey0 + pyz * ez0) + n2 * (pxz * ex0 + pyz * ey0 + pzz * ez0);
+              const dk = k - pnt;
+              pxx += 2 * dk * n0 * ex0;
+              pyy += 2 * dk * n1 * ey0;
+              pzz += 2 * dk * n2 * ez0;
+              pxy += dk * (n0 * ey0 + n1 * ex0);
+              pxz += dk * (n0 * ez0 + n2 * ex0);
+              pyz += dk * (n1 * ez0 + n2 * ey0);
+            }
+          }
           const om = 1 / tau;
           if (inp.regular) {
             // Only the stress part of what is off equilibrium kept (the rest, which only makes noise, dropped).
@@ -382,6 +605,26 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
               const sx = 3 * (CX[q] - ux) + 9 * cu * CX[q], sy = 3 * (CY[q] - uy) + 9 * cu * CY[q], sz = 3 * (CZ[q] - uz) + 9 * cu * CZ[q];
               g[q * N + i] += (1 - om / 2) * W[q] * (sx * Fx + sy * Fy + sz * Fz);
             }
+          }
+          if (wk >= 0) {
+            // The law of the wall: what the bounce took along the wall handed back, the law's drag taken instead.
+            const o = 10 * wk;
+            const n0 = wallGeo[o], n1 = wallGeo[o + 1], n2 = wallGeo[o + 2];
+            const dx = ex - rho * wallGeo[o + 7], dy = ey - rho * wallGeo[o + 8], dz = ez - rho * wallGeo[o + 9];
+            const en = dx * n0 + dy * n1 + dz * n2;
+            const tx = ltx, ty = lty, tz = ltz;
+            const ut = Math.hypot(tx, ty, tz);
+            const drag = ut > 1e-12 ? (rho * lawT2 * wallGeo[o + 3]) / ut : 0;
+            const px = dx - en * n0 - drag * tx, py = dy - en * n1 - drag * ty, pz = dz - en * n2 - drag * tz;
+            for (let q = 1; q < 19; q++) g[q * N + i] += 3 * W[q] * (CX[q] * px + CY[q] * py + CZ[q] * pz);
+            ex -= px;
+            ey -= py;
+            ez -= pz;
+          }
+          if (counting) {
+            fx += ex;
+            fy += ey;
+            fz += ez;
           }
         }
       }
@@ -489,6 +732,9 @@ export interface FlowOptions {
   /** The inlet's pressure left to float (taken from the cube behind it) instead of held at the free stream's - held,
    *  the inlet takes up the pressure waves of the start, and the forces settle sooner. */
   floatInlet?: boolean;
+  /** Real air's law of the wall, with eddies at most this big (cubes; set: plain bounce off the cubes, the wall's
+   *  place read by the law instead). */
+  wallLaw?: number;
   /** Walls where the surface is, not on the cubes' steps (the link fractions; see wallLinks). */
   walls?: Float32Array;
   /** The air's own relaxation time (real air at a real size: much nearer 0.5). */
@@ -526,7 +772,7 @@ export function solveFlow(inp: FlowInput & FlowOptions): FlowResult {
     }
     width = Math.max(width, rowAny);
   }
-  const out = solveLattice({ dims: inp.dims, kind, inU, inRho: inp.floatInlet ? inRho : undefined, wrap: true, steps, tail: 0.25, progress: inp.progress, walls: inp.walls, tau0: inp.tau0, regular: inp.regular });
+  const out = solveLattice({ dims: inp.dims, kind, inU, inRho: inp.floatInlet ? inRho : undefined, wrap: true, steps, tail: 0.25, progress: inp.progress, walls: inp.wallLaw ? undefined : inp.walls, tau0: inp.tau0, regular: inp.regular, ...(inp.wallLaw ? { wallDist: wallDistances(inp.dims, kind), mix2: mixingLengths(inp.dims, kind, inp.wallLaw) } : {}) });
   const forces = out.forces;
   // The flow at the end: speed and pressure in each cube.
   const u = new Float32Array(3 * N);
@@ -768,7 +1014,7 @@ export function wallLinks(g: Grid, meshes: Meshes, solid: (i: number) => boolean
  * the air let in at the tunnel's speeds on the upstream face and the sides, out at the far face. The same Reynolds
  * number (the viscosity in cubes scaled with them); the walls where the surface is.
  */
-export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: number }, meshes: Meshes, opt: { factor?: number; regular?: boolean; progress?: (f: number) => void } = {}): { grid: Grid; result: FlowResult } {
+export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: number }, meshes: Meshes, opt: { factor?: number; regular?: boolean; wallLaw?: number; progress?: (f: number) => void } = {}): { grid: Grid; result: FlowResult } {
   const factor = opt.factor ?? 2;
   const cg = coarse.grid;
   const cr = coarse.result;
@@ -818,9 +1064,10 @@ export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: num
       }
   const t0 = coarse.tau0 ?? TAU0;
   const tau0 = 0.5 + factor * (t0 - 0.5);
-  const walls = wallLinks(grid, meshes, (i) => kind[i] === SOLID, (i) => kind[i] === AIRC);
+  const law = opt.wallLaw ? opt.wallLaw * factor : 0;
+  const walls = law ? undefined : wallLinks(grid, meshes, (i) => kind[i] === SOLID, (i) => kind[i] === AIRC);
   const steps = Math.round((2 * nx) / U0);
-  const out = solveLattice({ dims, kind, inU, inRho, steps, tail: 0.25, tau0, walls, regular: opt.regular, progress: opt.progress });
+  const out = solveLattice({ dims, kind, inU, inRho, steps, tail: 0.25, tau0, walls, regular: opt.regular, progress: opt.progress, ...(law ? { wallDist: wallDistances(dims, kind), mix2: mixingLengths(dims, kind, law) } : {}) });
   // Frontal area and coefficients as the tunnel gives them (fine cubes).
   let area = 0;
   for (let z = 0; z < nz; z++)

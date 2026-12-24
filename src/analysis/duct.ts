@@ -5,7 +5,7 @@
 // opening, the flow in m³/h, the pressure drop from the inlets to the outlets, where the air goes fastest (where it is
 // choked), and for a fan the point it runs at on its curve. Plain functions: tests/duct.test.ts runs them.
 
-import { AIRC, INLET, OPEN, SOLID, TAU0, U0, AIR, realTau, solveLattice, toWorld, traceLines, voxelize, wallLinks, type Grid, type Vec3 } from "./airflow";
+import { AIRC, INLET, OPEN, SOLID, TAU0, U0, AIR, realTau, solveLattice, wallDistances, mixingLengths, toWorld, traceLines, voxelize, wallLinks, type Grid, type Vec3 } from "./airflow";
 
 type Meshes = { positions: ArrayLike<number>; indices: ArrayLike<number> }[];
 
@@ -283,6 +283,8 @@ export interface DuctOptions {
   fan?: Fan;
   /** Real air: the viscosity for the real Reynolds number (with the eddy model) instead of the steady thick one. */
   real?: boolean;
+  /** With real air, the law of the wall at the walls (default on; off: the eddy model alone, as before 25.12). */
+  wallLaw?: boolean;
   /** Walls where the surface is (not on the cubes' steps). Default on. */
   smooth?: boolean;
   /** The air's own relaxation time (tests: a thick, slow air for a flow that settles quickly). */
@@ -313,6 +315,8 @@ export interface DuctResult {
   /** Reynolds number the flow was worked out at, and the real one. */
   re: number;
   reReal: number;
+  /** Cubes across the inlet (or the fan): the law of the wall wants about 8 or more. */
+  across: number;
   steps: number;
   lines: { pts: Vec3[]; speed: number[] }[];
 }
@@ -359,7 +363,9 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
   const reReal = (vref * widthCells * h * 1e-3) / 1.5e-5;
   const tau0 = opt.tau0 ?? (opt.real ? realTau(vref, widthCells * h, widthCells) : TAU0);
   const smooth = opt.smooth ?? true;
-  const walls = smooth ? wallLinks(grid, meshes, (i) => kind[i] === SOLID, (i) => kind[i] === AIRC) : undefined;
+  // Real air: the law of the wall (the wall's drag from the law; the cubes' plain bounce only pushes back across it).
+  const law = !!opt.real && (opt.wallLaw ?? true);
+  const walls = smooth && !law ? wallLinks(grid, meshes, (i) => kind[i] === SOLID, (i) => kind[i] === AIRC) : undefined;
   // Steps: the air through the part's length a few times, stopping early once the flow through the outlets settles.
   const steps = opt.steps ?? Math.round((6 * (nx + ny + nz)) / ul);
   const measure = set.openings.filter((o) => o.role !== "in");
@@ -386,6 +392,7 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
     tau0,
     regular: !!opt.real,
     walls,
+    ...(law ? { wallDist: wallDistances(grid.dims, kind), mix2: mixingLengths(grid.dims, kind, 0.07 * widthCells) } : {}),
     fan: set.fanCells && fanLat ? { cells: set.fanCells, dir: set.fanDir!, thick: set.fanThick, force: fanLat.force } : undefined,
     settle: opt.fan ? undefined : settle,
     progress: opt.progress,
@@ -449,6 +456,7 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
     fastest: { at: toWorld(grid, [bx + 0.5, by + 0.5, bz + 0.5]), speed: best * vref },
     fan: out.fan && fanLat ? { flow: (out.fan.flux / ul) * vref * h * h * 1e-6 * 3600, pressure: (out.fan.force * set.fanThick / (ul * ul)) * AIR * vref * vref } : undefined,
     re: (ul * widthCells) / ((tau0 - 0.5) / 3),
+    across: widthCells,
     reReal,
     steps: out.steps,
     lines,

@@ -10475,6 +10475,8 @@
  "out": "na zewnątrz",
  "Fastest": "Najszybciej",
  "where the air is choked": "tu powietrze się dławi",
+ "real air with the law of the wall: the pressure drop within about 20% (checked on a straight pipe)": "prawdziwe powietrze z funkcją ścianową: spadek ciśnienia z dokładnością ok. 20% (sprawdzone na prostej rurze)",
+ "real air: too few cubes across the opening for the law of the wall (8 or more) - make the grid finer": "prawdziwe powietrze: za mało komórek w poprzek otworu dla funkcji ścianowej (potrzeba 8 lub więcej) – zagęść siatkę",
  "thick steady air: the pressure drop is an estimate": "gęste, spokojne powietrze: spadek ciśnienia to szacunek",
  "Tap the face of the opening the fan sits in.": "Stuknij ścianę otworu, w którym siedzi wentylator.",
  "Tap the faces of the part's openings: where the air comes in, where it leaves.": "Stuknij ściany otworów części: gdzie powietrze wchodzi i gdzie wychodzi.",
