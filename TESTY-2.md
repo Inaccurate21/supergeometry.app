@@ -50,7 +50,7 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 | 18 | Telefon | przyciski Cofnij i Ponów dotknięciem | działa | Test: Cofnij: steps 2 → 1; Ponów: → 2 |
 | 19 | Telefon | zaokrąglenie: dotknięcie krawędzi i pociągnięcie kropki palcem | działa | Test: a tap on the top's front edge: it is picked, with its dot; the dot dragged by a finger: Fillet; ✓: a step |
 | 20 | Telefon | Przeglądarka: otwiera i zamyka się dotknięciem, mieści się | działa | Test: Przeglądarka opens (▾ Bryły (1), ▾ Szkice (1)) and closes by a tap; it fits the screen (it is open as the app starts on a phone: covers the top half) |
-| 21 | Telefon | menu Plik: wszystkie pozycje na ekranie | działa | Test: Plik: 14 rows, each on the screen; a tap beside it closes it |
+| 21 | Telefon | menu Plik: wszystkie pozycje na ekranie | poprawione | 26.12: Plik urósł do 15 pozycji i „Eksportuj MP4 timelapse” był pod dolną krawędzią ekranu 390×844 bez możliwości dojścia; menu dłuższe niż ekran przewija się teraz palcem. Test: Plik: 20 rows, each on the screen; 1 below the screen came up under a swipe; a tap beside it closes it |
 | 22 | Telefon | zmiana nazwy projektu: dotknięcie nazwy i klawiatura | działa | Test: the name tapped, typed with the keyboard, Enter: the project is called Uchwyt |
 | 23 | Telefon | karty projektów (▤): nowa karta i powrót | działa | Test: ▤ › Nowy projekt w nowej karcie: an empty project; ▤ lists 2; × on the new one closes it - back in Uchwyt (steps 3) |
 | 24 | Telefon | Kalkulator z lewego paska: dotknięcia klawiszy | działa | Test: Kalkulator: C 1 2 + 3 0 = by taps gives 42; it fits; × closes it |
@@ -68,10 +68,10 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 | 36 | Telefon bokiem | górny pasek: wszystkie przyciski na ekranie | działa | Test: Plik, Przeglądarka, Historia, Więcej - each on the screen |
 | 37 | Telefon bokiem | dolny pasek i paski boczne na ekranie, podpisy całe | działa | Test: the bottom line and the side rails on the screen, every label whole |
 | 38 | Telefon bokiem | szkic: prostokąt, klawiatura nie zasłania pola | poprawione | poprawione: klawiatura stawała na polu wymiaru, teraz obok (`numpad.ts`). Test: a rectangle by taps; the pad (391,86,577,290) and its box (319,176,383,201) both on the screen, apart |
-| 39 | Telefon bokiem | Ustawienia aplikacji dotknięciem: mieszczą się | działa | Test: More › Ustawienia aplikacji: the window, its 4 tabs (each tapped) and × on the screen |
+| 39 | Telefon bokiem | Ustawienia aplikacji dotknięciem: mieszczą się | działa | Test (26.12 dostosowany do zamierzonej zmiany: 5. zakładka „Druk 3D” z 23.12): More › Ustawienia aplikacji: the window, its 5 tabs (each tapped) and × on the screen |
 | 40 | Tablet | paski na ekranie, podpisy całe | działa | Test: the top bar, the bottom line and the side rails on the screen, every label whole |
-| 41 | Tablet | Ustawienia aplikacji: zakładki dotknięciem | działa | Test: each tab by a tap: Ekran (7), Sterowanie (9), Projekt (7), Aplikacja (2) rows |
-| 42 | Tablet | Rozmiar interfejsu przyciskami + i − palcem | działa | Test: Rozmiar interfejsu: 100% → + 110% (the page: 1280 px wide, 1× → 1164 px wide, 1.1×) → − 100% |
+| 41 | Tablet | Ustawienia aplikacji: zakładki dotknięciem | działa | Test (26.12 dostosowany: 5 zakładek): each tab by a tap: Ekran (9), Sterowanie (9), Projekt (8), Druk 3D (6), Aplikacja (2) rows |
+| 42 | Tablet | Rozmiar interfejsu przyciskami + i − palcem | nie działa | 26.12: przy 1280 px górny pasek zajmuje już 1267 px (Więcej), więc 110% się nie mieści – aplikacja słusznie cofa do 100% z komunikatem „Większy rozmiar nie mieści się…”. Ten sam powód co punkty 2 i 48 (szerokość górnego paska); do decyzji (DO-ZROBIENIA). |
 | 43 | Tablet | okno przesunięte palcem za pasek tytułu, zapamiętane | poprawione | poprawione: okno nie dawało się chwycić za napis tytułu (`winMove.ts`). Test: its title bar dragged by a finger: moved -150, +90 px; closed and opened again - in the same place |
 | 44 | Tablet | okno powiększone palcem za dolny róg | poprawione | poprawione: przeglądarka przejmowała dotyk, okno rosło o ~10 px (`winResize.ts`). Test: the lower right corner dragged by a finger: 620x386 → 710x456 |
 | 45 | Tablet | Historia otwiera się dotknięciem i mieści się | działa | Test: Historia opens and closes by taps, on the screen |

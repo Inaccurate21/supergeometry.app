@@ -302,6 +302,10 @@ kbd {
   padding: 6px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
   z-index: 30;
+  /* Longer than the screen is tall (File on a phone): it scrolls, the last row still to be reached. */
+  max-height: calc(100vh - 56px);
+  max-height: calc(100dvh - 56px);
+  overflow-y: auto;
 }
 .menu button {
   display: flex;

@@ -10,32 +10,43 @@ import { thinnestWall } from "../doc/thinWall";
 import { settings } from "../settings";
 import { fmtLen, toDisplay, UNIT_LABEL, units } from "../units";
 
+/** Puts names and numbers into a line's words: {0}, {1}… */
+const put = (template: string, args: string[]) => template.replace(/\{(\d)\}/g, (_, i) => args[Number(i)] ?? "");
+/** How a line is worded: in English as it is, or (from the window) in the app's language - its words translated whole,
+ * then the names and numbers put in, so a file's name such as "czworoscian.stl" does not leave the line in English. */
+export type Wording = (template: string, ...args: string[]) => string;
+const english: Wording = (template, ...args) => put(template, args);
+
 const fmtVolume = (mm3: number) => `${Number((mm3 * toDisplay(1) ** 3).toPrecision(3))} ${UNIT_LABEL[units()]}³`;
 
 /** The most lines said of fits: a gearbox has more than anyone reads. */
 const MOST = 6;
 
 /** What there is to say of how the parts stand to one another. */
-export function fitLines(f: BodyFits, name: (id: string) => string): { text: string; ok: boolean }[] {
+export function fitLines(f: BodyFits, name: (id: string) => string, say: Wording = english): { text: string; ok: boolean }[] {
   const out: { text: string; ok: boolean }[] = [];
   for (const p of f.pairs) {
-    const both = `${name(p.a)} and ${name(p.b)}`;
+    const [a, b] = [name(p.a), name(p.b)];
     const fit = tightest(p);
     if (fit) {
       const v = verdicts(fit);
       const size = `${fit.kind === "round" ? "⌀" : ""}${fmtLen(fit.size, 2)}`;
-      const room = fit.clearance > 1e-4 ? `${fmtLen(fit.clearance, 2)} of room` : fit.clearance < -1e-4 ? `${fmtLen(-fit.clearance, 2)} too big` : "no room at all";
+      const room = fit.clearance > 1e-4 ? say("{0} of room", fmtLen(fit.clearance, 2)) : fit.clearance < -1e-4 ? say("{0} too big", fmtLen(-fit.clearance, 2)) : say("no room at all");
+      const how = verdictWords(fit)
+        .split(", ")
+        .map((part) => say(part))
+        .join(", ");
       const ok = v[1] === "loose" || v[1] === "snug";
-      out.push({ text: `${both} (${size}, ${room}): ${verdictWords(fit)}.${ok ? "" : ` To slide, leave about ${fmtLen(ROOM.slide, 2)}; to hold, ${fmtLen(ROOM.snug, 2)}.`}`, ok });
-    } else if (overlaps(p)) out.push({ text: `${both} run into each other (${fmtVolume(p.shared!)} in both).`, ok: false });
+      out.push({ text: ok ? say("{0} and {1} ({2}, {3}): {4}.", a, b, size, room, how) : say("{0} and {1} ({2}, {3}): {4}. To slide, leave about {5}; to hold, {6}.", a, b, size, room, how, fmtLen(ROOM.slide, 2), fmtLen(ROOM.snug, 2)), ok });
+    } else if (overlaps(p)) out.push({ text: say("{0} and {1} run into each other ({2} in both).", a, b, fmtVolume(p.shared!)), ok: false });
   }
-  for (const x of floating(f)) out.push({ text: `${name(x.id)} touches nothing and starts ${fmtLen(x.above, 2)} above the lowest part.`, ok: false });
+  for (const x of floating(f)) out.push({ text: say("{0} touches nothing and starts {1} above the lowest part.", name(x.id), fmtLen(x.above, 2)), ok: false });
   // The ones to do something about first.
   out.sort((a, b) => Number(a.ok) - Number(b.ok));
   const more = out.length - MOST;
-  if (more > 0) out.splice(MOST, more, { text: `${more} more like these.`, ok: out.slice(MOST).every((l) => l.ok) });
-  if (f.left) out.push({ text: `${f.left} more pairs of parts were not checked: there are too many.`, ok: false });
-  if (out.some((l) => /printer|on any/.test(l.text))) out.push({ text: "How a fit prints is a rule of thumb: print a small test piece first.", ok: true });
+  if (more > 0) out.splice(MOST, more, { text: say("{0} more like these.", String(more)), ok: out.slice(MOST).every((l) => l.ok) });
+  if (f.left) out.push({ text: say("{0} more pairs of parts were not checked: there are too many.", String(f.left)), ok: false });
+  if (f.pairs.some((p) => tightest(p))) out.push({ text: say("How a fit prints is a rule of thumb: print a small test piece first."), ok: true });
   return out;
 }
 

@@ -433,13 +433,27 @@ await item(20, "Telefon › Przeglądarka: otwiera i zamyka się dotknięciem, m
 await item(21, "Telefon › menu Plik: wszystkie pozycje na ekranie", async () => {
   await T.tap(topBtn("Plik"));
   await sleep(500);
-  const out = await outside(page(), ".menu button");
+  // (A menu longer than the phone is tall scrolls: the rows below come up under a finger swiped up over it - 26.12,
+  // when Plik grew a 15th row, "Eksportuj MP4 timelapse", and it was below the screen with no way to it.)
+  const menu = await page().evaluate(() => { const r = [...document.querySelectorAll(".menu")].find((m) => m.offsetParent).getBoundingClientRect(); return { x: r.left + r.width / 2, top: r.top, bottom: r.bottom }; });
+  const box = await outside(page(), ".menu");
+  let out = await outside(page(), ".menu button");
+  let swiped = "";
+  if (out.length) {
+    const y0 = Math.min(menu.bottom, (await page().evaluate(() => innerHeight))) - 30;
+    await T.swipe(menu.x, y0, menu.x, menu.top + 40, { steps: 12 });
+    await sleep(500);
+    const below = out;
+    out = (await outside(page(), ".menu button")).filter((o) => below.some((b) => b.split(" (")[0] === o.split(" (")[0]));
+    swiped = `; ${below.length} below the screen came up under a swipe`;
+  }
   const n = await page().locator(".menu button:visible").count();
   await T.tapAt(EMPTY().x, EMPTY().y);
   await sleep(400);
   check(n > 8, `only ${n} rows`);
+  check(!box.length, `the menu sticks out: ${box.join(", ")}`);
   check(!out.length, `off the screen: ${out.join(", ")}`);
-  return `Plik: ${n} rows, each on the screen; a tap beside it closes it`;
+  return `Plik: ${n} rows, each on the screen${swiped}; a tap beside it closes it`;
 });
 
 await item(22, "Telefon › zmiana nazwy projektu: dotknięcie nazwy i klawiatura", async () => {
@@ -791,7 +805,7 @@ await item(39, "Telefon bokiem › Ustawienia aplikacji dotknięciem: mieszczą 
   const win = await outside(page(), ".app-settings");
   await T.tap(".app-settings .library-close");
   await sleep(400);
-  check(n === 4, `${n} tabs`);
+  check(n === 5, `${n} tabs`);
   check(!bad.length, `off the screen: ${bad.join(" | ")}`);
   check(!win.length, `the window sticks out: ${win.join(", ")}`);
   return `More › Ustawienia aplikacji: the window, its ${n} tabs (each tapped) and × on the screen`;
@@ -822,7 +836,7 @@ await item(41, "Tablet › Ustawienia aplikacji: zakładki dotknięciem", async 
     const rows = await page().locator(".app-settings .aps-body .pop-row:visible").count();
     seen.push(`${on} (${rows})`);
   }
-  check(n === 4 && new Set(seen).size === 4, `tabs: ${seen.join(", ")}`);
+  check(n === 5 && new Set(seen).size === 5, `tabs: ${seen.join(", ")}`);
   await T.tap(tabs.first());
   await sleep(300);
   apsBox = await apsRect();

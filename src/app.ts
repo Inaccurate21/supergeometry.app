@@ -731,7 +731,9 @@ export class App implements AppContext {
           check.append(wait);
           try {
             const fits = await this.kernel.fits(this.store.doc.features, bodies.map((h) => h.id));
-            for (const l of fitLines(fits, name)) line(l.text, l.ok);
+            // (Worded in the app's language here: a file's name in a line would leave it in English on the screen.)
+            const say = (t: string, ...args: string[]) => tr(t).replace(/\{(\d)\}/g, (_, i: string) => tr(args[Number(i)] ?? ""));
+            for (const l of fitLines(fits, name, say)) line(l.text, l.ok);
           } catch {
             // (Said nothing of: the files are as good without it.)
           }
