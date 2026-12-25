@@ -137,4 +137,20 @@ function hollow(lo: Vec3, hi: Vec3, w: number) {
   ok(Math.abs(r.time - 20) < 0.05 && !r.rested, `played ${r.time.toFixed(2)} s`);
 }
 
+// Two copies of one box in one place, face on face (26.12): no surface point of either is deeper in the other than a
+// hair, yet they are in each other. Left as they are, they are said to be in each other; with "push apart" one is
+// moved out the shortest way (up: they overlap 10 in z, 20 across) and they fall and rest one on the other.
+{
+  const twin = (): RigidPart[] => [
+    { id: "a", ...box([0, 0, 0], [20, 20, 10]), dynamic: true },
+    { id: "b", ...box([0, 0, 0], [20, 20, 10]), dynamic: true },
+  ];
+  const left = simulate(twin(), { bounce: 0, friction: 0.8, floor: 0, maxTime: 2 });
+  ok(left.inEachOther.length === 1 && left.pushedApart.length === 0, `same place, left: said to be in each other (${JSON.stringify(left.inEachOther)})`);
+  const apart = simulate(twin(), { bounce: 0, friction: 0.8, floor: 0, maxTime: 3, separate: true });
+  const tops = ["a", "b"].map((id) => z(apart, id, [10, 10, 10])).sort((x, y) => x - y);
+  ok(apart.pushedApart.length === 1 && apart.inEachOther.length === 0, `same place, push apart: pushed apart (${JSON.stringify(apart.pushedApart)})`);
+  ok(Math.abs(tops[0] - 10) < 0.5 && Math.abs(tops[1] - 20) < 0.5, `… and resting one on the other: tops at ${tops.map((t) => t.toFixed(2)).join(" and ")} (10 and 20)`);
+}
+
 done();

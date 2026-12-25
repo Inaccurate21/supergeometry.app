@@ -786,6 +786,11 @@ pub fn slab(b: &Building, s: &Slab) -> Option<Mesh> {
 /// runs whose riser lines are not parallel lines: left out, said.
 pub fn stair_run(b: &Building, r: &bld::StairRun, type_id: Option<i64>, base: f64, notes: &mut Vec<String>) -> Option<Mesh> {
     if r.spiral { return spiral_run(b, r, type_id, base, notes); }
+    // (Riser lines that are not all parallel - a winder: built step by step from them.)
+    if r.riser_lines.len() >= 2 && r.riser_lines.iter().all(|c| matches!(c, Curve::Line { .. })) {
+        let dirs: Vec<P3> = r.riser_lines.iter().filter_map(|c| match c { Curve::Line { start, end } => unit(sub([end[0], end[1], 0.0], [start[0], start[1], 0.0])), _ => None }).collect();
+        if dirs.len() == r.riser_lines.len() && dirs.iter().any(|d| dot(*d, dirs[0]).abs() < 1.0 - 1e-6) { return winder_run(b, r, type_id, base, notes); }
+    }
     let (Some(Curve::Line { start: s0, end: s1 }), Some(Curve::Line { start: e0, end: e1 })) = (r.start.clone(), r.end.clone()) else {
         notes.push(format!("stair run {}: its riser lines are not straight - left out", r.id));
         return None;
@@ -902,6 +907,137 @@ fn spiral_run(b: &Building, r: &bld::StairRun, type_id: Option<i64>, base: f64, 
     let mut m = orient(m);
     for p in &mut m.0 { for c in p.iter_mut() { *c *= FOOT_MM; } }
     Some(m)
+}
+
+/// A winder run (its riser lines not all parallel) from its parameters (feet in, mm out): each tread the four-sided
+/// plan between its riser line and the next, its top the run's rise in equal steps from the run's bottom (from `base`,
+/// its level's). A monolithic run type: each step a block from its tread down to its structural depth under the tread
+/// before (a stepped underside, not a smooth one); else its type's treads (their thickness under each tread) and risers
+/// (a strip of their thickness behind each riser line, from the tread below - or the floor - up to its tread; the last
+/// beyond the end line, up to the top), no nosing. Else why not.
+fn winder_run(b: &Building, r: &bld::StairRun, type_id: Option<i64>, base: f64, notes: &mut Vec<String>) -> Option<Mesh> {
+    let n = r.risers as usize;
+    let rise = r.top - r.bottom;
+    let lines: Vec<([f64; 2], [f64; 2])> = r.riser_lines.iter().filter_map(|c| match c { Curve::Line { start, end } => Some(([start[0], start[1]], [end[0], end[1]])), _ => None }).collect();
+    if n < 2 || rise <= 1e-9 { notes.push(format!("stair run {}: no risers to build", r.id)); return None; }
+    if lines.len() != n { notes.push(format!("stair run {}: a winder with {} riser lines for {} risers - left out", r.id, lines.len(), n)); return None; }
+    let h = rise / n as f64;
+    let z0 = base + r.bottom;
+    let parts = type_id.and_then(|t| b.stair_parts.get(&t)).copied().unwrap_or_default();
+    let (monolithic, depth) = type_id.and_then(|t| b.run_types.get(&t)).copied().unwrap_or((parts.monolithic, 0.0));
+    // (A quad from two lines, counter-clockwise.)
+    let quad = |a: ([f64; 2], [f64; 2]), c: ([f64; 2], [f64; 2])| -> Vec<[f64; 2]> {
+        let mut q = vec![a.0, a.1, c.1, c.0];
+        let area: f64 = (0..4).map(|i| { let (p, r) = (q[i], q[(i + 1) % 4]); p[0] * r[1] - r[0] * p[1] }).sum();
+        if area < 0.0 { q.reverse(); }
+        q
+    };
+    let mut cells: Vec<(Vec<[f64; 2]>, f64, f64)> = Vec::new();
+    if monolithic {
+        if depth <= 1e-9 { notes.push(format!("stair run {}: its type gives no structural depth - left out", r.id)); return None; }
+        for k in 0..n - 1 {
+            let top = (k + 1) as f64 * h;
+            cells.push((quad(lines[k], lines[k + 1]), (top - h - depth).max(0.0), top));
+        }
+    } else {
+        let tt = parts.tread.unwrap_or(0.0);
+        if parts.tread.is_none() && parts.riser.is_none() { notes.push(format!("stair run {}: its type has neither treads nor risers - left out", r.id)); return None; }
+        // (A line moved by d towards the side `toward` lies on.)
+        let shifted = |l: ([f64; 2], [f64; 2]), toward: [f64; 2], d: f64| -> ([f64; 2], [f64; 2]) {
+            let (dx, dy) = (l.1[0] - l.0[0], l.1[1] - l.0[1]);
+            let len = dx.hypot(dy);
+            let mut nx = [-dy / len, dx / len];
+            let mid = [(l.0[0] + l.1[0]) / 2.0, (l.0[1] + l.1[1]) / 2.0];
+            if (toward[0] - mid[0]) * nx[0] + (toward[1] - mid[1]) * nx[1] < 0.0 { nx = [-nx[0], -nx[1]]; }
+            ([l.0[0] + nx[0] * d, l.0[1] + nx[1] * d], [l.1[0] + nx[0] * d, l.1[1] + nx[1] * d])
+        };
+        let mid = |l: ([f64; 2], [f64; 2])| [(l.0[0] + l.1[0]) / 2.0, (l.0[1] + l.1[1]) / 2.0];
+        let rt = parts.riser.unwrap_or(0.0);
+        for k in 0..n {
+            let top = (k + 1) as f64 * h;
+            let low = if k == 0 { 0.0 } else { k as f64 * h - tt };
+            if k + 1 < n {
+                // (Its riser's strip, then the rest of its tread.)
+                let back = if rt > 1e-9 { shifted(lines[k], mid(lines[k + 1]), rt) } else { lines[k] };
+                if rt > 1e-9 { cells.push((quad(lines[k], back), low, top)); }
+                if parts.tread.is_some() { cells.push((quad(back, lines[k + 1]), top - tt, top)); }
+            } else if rt > 1e-9 {
+                let away = { let (p, q) = (mid(lines[k]), mid(lines[k - 1])); [2.0 * p[0] - q[0], 2.0 * p[1] - q[1]] };
+                cells.push((quad(lines[k], shifted(lines[k], away, rt)), low, rise));
+            }
+        }
+    }
+    let cells: Vec<(Vec<[f64; 2]>, f64, f64)> = cells.into_iter().map(|(q, lo, hi)| (q, z0 + lo, z0 + hi)).collect();
+    let Some(m) = cells_mesh(&cells) else { notes.push(format!("stair run {}: its steps could not be joined - left out", r.id)); return None; };
+    Some(outward(m))
+}
+
+/// Plan cells (counter-clockwise polygons sharing whole edges, corners at the same points) each solid from its own
+/// bottom to its own top, as one closed mesh: each cell's top and bottom, and on each edge the parts of a cell's height
+/// its neighbour there does not have (the outline's edges: all of it). Every face meets the others at every height met
+/// at its corners, so the mesh closes without cracks.
+fn cells_mesh(cells: &[(Vec<[f64; 2]>, f64, f64)]) -> Option<Mesh> {
+    let mut corners: Vec<[f64; 2]> = Vec::new();
+    let mut at = |p: [f64; 2]| -> usize { if let Some(i) = corners.iter().position(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-7) { i } else { corners.push(p); corners.len() - 1 } };
+    let rings: Vec<Vec<usize>> = cells.iter().map(|(q, _, _)| q.iter().map(|p| at(*p)).collect()).collect();
+    // Each directed edge's cell.
+    let mut owner: std::collections::HashMap<(usize, usize), usize> = std::collections::HashMap::new();
+    for (c, r) in rings.iter().enumerate() { for i in 0..r.len() { owner.insert((r[i], r[(i + 1) % r.len()]), c); } }
+    // The faces on the edges: (from, to, low, high) - from → to with the cell on its left, so outward is to its right.
+    let mut faces: Vec<(usize, usize, f64, f64)> = Vec::new();
+    for (&(i, j), &c) in &owner {
+        let (lo, hi) = (cells[c].1, cells[c].2);
+        match owner.get(&(j, i)) {
+            None => faces.push((i, j, lo, hi)),
+            Some(&o) => {
+                let (olo, ohi) = (cells[o].1, cells[o].2);
+                if olo > lo + 1e-9 { faces.push((i, j, lo, olo.min(hi))); }
+                if ohi < hi - 1e-9 { faces.push((i, j, ohi.max(lo), hi)); }
+            }
+        }
+    }
+    let mut heights: Vec<Vec<f64>> = vec![Vec::new(); corners.len()];
+    for (c, r) in rings.iter().enumerate() { for &i in r { heights[i].extend([cells[c].1, cells[c].2]); } }
+    for &(i, j, lo, hi) in &faces { heights[i].extend([lo, hi]); heights[j].extend([lo, hi]); }
+    for hs in &mut heights { hs.sort_by(f64::total_cmp); hs.dedup_by(|a, b| (*a - *b).abs() < 1e-9); }
+    let mut verts: Vec<P3> = Vec::new();
+    let mut ids: std::collections::HashMap<(usize, usize), u32> = std::collections::HashMap::new();
+    let mut id = |i: usize, z: f64, verts: &mut Vec<P3>| -> u32 {
+        let k = heights[i].iter().position(|w| (w - z).abs() < 1e-9).unwrap();
+        *ids.entry((i, k)).or_insert_with(|| { verts.push([corners[i][0], corners[i][1], z]); (verts.len() - 1) as u32 })
+    };
+    let mut tri: Vec<[u32; 3]> = Vec::new();
+    let face = |t: [u32; 3], out: P3, verts: &Vec<P3>, tri: &mut Vec<[u32; 3]>| {
+        let (a, b, c) = (verts[t[0] as usize], verts[t[1] as usize], verts[t[2] as usize]);
+        let n = cross(sub(b, a), sub(c, a));
+        if dot(n, n) < 1e-24 { return; }
+        tri.push(if dot(n, out) >= 0.0 { t } else { [t[0], t[2], t[1]] });
+    };
+    for &(i, j, lo, hi) in &faces {
+        if hi - lo <= 1e-9 { continue; }
+        let (p, q) = (corners[i], corners[j]);
+        let out = [q[1] - p[1], -(q[0] - p[0]), 0.0];
+        let left: Vec<f64> = heights[i].iter().copied().filter(|z| *z >= lo - 1e-9 && *z <= hi + 1e-9).collect();
+        let right: Vec<f64> = heights[j].iter().copied().filter(|z| *z >= lo - 1e-9 && *z <= hi + 1e-9).collect();
+        let (mut a, mut c) = (0, 0);
+        while a + 1 < left.len() || c + 1 < right.len() {
+            let up_left = c + 1 >= right.len() || (a + 1 < left.len() && left[a + 1] <= right[c + 1]);
+            let (u, v) = (id(i, left[a], &mut verts), id(j, right[c], &mut verts));
+            let w = if up_left { a += 1; id(i, left[a], &mut verts) } else { c += 1; id(j, right[c], &mut verts) };
+            face([u, v, w], out, &verts, &mut tri);
+        }
+    }
+    for (c, r) in rings.iter().enumerate() {
+        for (z, up) in [(cells[c].2, 1.0), (cells[c].1, -1.0)] {
+            let pts: Vec<P3> = r.iter().map(|&i| [corners[i][0], corners[i][1], z]).collect();
+            let idx: Vec<u32> = (0..pts.len() as u32).collect();
+            let caps = crate::rvt_mesh::triangulate_rings(&pts, &idx, &[]);
+            if caps.is_empty() { return None; }
+            let vs: Vec<u32> = r.iter().map(|&i| id(i, z, &mut verts)).collect();
+            for t in caps { face([vs[t[0] as usize], vs[t[1] as usize], vs[t[2] as usize]], [0.0, 0.0, up], &verts, &mut tri); }
+        }
+    }
+    (!tri.is_empty()).then_some((verts, tri))
 }
 
 /// An outline in its plane (x along, v up) made solid between two "radii" through `at(x, v, radius)` - one closed mesh
@@ -1050,7 +1186,6 @@ pub fn profile_sweep(b: &Building, s: &bld::Sweep, notes: &mut Vec<String>) -> O
         return None;
     };
     if s.paths.is_empty() { notes.push(format!("{what} {}: its path is not in the file - left out", s.id)); return None; }
-    if !s.returns.is_empty() { notes.push(format!("{what} {}: returns at its ends left out (its ends square)", s.id)); }
     if !s.joined.is_empty() { notes.push(format!("{what} {}: joined to other sweeps - its ends left square", s.id)); }
     if !s.cut_by.is_empty() { notes.push(format!("{what} {}: cut by other elements - not cut", s.id)); }
     let up = s.up.and_then(unit).unwrap_or([0.0, 0.0, 1.0]);
@@ -1059,7 +1194,32 @@ pub fn profile_sweep(b: &Building, s: &bld::Sweep, notes: &mut Vec<String>) -> O
     for (k, path) in s.paths.iter().enumerate() {
         let (mx, my) = if wall { (s.sides.get(k) == Some(&1), s.flipped) } else { (s.flipped, false) };
         let Some(rings) = profile_rings(loops, s.offsets, mx, my) else { notes.push(format!("{what} {}: its profile has no area - left out", s.id)); return None; };
-        let Some(m) = sweep_rings(&rings, path, up, &format!("{what} {}", s.id), notes) else { continue };
+        // Its returns (a wall sweep's, at its free ends): the path turned at its end by the return's angle towards the
+        // wall (the side away from the profile) and on for its length; one of no length closes the corner - the end cut
+        // on the mitre such a turn would make.
+        let mut path = path.clone();
+        let mut ends: [Option<P3>; 2] = [None, None];
+        let line: Vec<P3> = path.iter().flat_map(along).collect();
+        for r in s.returns.iter().filter(|r| wall && r.path == k) {
+            let (at, before) = if r.end == 0 { (line.first().copied(), line.iter().find(|q| dot(sub(**q, line[0]), sub(**q, line[0])) > 1e-18).copied()) } else { (line.last().copied(), line.iter().rev().find(|q| dot(sub(**q, line[line.len() - 1]), sub(**q, line[line.len() - 1])) > 1e-18).copied()) };
+            let (Some(at), Some(before)) = (at, before) else { continue };
+            // (Out of the path at this end, and the wall's side: away from the profile, which lies left of the path -
+            // right when mirrored.)
+            let Some(out) = unit(sub(at, before)) else { continue };
+            let Some(left) = unit(cross(up, if r.end == 0 { [-out[0], -out[1], -out[2]] } else { out })) else { continue };
+            let wall_side = if mx { left } else { [-left[0], -left[1], -left[2]] };
+            let (c, sn) = (r.angle.cos(), r.angle.sin());
+            let w = [0, 1, 2].map(|j| c * out[j] + sn * wall_side[j]);
+            if r.length > 1e-9 {
+                let far = [0, 1, 2].map(|j| at[j] + w[j] * r.length);
+                if r.end == 0 { path.insert(0, Curve::Line { start: far, end: at }); } else { path.push(Curve::Line { start: at, end: far }); }
+            } else if r.end == 0 {
+                ends[0] = Some([-w[0], -w[1], -w[2]]);
+            } else {
+                ends[1] = Some(w);
+            }
+        }
+        let Some(m) = sweep_rings_ends(&rings, &path, up, ends, &format!("{what} {}", s.id), notes) else { continue };
         let m = orient(m);
         let at = pts.len() as u32;
         pts.extend(m.0);
@@ -1093,6 +1253,12 @@ fn profile_rings(loops: &[Vec<Curve>], offset: [f64; 2], mx: bool, my: bool) -> 
 /// turn; mitred at bends (the section carried along the incoming piece onto the bisecting plane), capped at the ends
 /// of an open path. Feet, not yet oriented.
 fn sweep_rings(rings: &[Vec<[f64; 2]>], path: &[Curve], up: P3, what: &str, notes: &mut Vec<String>) -> Option<Mesh> {
+    sweep_rings_ends(rings, path, up, [None, None], what, notes)
+}
+
+/// [`sweep_rings`], an open path's start and end cut on the mitre with a way the path would come from before its start
+/// and go on in after its end (a return of no length), where given.
+fn sweep_rings_ends(rings: &[Vec<[f64; 2]>], path: &[Curve], up: P3, ends: [Option<P3>; 2], what: &str, notes: &mut Vec<String>) -> Option<Mesh> {
     let mut pts: Vec<P3> = Vec::new();
     for c in path { for q in along(c) { if pts.last().is_none_or(|x| dot(sub(*x, q), sub(*x, q)).sqrt() > 1e-9) { pts.push(q); } } }
     let closed = pts.len() > 2 && dot(sub(pts[0], pts[pts.len() - 1]), sub(pts[0], pts[pts.len() - 1])).sqrt() < 1e-9;
@@ -1109,8 +1275,17 @@ fn sweep_rings(rings: &[Vec<[f64; 2]>], path: &[Curve], up: P3, what: &str, note
             (false, k) if k == n - 1 => (dir[k - 1], dir[k - 1]),
             (_, k) => (dir[(k + segs - 1) % segs], dir[k % segs]),
         };
+        // (An open end with a way before or after it: its mitre with that way, the profile still square to its own.)
+        let other = match (closed, i) {
+            (false, 0) => ends[0].and_then(unit),
+            (false, k) if k == n - 1 => ends[1].and_then(unit),
+            _ => None,
+        };
         let (x, y) = frame(t_in)?;
-        let m = unit([t_in[0] + t_out[0], t_in[1] + t_out[1], t_in[2] + t_out[2]]).unwrap_or(t_in);
+        let m = match other {
+            Some(o) => unit([t_in[0] + o[0], t_in[1] + o[1], t_in[2] + o[2]]).unwrap_or(t_in),
+            None => unit([t_in[0] + t_out[0], t_in[1] + t_out[1], t_in[2] + t_out[2]]).unwrap_or(t_in),
+        };
         let along_in = dot(m, t_in);
         if along_in < 0.1 { notes.push(format!("{what}: its path turns back on itself - left out")); return None; }
         for r in rings { for p in r {
@@ -1162,16 +1337,43 @@ pub fn curtain_part(b: &Building, i: &bld::Instance, notes: &mut Vec<String>) ->
     let place = |m: Mesh| -> Mesh { let pts = m.0.iter().map(|p| i.transform.map_or(*p, |t| bld::apply(&t, *p))).collect(); (pts, m.1) };
     if let Some(m) = &s.mullion {
         let rect = m.profile.is_empty() || m.profile.contains("Rect");
-        if !rect || m.profile_id.is_some() { notes.push(format!("mullion {}: a profile other than a rectangle is left out", i.id)); return None; }
         let Some(Curve::Line { start, end }) = m.path.clone() else { notes.push(format!("mullion {}: a path other than a line is left out", i.id)); return None; };
         let along = sub(end, start);
         let (Some(t), Some(n)) = (unit(along), unit(m.normal)) else { notes.push(format!("mullion {}: its path or normal has no length", i.id)); return None; };
-        let width = m.widths[0] + m.widths[1];
-        if width <= 1e-9 || m.thickness <= 1e-9 { notes.push(format!("mullion {}: its type gives no width or thickness", i.id)); return None; }
         let a = cross(n, t);
-        let (h0, h1) = (m.offset - m.thickness / 2.0, m.offset + m.thickness / 2.0);
-        let shape = vec![vec![[-m.widths[0], h0], [m.widths[1], h0], [m.widths[1], h1], [-m.widths[0], h1]]];
-        let mesh = prism(&[shape], start, a, n, t, 0.0, dot(along, along).sqrt());
+        // Its profile: a profile family's type (its x across the path, its y along the normal, about the offset), else
+        // the rectangle of its widths and thickness.
+        let shape: Vec<Vec<[f64; 2]>> = if let Some(pid) = m.profile_id {
+            let Some(loops) = b.symbols.get(&pid).map(|p| &p.profile_loops).filter(|l| !l.is_empty()) else { notes.push(format!("mullion {}: its profile is not in the file - left out", i.id)); return None; };
+            profile_rings(loops, [0.0, m.offset], false, false)?
+        } else if rect {
+            let width = m.widths[0] + m.widths[1];
+            if width <= 1e-9 || m.thickness <= 1e-9 { notes.push(format!("mullion {}: its type gives no width or thickness", i.id)); return None; }
+            let (h0, h1) = (m.offset - m.thickness / 2.0, m.offset + m.thickness / 2.0);
+            vec![vec![[-m.widths[0], h0], [m.widths[1], h0], [m.widths[1], h1], [-m.widths[0], h1]]]
+        } else {
+            notes.push(format!("mullion {}: a profile other than a rectangle or a profile family is left out", i.id));
+            return None;
+        };
+        // Its ends trimmed to the neighbours there: one stopping at a neighbour's side ends on the side facing it (the
+        // neighbour's width that way across its own path); a mitred end is left square.
+        let (mut w0, mut w1) = (0.0, dot(along, along).sqrt());
+        for tr in &m.trims {
+            if tr.flags & 1 == 0 { if tr.flags & 2 != 0 { notes.push(format!("mullion {}: a mitred end left square", i.id)); } continue; }
+            let Curve::Line { start: p0, end: p1 } = &tr.path else { notes.push(format!("mullion {}: trimmed to a curved neighbour - its end left as it is", i.id)); continue; };
+            let nb = tr.neighbour.and_then(|id| b.symbols.get(&id)).and_then(|s| s.mullion.as_ref());
+            let (Some(nb), Some(tn), Some(nn)) = (nb, unit(sub(*p1, *p0)), unit(tr.normal).or(Some(n))) else { notes.push(format!("mullion {}: its end's neighbour is not in the file - its end left as it is", i.id)); continue; };
+            let an = cross(nn, tn);
+            let (here, other) = if tr.end == 0 { (start, end) } else { (end, start) };
+            let side = dot(sub(other, *p0), an);
+            let reach = if side < 0.0 { -nb.widths[0] } else { nb.widths[1] };
+            let k = dot(t, an);
+            if k.abs() < 1e-6 { continue; }
+            let at = dot(sub(here, start), t) + (reach - dot(sub(here, *p0), an)) / k;
+            if tr.end == 0 { w0 = at; } else { w1 = at; }
+        }
+        if w1 - w0 <= 1e-9 { notes.push(format!("mullion {}: nothing left of it between its trimmed ends", i.id)); return None; }
+        let mesh = prism(&[shape], start, a, n, t, w0, w1);
         return (!mesh.1.is_empty()).then(|| outward(place(mesh)));
     }
     if let Some(p) = &s.panel {

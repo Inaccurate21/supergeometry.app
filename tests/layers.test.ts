@@ -92,4 +92,18 @@ function join(...ms: { positions: number[]; indices: number[] }[]) {
   check(`hanging tab: ${r.islands.length} island at Z ${i?.z.toFixed(2)} round x ${i?.at[0].toFixed(1)}`, r.islands.length === 1 && Math.abs(i.z - 10) < 0.3 && Math.abs(i.at[0] - 18) < 0.5);
 }
 
+// A part too big for a grid a wall is 8 cells across (26.12): a 300 mm block (its grid 600 cells: half a millimetre a
+// cell) with a 0.4 mm fin and a 0.9 mm one on it, 0.8 asked. The thin piece is looked at again on a 0.1 mm grid round
+// it: its width to a tenth of a millimetre; the 0.9 fin, which the coarse grid cannot tell from thin, is not.
+{
+  const block = box([0, 0, 0], [300, 300, 4]);
+  const thinFin = box([50, 99.8, 4], [150, 100.2, 8]);
+  const okFin = box([50, 199.55, 4], [150, 200.45, 8]);
+  const t0 = Date.now();
+  const r = layerCheck(join(block, thinFin, okFin), { wall: 0.8, layer: 0.5 });
+  const thinMarked = [...r.marks.slice(12, 24)].filter(Boolean).length;
+  const okMarked = [...r.marks.slice(24)].filter(Boolean).length;
+  check(`300 mm block, coarse grid ${r.cell.toFixed(2)} mm: the 0.4 fin ${r.thinnest?.toFixed(2)} wide (within 0.1), its faces marked (${thinMarked}); the 0.9 fin not (${okMarked}) - ${Date.now() - t0} ms`, r.cell > 0.4 && r.thinnest !== null && Math.abs(r.thinnest - 0.4) < 0.1 && thinMarked >= 4 && okMarked === 0);
+}
+
 done();

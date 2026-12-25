@@ -68,7 +68,10 @@ Zgoda na scalenie 0.7.22–0.7.25 (21.12) – scalone 21.12 (b6f3bb1f). Wydanie 
 - [x] Symulacja, ograniczenia styku – zrobione 23.12 (etap 23: punktów styku tyle, ile trzeba – jeden co ok. 2 mm, 700–3000 na
       część; krok liczony też wg najcieńszej ścianki (mierzonej, nie z wymiarów pudełka) – kostka nie przelatuje przez ściankę 0,4 mm;
       przełącznik „Części w sobie na starcie: rozsuń” – rozsuwa je najkrótszą drogą przed spadaniem; suwak „Najdłuższy czas” 2–60 s).
-      Zostaje: dwie części dokładnie w tym samym miejscu (ściany na ścianach) nie są rozpoznawane jako „w sobie”.
+      [x] 26.12: dwie części dokładnie w tym samym miejscu (ściany na ścianach) są już rozpoznawane jako „w sobie”
+      (punkty powierzchni jednej, przesunięte trochę do środka, w większości wewnątrz drugiej); „rozsuń” wysuwa
+      jedną wzdłuż osi, w której zachodzą na siebie najmniej. Test: rest23rigid 18/18 (dwie kostki w jednym miejscu:
+      zgłoszone; z „rozsuń” – rozsunięte i leżą jedna na drugiej).
 - [x] Komponent sztywny: blokada złączy w pozie złożenia (była od etapu 16: złącza trzymane w pozie z chwili ustawienia) i wybór na liście komponentów w Złożeniach – zrobione 23.12 (etap 23: „Komponenty” w Złożeniach, dotknięcie przełącza sztywny/elastyczny).
 - [x] Edycja w miejscu: pozostałe bryły przygaszone zamiast ukrytych – zrobione 23.12 (etap 23: blade, nie do wskazania).
 - [x] Edycja w miejscu: zapisany projekt połączony z komponentem – zrobione 23.12 (etap 23: „Zapisz jako projekt połączony” w menu komponentu: bryły zapisane jako osobny projekt i wstawione z powrotem jako komponent połączony; ⟳ przenosi zmiany z projektu; szkice zostają w tym projekcie).
@@ -694,8 +697,10 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   nie obejmie ścieżka o szerokości najcieńszej ścianki (otwarcie morfologiczne), z podaną szerokością; kawałek warstwy
   bez niczego pod spodem = „zaczyna się w powietrzu” (z wysokością i polem). Liczone w osobnym wątku, warstwy
   takie same jak poprzednia nie są liczone drugi raz. Testy: tests/layers.test.ts 9/9, production17.real nr 1 i 16.
-  Zostaje: siatka do ok. 600 komórek w poprzek – przy dużych częściach (ponad ~120 mm) komórka jest większa niż 1/8
-  ścianki i szerokość cienkich miejsc jest podawana z dokładnością do komórki; kula 100 mm liczy się ok. 4 s.
+  [x] 26.12: duże części (ponad ~120 mm, komórka siatki większa niż 1/8 ścianki): każde cienkie miejsce znalezione na
+  grubej siatce jest sprawdzane drugi raz na siatce 1/8 ścianki wokół niego – szerokość z dokładnością do 1/8 ścianki,
+  a miejsca, które na grubej siatce tylko wyglądały na cienkie, odpadają. Test layers 10/10: blok 300 mm (komórka
+  0,5 mm) – żeberko 0,4 mm zmierzone jako 0,35, żeberko 0,9 mm nie zgłoszone; 70 ms.
 
 ## Z etapu 20 (23.12.2026) – .rvt/.rfa: co zostało
 - Ściany i stropy bez zapisanej geometrii budowane z wymiarów: profil edytowany ściany pominięty.
@@ -756,9 +761,13 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   odsunięcia) wzdłuż ścieżki; panel – obrys komórki na jej płaszczyźnie, grubość wokół odsunięcia (pusty panel – nic);
   położone przez wystąpienie. W curved.rvt: panel 4 × 6 ft, słupek i rygiel (ten drugi obrócony przez wystąpienie) –
   objętości i położenia zgodne. Komunikat po wstawieniu teraz ogólny: „elementy zbudowane z wymiarów”. rvt20.test
-  58/58, przeglądarka 5/5, cad19 50/50. Pominięte z komunikatem: profile inne niż prostokąt (okrągłe, narożne, własne),
-  ścieżki łukowe; końce słupków przycinane do sąsiadów – jeszcze nie (słupki biegną całą ścieżką). Która strona
-  dostaje pierwszą szerokość – przyjęte bez prawdziwej próbki.
+  58/58, przeglądarka 5/5, cad19 50/50. Która strona dostaje pierwszą szerokość – przyjęte bez prawdziwej próbki.
+  [x] 26.12 (dalej): słupki z **własnym profilem** (typ rodziny profilu: x profilu w poprzek ścieżki, y wzdłuż
+  normalnej, wokół odsunięcia) i **końce przycinane do sąsiada** (flaga 1: koniec na boku sąsiada od strony słupka,
+  szerokość sąsiada z jego typu). W curved.rvt: słupek z profilu rury 0,15 ft³ i rygiel przycięty do słupka przy
+  x = 124 (3,9 ft, 0,312 ft³). Zostaje z komunikatem: profile okrągłe i narożne, ścieżki łukowe (jedna zapisana
+  normalna nie mówi, jak profil obraca się wzdłuż łuku – bez próbki byłoby to zgadywanie), końce na ukos (flaga 2) –
+  zostają proste.
 - [x] 26.12: **listwy ścian i krawędzie stropów (gzymsy, rynny) bez zapisanej geometrii**: profil rodziny profilu
   (listwy – z jej ustawień, krawędzi stropu – z typu) przeciągnięty wzdłuż każdej jej ścieżki jak poręcz (cięcie na
   ukos na załamaniach, końce zamknięte, pętla zamknięta bez końców). Oś x profilu w poprzek w lewo od ścieżki, y do
@@ -766,8 +775,13 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   odwrócona – w dół; odwrócona krawędź stropu – lustrzanie w poprzek. W curved.rvt: listwa za róg (0,618 ft³)
   i krawędź stropu wzdłuż odcinka i kwadratu (9,2 ft³) – zgodnie z rachunkiem co do 5e-5. rvt20.test 61/61,
   przeglądarka rvt20 5/5, cad19 50/50. Przyjęte bez prawdziwej próbki: która strona ścieżki jest „lewa” dla krawędzi
-  stropu i co lustrzy jej odwrócenie. Powroty na końcach listew, połączenia listew ze sobą i cięcia innymi
-  elementami – jeszcze nie (końce proste, z komunikatem).
+  stropu i co lustrzy jej odwrócenie. Połączenia listew ze sobą i cięcia innymi elementami – jeszcze nie (końce proste,
+  z komunikatem).
+  [x] 26.12 (dalej): **powroty na końcach listew**: ścieżka skręca na końcu o kąt powrotu w stronę ściany (przeciwną
+  do profilu) i biegnie dalej o jego długość, z cięciem na ukos w narożniku; powrót bez długości zamyka narożnik –
+  koniec ścięty na ukos tak, jak by to zrobił skręt. W curved.rvt: listwa 4 ft z powrotem 90° bez długości na początku
+  i 90° × 0,5 ft na końcu – 0,297 ft³ zgodnie z rachunkiem. Przyjęte bez prawdziwej próbki: kąt w radianach, skręt
+  w stronę ściany.
 - [x] 26.12: **biegi spiralne** bez zapisanej geometrii: środek, promienie wewnętrzny i zewnętrzny oraz linie
   podstopnic z pliku (każda podstopnica pod kątem środka swojej linii; gdy linii jest inna liczba niż podstopnic – równo
   między pierwszą a ostatnią, z komunikatem). Bok biegu jak w biegu prostym (stopnie, spód monolityczny albo stopnice
@@ -776,9 +790,16 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   za dużo). W curved.rvt: schody spiralne 180°, 7 podstopnic, promienie 1 i 4 ft – 18,0095 ft³ zgodnie z rachunkiem
   co do 5e-5, siatka zamknięta. rvt20.test 63/63, przeglądarka rvt20 5/5, cad19 50/50. Przyjęte bez prawdziwej próbki:
   spód monolityczny równoległy do linii noska na linii środkowej; stopnie równe (głębokości z pliku dotyczą prostej).
-- Zostało: biegi o nierównoległych liniach podstopnic (zabiegowe; komunikat), policzki/belki schodów, tralki
-  i słupki balustrad (rodziny bez geometrii) i same rodziny (meble, drzwi, okna) bez geometrii w pliku – policzone jako „znane tylko jako
-  prostopadłościan obrysu”.
+- [x] 26.12: **biegi zabiegowe** (linie podstopnic nie wszystkie równoległe; czytnik podaje teraz linie wszystkich
+  podstopnic biegu): każdy stopień to czworobok między jego linią a następną, wysokości równe; typ monolityczny –
+  każdy stopień blokiem od stopnicy w dół o głębokość konstrukcji pod stopnicą niżej (spód schodkowy); inaczej
+  stopnice i podstopnice z typu. Bryła składana z komórek planu z różnymi wysokościami – zamknięta bez szczelin.
+  W curved.rvt: bieg 5 podstopnic, dwie równoległe i trzy rozchodzące się – 11,7 ft³ zgodnie z rachunkiem.
+  rvt20.test 70/70, przeglądarka rvt20 5/5, cad19 50/50.
+- Nie do zrobienia bez prawdziwej próbki: **policzki i belki schodów** – czytnik zna tylko ich typy (nazwy) i bieg,
+  do którego należą; pól z wymiarami i przebiegiem w zapisanych formatach nie ma, więc ich kształt byłby zgadywany.
+  **Tralki i słupki balustrad** oraz same rodziny (meble, drzwi, okna) – geometria rodziny nie jest w pliku projektu,
+  gdy nie została zapisana; liczone jako „znane tylko jako prostopadłościan obrysu”.
 - Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.
 - Elementy przychodzą jako siatki (nie bryły dokładne); linki do innych plików .rvt pominięte.
 - Sprawdzone tylko na plikach próbnych z testów czytnika (prawdziwych plików .rvt brak na wolnej licencji do testów).

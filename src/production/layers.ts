@@ -32,7 +32,8 @@ export interface LayerCheck {
   /** Each triangle: 1 where a thin part of a layer meets it. */
   marks: Uint8Array;
   islands: Island[];
-  /** How many layers were looked at, how far apart, and the grid's cell (mm). */
+  /** How many layers were looked at, how far apart, and the grid's cell (mm) - a part too big for a grid a wall is 8
+   * cells across has its thin pieces looked at again on such a grid round each, so their widths keep that eighth. */
   layers: number;
   step: number;
   cell: number;
@@ -206,7 +207,42 @@ export function layerCheck(m: Mesh, o: LayerCheckOptions = {}): LayerCheck {
   /** A layer's section: its thin pieces (each cell's piece, and which pieces count) - worked out on the part of the
    * grid round the section only (most of a layer's grid is air). */
   type Thin = { label: Int32Array; keep: Uint8Array; any: boolean; bx: number; by: number; bw: number; bh: number };
-  const thinPieces = (full: Uint8Array): Thin => {
+  // (A part too big for a grid a wall is 8 cells across: each thin piece the coarse grid finds is looked at again on
+  // such a grid round it alone - its width to an eighth of the wall, and dropped when it is not thin there after all.)
+  const fcell = wall / 8;
+  const coarse = cell > fcell * 1.01;
+  const fine = (tris: Int32Array, z: number, xa: number, ya: number, xb: number, yb: number): { width: number | null } | undefined => {
+    const fw = Math.ceil((xb - xa) / fcell) + 4;
+    const fh = Math.ceil((yb - ya) / fcell) + 4;
+    if (fw * fh > 4e6) return undefined;
+    const sec = sectionCells(m, tris, z, xa - 2 * fcell, ya - 2 * fcell, fcell, fw, fh);
+    const N = fw * fh;
+    const out = new Uint8Array(N);
+    for (let i = 0; i < N; i++) out[i] = sec[i] ? 0 : 1;
+    const din = distanceTo(out, fw, fh);
+    const fr = wall / 2 / fcell;
+    const core = new Uint8Array(N);
+    let cores = 0;
+    for (let i = 0; i < N; i++) if (sec[i] && din[i] >= (fr + 0.5) ** 2) ((core[i] = 1), cores++);
+    const dcore = cores ? distanceTo(core, fw, fh) : null;
+    const thin = new Uint8Array(N);
+    for (let i = 0; i < N; i++) thin[i] = sec[i] && (!dcore || dcore[i] > (fr + 1.5) ** 2) ? 1 : 0;
+    const tp = pieces(thin, fw, fh);
+    const area = new Float64Array(tp.count + 1);
+    const deep = new Float64Array(tp.count + 1);
+    for (let i = 0; i < N; i++) {
+      const k = tp.label[i];
+      if (k) ((area[k] += fcell * fcell), (deep[k] = Math.max(deep[k], din[i])));
+    }
+    let width: number | null = null;
+    for (let k = 1; k <= tp.count; k++) {
+      if (area[k] < 0.5 * wall * wall) continue;
+      const wk = (2 * Math.sqrt(deep[k]) - 0.5) * fcell;
+      width = width === null ? wk : Math.min(width, wk);
+    }
+    return { width };
+  };
+  const thinPieces = (full: Uint8Array, tris: Int32Array, z: number): Thin => {
     let x0c = w, y0c = h, x1c = -1, y1c = -1;
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++)
@@ -250,9 +286,27 @@ export function layerCheck(m: Mesh, o: LayerCheckOptions = {}): LayerCheck {
         area[k] += cell * cell;
         deep[k] = Math.max(deep[k], din[i]);
       }
+      // (Each piece's box in cells, for the second look.)
+      const box = coarse ? new Float64Array((tp.count + 1) * 4).fill(NaN) : null;
+      if (box)
+        for (let i = 0; i < N; i++) {
+          const k = tp.label[i];
+          if (!k) continue;
+          const x = i % bw, y = (i - x) / bw;
+          const j = 4 * k;
+          if (Number.isNaN(box[j])) ((box[j] = x), (box[j + 1] = y), (box[j + 2] = x), (box[j + 3] = y));
+          else ((box[j] = Math.min(box[j], x)), (box[j + 1] = Math.min(box[j + 1], y)), (box[j + 2] = Math.max(box[j + 2], x)), (box[j + 3] = Math.max(box[j + 3], y)));
+        }
       for (let k = 1; k <= tp.count; k++) {
-        const width = (2 * Math.sqrt(deep[k]) - 0.5) * cell;
+        let width = (2 * Math.sqrt(deep[k]) - 0.5) * cell;
         if (area[k] < 0.5 * wall * wall) continue;
+        if (box) {
+          const j = 4 * k;
+          const margin = wall + 2 * cell;
+          const f = fine(tris, z, x0 + (bx + box[j]) * cell - margin, y0 + (by + box[j + 1]) * cell - margin, x0 + (bx + box[j + 2] + 1) * cell + margin, y0 + (by + box[j + 3] + 1) * cell + margin);
+          if (f && f.width === null) continue;
+          if (f && f.width !== null) width = f.width;
+        }
         keep[k] = 1;
         any = true;
         thinnest = thinnest === null ? width : Math.min(thinnest, width);
@@ -273,7 +327,7 @@ export function layerCheck(m: Mesh, o: LayerCheckOptions = {}): LayerCheck {
     // are the same, nothing new starts in the air. Only its triangles are marked again.)
     let same = !!below && !!prev;
     if (same) for (let i = 0; i < w * h; i++) if (sec[i] !== below![i]) ((same = false), (i = w * h));
-    if (!same) prev = thinPieces(sec);
+    if (!same) prev = thinPieces(sec, tris, z);
     const { label, keep, any, bx, by, bw, bh } = prev!;
     if (any) {
       // The triangles this layer passes through by a kept thin piece: marked.

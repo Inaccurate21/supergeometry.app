@@ -584,6 +584,28 @@ function contactsBetween(a: Body, b: Body, out: Contact[], most: number): number
   return deepest;
 }
 
+/**
+ * Whether two bodies lie over each other where neither's surface points reach deep into the other - the same part
+ * twice in one place, face on face: most of A's surface points, moved a little inwards, are inside B.
+ */
+function overlaid(a: Body, b: Body): boolean {
+  if (!boxesMeet(a, b, 0)) return false;
+  const pts = a.shape.points;
+  const every = Math.max(1, Math.floor(pts.length / 64));
+  const eps = Math.max(0.01, 0.05 * a.shape.thin);
+  let tried = 0, inB = 0;
+  for (let i = 0; i < pts.length; i += every) {
+    const { tri } = a.shape.nearestOn(pts[i]);
+    if (tri < 0) continue;
+    let n = a.shape.normalOf(tri);
+    let q = sub(pts[i], mul(n, eps));
+    if (!a.shape.inside(q)) { n = mul(n, -1); q = sub(pts[i], mul(n, eps)); if (!a.shape.inside(q)) continue; }
+    tried++;
+    if (b.shape.inside(toLocal(b, toWorld(a, q)))) inB++;
+  }
+  return tried >= 8 && inB > 0.6 * tried;
+}
+
 function newContact(a: Body, b: Body | null, p: Vec3, n: Vec3, depth: number, key: string): Contact {
   return { a, b, p, n, depth, ra: [0, 0, 0], rb: [0, 0, 0], kn: 0, t1: [0, 0, 0], t2: [0, 0, 0], k1: 0, k2: 0, jn: 0, j1: 0, j2: 0, target: 0, key };
 }
@@ -730,6 +752,18 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
       contactsBetween(a, b, cs, 64);
       let worst: Contact | null = null;
       for (const c of cs) if (c.depth > (worst?.depth ?? 2 * SLOP)) worst = c;
+      if (!worst && overlaid(a, b)) {
+        // (Face on face - no point of either deeper in the other than a hair: out along the axis they overlap least
+        // in, away from the other's centre.)
+        const ov = [0, 1, 2].map((k) => Math.min(a.x[k] + a.shape.hi[k], b.x[k] + b.shape.hi[k]) - Math.max(a.x[k] + a.shape.lo[k], b.x[k] + b.shape.lo[k]));
+        const k = [2, 0, 1].reduce((best, k) => (ov[k] < ov[best] - 1e-9 ? k : best), 2);
+        const n: Vec3 = [0, 0, 0];
+        n[k] = a.x[k] - b.x[k] < -1e-9 ? -1 : 1;
+        const step = ov[k] + SLOP;
+        a.x = add(a.x, mul(n, step * wa));
+        if (b.dynamic) b.x = add(b.x, mul(n, -step * (1 - wa)));
+        continue;
+      }
       if (!worst) return true;
       const step = worst.depth + SLOP;
       a.x = add(a.x, mul(worst.n, step * wa));
@@ -750,7 +784,7 @@ export function simulate(parts: RigidPart[], o: RigidOptions = {}): RigidResult 
       if (!boxesMeet(a, b, 0)) continue;
       const deep = Math.max(0.3, 0.05 * Math.min(a.shape.thin, b.shape.thin));
       const tmp: Contact[] = [];
-      if (contactsBetween(a.dynamic ? a : b, a.dynamic ? b : a, tmp, 64) <= deep) continue;
+      if (contactsBetween(a.dynamic ? a : b, a.dynamic ? b : a, tmp, 64) <= deep && !overlaid(a, b)) continue;
       if (o.separate && apart(a.dynamic ? a : b, a.dynamic ? b : a)) {
         pushedApart.push([a.id, b.id]);
         continue;

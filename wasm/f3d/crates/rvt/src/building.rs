@@ -576,6 +576,12 @@ pub struct StairRun {
     /// A spiral run's layout (mitcad#385), when it reads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<SpiralLayout>,
+    /// (superGeometry) Any run's riser lines in plan, at its bottom, as its
+    /// layout's (`m_compatibleCrvInfo.m_orderedRisers` → `m_pRiserCurve`,
+    /// mitcad#385), the first the start riser's: a winder's risers are not
+    /// parallel, and only these say where its inner ones are.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub riser_lines: Vec<Curve>,
 }
 
 /// A spiral run's layout (mitcad#385): its centre and its inner and outer
@@ -1856,7 +1862,23 @@ impl<'a> Reader<'a> {
             } else {
                 None
             },
+            riser_lines: self.riser_lines(root),
         }
+    }
+
+    /// A run's riser lines (mitcad#385), in order.
+    fn riser_lines(&self, root: &'a Object) -> Vec<Curve> {
+        self.get(root, "m_compatibleCrvInfo")
+            .and_then(Value::as_object)
+            .map(|l| self.list(l, "m_orderedRisers"))
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|r| {
+                let r = self.deref(r).or_else(|| r.as_object())?;
+                self.obj(r, "m_pRiserCurve")
+                    .and_then(|c| self.curve(c).ok())
+            })
+            .collect()
     }
 
     /// A spiral run's centre, radii and riser lines (mitcad#385).

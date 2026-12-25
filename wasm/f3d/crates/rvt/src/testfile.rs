@@ -794,12 +794,28 @@ pub mod building {
     pub const MULLION_V_SYM: i64 = 81;
     pub const MULLION_H: i64 = 82;
     pub const MULLION_H_SYM: i64 = 83;
+    /// (superGeometry) [`curved`]'s mullion of a custom profile (94, symbol
+    /// 95): the rail's tube profile family type (75, its x across the path,
+    /// its y along the normal), 6 ft up at (127, 0, 0), normal y, offset 0;
+    /// and a mullion (96, symbol 97) along x from (120, 0, 3), 4 ft, the
+    /// rectangle 0.1 + 0.1 × 0.4 about 0.1, its end trimmed to the side of
+    /// the vertical mullion's type (81) at x = 124 (the trim's flags 1).
+    pub const MULLION_C: i64 = 94;
+    pub const MULLION_C_SYM: i64 = 95;
+    pub const MULLION_T: i64 = 96;
+    pub const MULLION_T_SYM: i64 = 97;
     /// (superGeometry) [`curved`]'s wall sweep (84) along a wall's face at
     /// 3 ft: from (130, 0) to (136, 0) and on to (136, 4); its profile
     /// family's type (85) a 0.3 × 0.2 ft rectangle from its origin; on
     /// side 1 (mirrored to the right of its path) and flipped (hanging
     /// down from it). Its wall (86) is named only.
     pub const SWEEP_W: i64 = 84;
+    /// (superGeometry) [`curved`]'s wall sweep with returns (98): the
+    /// cornice profile (85) on side 0 along (130, 10, 3) → (134, 10, 3),
+    /// its start's return turning by 90° with no length (the corner
+    /// closed), its end's 90° and 0.5 ft long (into the wall, on its
+    /// right).
+    pub const SWEEP_RET: i64 = 98;
     pub const PROFILE_W: i64 = 85;
     pub const SWEEP_HOST: i64 = 86;
     /// (superGeometry) [`curved`]'s slab edge (87) of its type (88), whose
@@ -816,6 +832,12 @@ pub mod building {
     /// in 30° treads.
     pub const STAIR_S: i64 = 90;
     pub const RUN_S: i64 = 91;
+    /// (superGeometry) [`curved`]'s winder stair (92) of the monolithic
+    /// stair type, its one run (93): 5 risers from 0 to 3 ft, their lines
+    /// x = 180 and 181 (y 0 to 3), then fanning: (182, 0)–(181.5, 3),
+    /// (183, 0)–(182, 3), (184, 0)–(182.5, 3).
+    pub const STAIR_W: i64 = 92;
+    pub const RUN_W: i64 = 93;
     /// The house's element table's ids: the project's and its own.
     pub const HOUSE: [i64; 7] = [
         ROOF_TYPE,
@@ -893,6 +915,8 @@ pub mod building {
         spiral_cell: u16,
         run_info: u16,
         riser_info: u16,
+        custom_profile: u16,
+        trim_nbr: u16,
     }
 
     /// A container of owned pointers.
@@ -1303,13 +1327,25 @@ pub mod building {
         let mullion_symbol = w.class(
             "SysMullionFamSym",
             Some(family_symbol),
-            &[("m_sysProfile", word(OWNED)), ("m_pFamRef", word(OWNED))],
+            &[("m_sysProfile", word(OWNED)), ("m_pFamRef", word(OWNED)), ("m_profileId", eid())],
         );
         let rect_profile = w.class("SysRectMullionProfile", None, &[]);
+        let custom_profile = w.class("SysCustomMullionProfile", None, &[]);
+        let trim_nbr = w.class(
+            "MullionTrimNeighbor",
+            None,
+            &[("m_trimPath", word(OWNED)), ("m_flags", word(U32)), ("m_nbrSymbolId", eid()), ("m_trimPathNorm", array(F64, 3))],
+        );
         let mullion_ref = w.class(
             "MullionSymFamRef",
             None,
-            &[("m_pathNorm", array(F64, 3)), ("m_pCurve", word(OWNED)), ("m_flags", word(U32))],
+            &[
+                ("m_pathNorm", array(F64, 3)),
+                ("m_pCurve", word(OWNED)),
+                ("m_flags", word(U32)),
+                ("m_trimEnd0", word(OWNED)),
+                ("m_trimEnd1", word(OWNED)),
+            ],
         );
         let panel_symbol = w.class(
             "SysPanelFamSym",
@@ -1328,10 +1364,19 @@ pub mod building {
         );
         // (superGeometry) Wall sweeps and slab edges (mitcad#333/#340's fields).
         let sweep_steps = w.class("GeomStepList", None, &[("m_nonBRepGList", word(POINTERS))]);
+        let return_info = w.class("ReturnInfo", None, &[("m_angle", word(F64)), ("m_length", word(F64))]);
+        let pull_back = w.class("PullBack", None, &[("m_end", word(U32)), ("m_returns", container_of(return_info))]);
+        let pull_pair = w.class("PullBackPair", None, &[("first", word(U32)), ("second", object(pull_back))]);
         let sweep_step = w.class(
             "WallSweepCurveGStep",
             None,
-            &[("m_hostId", eid()), ("m_curves", word(POINTERS)), ("m_side", word(U32))],
+            &[
+                ("m_hostId", eid()),
+                ("m_curves", word(POINTERS)),
+                ("m_side", word(U32)),
+                ("m_pullBackParam0", container_of(pull_pair)),
+                ("m_pullBackParam1", container_of(pull_pair)),
+            ],
         );
         let sweep_info = w.class("WallSweepInfo", None, &[("m_profileId", eid()), ("m_flipped", word(BOOL))]);
         let wall_sweep = w.class(
@@ -1361,6 +1406,8 @@ pub mod building {
             spiral_cell,
             run_info,
             riser_info,
+            custom_profile,
+            trim_nbr,
             mullion_symbol,
             rect_profile,
             mullion_ref,
@@ -1596,6 +1643,30 @@ pub mod building {
         b.out
     }
 
+    /// (superGeometry) A run of a stair given by its riser lines alone (a
+    /// winder: not all parallel), each at its bottom.
+    fn winder_run(t: &Tags, id: i64, stair: i64, bottom: f64, top: f64, lines: &[([f64; 2], [f64; 2])]) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.run);
+        element(&mut b, t, false, id, LEVEL_GROUND);
+        b.id(stair).f64s(&[bottom, top]).u32(0).u32(lines.len() as u32);
+        b.u32(0);
+        b.pointer(t.line).pointer(t.line).null().u32(0);
+        b.u32(lines.len() as u32);
+        for _ in lines {
+            b.pointer(t.riser_info);
+        }
+        let (s, e) = (lines[0], lines[lines.len() - 1]);
+        line_at(&mut b, s.0, s.1, bottom);
+        line_at(&mut b, e.0, e.1, bottom);
+        for _ in lines {
+            b.pointer(t.line);
+        }
+        for l in lines {
+            line_at(&mut b, l.0, l.1, bottom);
+        }
+        b.out
+    }
+
     /// (superGeometry) A spiral run of a stair: its centre, inner and
     /// outer radii and its risers' angles (degrees; one line each, from
     /// the inner radius to the outer, at its bottom).
@@ -1704,17 +1775,49 @@ pub mod building {
     /// (superGeometry) A mullion's own symbol: a rectangle profile, its
     /// widths, thickness and offset, its path and normal.
     fn mullion_symbol(t: &Tags, id: i64, name: &str, widths: [f64; 2], thickness: f64, offset: f64, path: ([f64; 3], [f64; 3]), normal: [f64; 3]) -> Vec<u8> {
+        mullion_symbol_with(t, id, name, widths, thickness, offset, path, normal, None, None)
+    }
+
+    /// (superGeometry) A mullion's own symbol as [`mullion_symbol`], with a
+    /// profile family's type for its profile (a custom profile) and its end
+    /// trimmed to a neighbour: its end's number, the neighbour's path (in
+    /// this symbol's coordinates), the trim's flags and the neighbour's
+    /// symbol.
+    #[allow(clippy::too_many_arguments)]
+    fn mullion_symbol_with(
+        t: &Tags,
+        id: i64,
+        name: &str,
+        widths: [f64; 2],
+        thickness: f64,
+        offset: f64,
+        path: ([f64; 3], [f64; 3]),
+        normal: [f64; 3],
+        profile: Option<i64>,
+        trim: Option<(u8, ([f64; 3], [f64; 3]), u32, i64)>,
+    ) -> Vec<u8> {
         let mut b = Bytes::new(8, t.mullion_symbol);
         element(&mut b, t, true, id, -1);
         b.pointer(t.symbol_info).u32(0).u32(0).u32(0);
-        b.pointer(t.rect_profile).pointer(t.mullion_ref);
+        b.pointer(if profile.is_some() { t.custom_profile } else { t.rect_profile }).pointer(t.mullion_ref);
+        b.id(profile.unwrap_or(-1));
         b.u32(4);
         for (k, v) in [(-1_007_300, widths[0]), (-1_007_301, widths[1]), (-1_007_304, thickness), (-1_007_351, offset)] {
             b.id(k).f64s(&[v]);
         }
         b.text(name);
         b.f64s(&normal).pointer(t.line).u32(0);
+        match trim {
+            Some((0, ..)) => b.pointer(t.trim_nbr).null(),
+            Some(_) => b.null().pointer(t.trim_nbr),
+            None => b.null().null(),
+        };
         line3(&mut b, path.0, path.1);
+        if let Some((_, np, flags, nbr)) = trim {
+            b.pointer(t.curve_loop).u32(flags).id(nbr).f64s(&normal);
+            b.u32(1).pointer(t.line);
+            line3(&mut b, np.0, np.1);
+        }
         b.out
     }
 
@@ -1741,6 +1844,14 @@ pub mod building {
     /// (superGeometry) A wall sweep along lines through `points`, on a side,
     /// its profile and flip, its wall named.
     fn wall_sweep(t: &Tags, id: i64, host: i64, points: &[[f64; 3]], side: u32, profile: i64, flipped: bool) -> Vec<u8> {
+        wall_sweep_with(t, id, host, points, side, profile, flipped, [None, None])
+    }
+
+    /// (superGeometry) A wall sweep as [`wall_sweep`], with a return at its
+    /// start and at its end (the angle it turns by and its length) - each
+    /// a pull-back from the wall's end (`m_end` 0).
+    #[allow(clippy::too_many_arguments)]
+    fn wall_sweep_with(t: &Tags, id: i64, host: i64, points: &[[f64; 3]], side: u32, profile: i64, flipped: bool, returns: [Option<(f64, f64)>; 2]) -> Vec<u8> {
         let mut b = Bytes::new(8, t.wall_sweep);
         element(&mut b, t, false, id, LEVEL_GROUND);
         b.pointer(t.sweep_steps).id(profile).flag(flipped);
@@ -1750,6 +1861,12 @@ pub mod building {
             b.pointer(t.line);
         }
         b.u32(side);
+        for r in returns {
+            match r {
+                Some((angle, length)) => b.u32(1).u32(0).u32(0).u32(1).f64s(&[angle, length]),
+                None => b.u32(0),
+            };
+        }
         for i in 1..points.len() {
             line3(&mut b, points[i - 1], points[i]);
         }
@@ -2258,9 +2375,24 @@ pub mod building {
             declared.extend([WALL_D, DOOR_D, FLOOR_E, WALL_E, WALL_F, VOID_TYPE, WINDOW_F, NICHE_TYPE, NICHE_G, ROOF_X, WALL_G, WALL_H, WALL_I]);
             declared.extend([STAIR_TYPE, RUN_TYPE, LANDING_TYPE, STAIR, RUN_1, LANDING_1, RUN_2, STAIR_B_TYPE, RUN_B_TYPE, STAIR_B, RUN_B]);
             declared.extend([PATH_R, PROFILE_R, RAIL_TYPE, RAIL]);
-            declared.extend([PANEL_SYM, PANEL, MULLION_V_SYM, MULLION_V, MULLION_H_SYM, MULLION_H]);
-            declared.extend([PROFILE_W, SWEEP_W, PROFILE_E, EDGE_TYPE, EDGE]);
-            declared.extend([STAIR_S, RUN_S]);
+            declared.extend([PANEL_SYM, PANEL, MULLION_V_SYM, MULLION_V, MULLION_H_SYM, MULLION_H, MULLION_C_SYM, MULLION_C, MULLION_T_SYM, MULLION_T]);
+            declared.extend([PROFILE_W, SWEEP_W, PROFILE_E, EDGE_TYPE, EDGE, SWEEP_RET]);
+            declared.extend([STAIR_S, RUN_S, STAIR_W, RUN_W]);
+            records.extend([
+                (STAIR_W, header(&t, -2_000_120, t.stairs, Some([180.0, 0.0, 0.0, 184.0, 3.0, 3.0])), stairs(&t, STAIR_W, STAIR_TYPE)),
+                (
+                    RUN_W,
+                    header(&t, -2_000_919, t.run, Some([180.0, 0.0, 0.0, 184.0, 3.0, 3.0])),
+                    winder_run(
+                        &t,
+                        RUN_W,
+                        STAIR_W,
+                        0.0,
+                        3.0,
+                        &[([180.0, 0.0], [180.0, 3.0]), ([181.0, 0.0], [181.0, 3.0]), ([182.0, 0.0], [181.5, 3.0]), ([183.0, 0.0], [182.0, 3.0]), ([184.0, 0.0], [182.5, 3.0])],
+                    ),
+                ),
+            ]);
             records.extend([
                 (STAIR_S, header(&t, -2_000_120, t.stairs, Some([166.0, -4.0, 0.0, 174.0, 4.0, 4.2])), stairs(&t, STAIR_S, STAIR_TYPE)),
                 (
@@ -2276,6 +2408,20 @@ pub mod building {
                     SWEEP_W,
                     header(&t, -2_000_181, t.wall_sweep, Some([130.0, -0.3, 2.8, 136.3, 4.0, 3.0])),
                     wall_sweep(&t, SWEEP_W, SWEEP_HOST, &[[130.0, 0.0, 3.0], [136.0, 0.0, 3.0], [136.0, 4.0, 3.0]], 1, PROFILE_W, true),
+                ),
+                (
+                    SWEEP_RET,
+                    header(&t, -2_000_181, t.wall_sweep, Some([129.7, 9.5, 3.0, 134.3, 10.3, 3.2])),
+                    wall_sweep_with(
+                        &t,
+                        SWEEP_RET,
+                        SWEEP_HOST,
+                        &[[130.0, 10.0, 3.0], [134.0, 10.0, 3.0]],
+                        0,
+                        PROFILE_W,
+                        false,
+                        [Some((std::f64::consts::FRAC_PI_2, 0.0)), Some((std::f64::consts::FRAC_PI_2, 0.5))],
+                    ),
                 ),
                 (PROFILE_E, header(&t, -2_000_151, t.profile_symbol, None), profile_type(&t, PROFILE_E, "Fascia 6 x 12", &rect(0.5, 1.0))),
                 (EDGE_TYPE, header(&t, -2_000_151, t.edge_type, None), edge_type(&t, EDGE_TYPE, "Fascia", PROFILE_E)),
@@ -2318,6 +2464,29 @@ pub mod building {
                     mullion_symbol(&t, MULLION_H_SYM, "Rectangular 2.5 x 5", [0.1, 0.1], 0.4, 0.1, up(4.0), [0.0, 1.0, 0.0]),
                 ),
                 (MULLION_H, header(&t, mullions, t.instance, Some([120.0, -0.1, 5.9, 124.0, 0.3, 6.1])), insert(&t, MULLION_H, MULLION_H_SYM, -1, turned_x)),
+                (
+                    MULLION_C_SYM,
+                    header(&t, mullions, t.mullion_symbol, None),
+                    mullion_symbol_with(&t, MULLION_C_SYM, "Tube", [0.0, 0.0], 0.0, 0.0, up(6.0), [0.0, 1.0, 0.0], Some(PROFILE_R), None),
+                ),
+                (MULLION_C, header(&t, mullions, t.instance, Some([126.9, -0.075, 0.0, 127.1, 0.075, 6.0])), insert(&t, MULLION_C, MULLION_C_SYM, -1, at(127.0, 0.0, 0.0))),
+                (
+                    MULLION_T_SYM,
+                    header(&t, mullions, t.mullion_symbol, None),
+                    mullion_symbol_with(
+                        &t,
+                        MULLION_T_SYM,
+                        "Rectangular 2.5 x 5",
+                        [0.1, 0.1],
+                        0.4,
+                        0.1,
+                        ([0.0, 0.0, 0.0], [4.0, 0.0, 0.0]),
+                        [0.0, 1.0, 0.0],
+                        None,
+                        Some((1, ([4.0, 0.0, -3.0], [4.0, 0.0, 3.0]), 1, MULLION_V_SYM)),
+                    ),
+                ),
+                (MULLION_T, header(&t, mullions, t.instance, Some([120.0, -0.1, 2.9, 124.0, 0.3, 3.1])), insert(&t, MULLION_T, MULLION_T_SYM, -1, at(120.0, 0.0, 3.0))),
             ]);
             let railing = -2_000_126;
             let tube = [

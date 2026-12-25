@@ -154,7 +154,7 @@ check("…door and window themselves (only their boxes known) left out and count
   check("…run 69 the same, back from the landing, 5 to 10 ft", !!r2 && near(vol(r2.triangles), runWant, 1e-5) && boxIs(box(r2.triangles), [90 * FT, 4 * FT, 5 * FT, 97 * FT, 8 * FT, 10 * FT]), show(c));
   // (34 m out, its volume within 5e-5 as the joints'.)
   check("…stair 72's treads and risers, one solid: 2.52 ft³, from x 109.9 (the first nosing) to 113.68 (the last riser's back)", !!rb && near(vol(rb.triangles), 2.52 * FT ** 3, 5e-5) && boxIs(box(rb.triangles), [109.9 * FT, 0, 0, 113.68 * FT, 3 * FT, 3 * FT]), show(c));
-  check("…all closed and facing out; the stairs themselves counted as built by their parts, nothing said", [r1, ld, r2, rb].every((m) => !!m && closed(m.triangles) && vol(m.triangles) > 0) && c.counts["stairs (built as their runs and landings)"] === 3 && !c.notes.some((n) => /stair|landing/.test(n)), show(c));
+  check("…all closed and facing out; the stairs themselves counted as built by their parts, nothing said", [r1, ld, r2, rb].every((m) => !!m && closed(m.triangles) && vol(m.triangles) > 0) && c.counts["stairs (built as their runs and landings)"] === 4 && !c.notes.some((n) => /stair|landing/.test(n)), show(c));
   // A rail (26.12): its type's profile - a 0.2 × 0.15 ft rectangle about its origin less a 0.1 × 0.05 one, 0.025 ft² -
   // swept along its path from (90, -0.5, 3.625) up to (97, -0.5, 8), on to (101.5, -0.5, 8), round to (101.5, 8, 8),
   // mitred at the bends: the profile's area × the path's length (its centre on the path), √(7² + 4.375²) + 4.5 + 8.5.
@@ -174,12 +174,27 @@ check("…door and window themselves (only their boxes known) left out and count
   check("…a mullion up its path: 0.2 × 0.4 × 6 ft, y −0.1 to 0.3", !!mv && near(vol(mv.triangles), 0.48 * FT ** 3, 5e-5) && boxIs(box(mv.triangles), [123.9 * FT, -0.1 * FT, 0, 124.1 * FT, 0.3 * FT, 6 * FT]), show(c));
   check("…a mullion turned by its instance: along x from 120 to 124, 5.9 to 6.1 ft up", !!mh && near(vol(mh.triangles), 0.32 * FT ** 3, 5e-5) && boxIs(box(mh.triangles), [120 * FT, -0.1 * FT, 5.9 * FT, 124 * FT, 0.3 * FT, 6.1 * FT]), show(c));
   check("…all closed and facing out, nothing said of them", [pn, mv, mh].every((m) => !!m && closed(m.triangles) && vol(m.triangles) > 0) && !c.notes.some((n) => /mullion|panel/.test(n)), show(c));
+  // A mullion of a custom profile (26.12): the rail's tube profile family type (0.2 × 0.15 ft, a 0.1 × 0.05 hole), its x
+  // across the path, 6 ft up at (127, 0, 0): 0.025 × 6 = 0.15 ft³. A mullion along x from (120, 0, 3), its end trimmed
+  // to the side of the vertical mullion at x = 124 (0.1 ft wide that way): 3.9 ft of 0.2 × 0.4 = 0.312 ft³.
+  // (The tube's volume to 2e-4: its points are single floats 38.7 m out, a step of 0.004 mm against its 30 mm hole.)
+  const mc = by(c, 94), mt = by(c, 96);
+  check(`…a mullion of a profile family: ${(vol(mc?.triangles ?? new Float32Array()) / FT ** 3).toFixed(5)} ft³ of 0.15, x 126.9 to 127.1, y −0.075 to 0.075`, !!mc && near(vol(mc.triangles), 0.15 * FT ** 3, 2e-4) && boxIs(box(mc.triangles), [126.9 * FT, -0.075 * FT, 0, 127.1 * FT, 0.075 * FT, 6 * FT]), show(c));
+  check(`…a mullion's end trimmed to its neighbour's side: x 120 to 123.9, ${(vol(mt?.triangles ?? new Float32Array()) / FT ** 3).toFixed(5)} ft³ of 0.312`, !!mt && near(vol(mt.triangles), 0.312 * FT ** 3, 5e-5) && boxIs(box(mt.triangles), [120 * FT, -0.1 * FT, 2.9 * FT, 123.9 * FT, 0.3 * FT, 3.1 * FT]), show(c));
+  check("…both closed and facing out, nothing said of them", [mc, mt].every((m) => !!m && closed(m.triangles) && vol(m.triangles) > 0) && !c.notes.some((n) => /mullion/.test(n)), c.notes.join(" | "));
   // A wall sweep (26.12): its profile family's 0.3 × 0.2 ft rectangle from its origin, on side 1 (mirrored to the right
   // of its path) and flipped (hanging down), along (130, 0, 3) → (136, 0, 3) → (136, 4, 3), mitred: the corner turns
   // left, the profile on the outside, its centre 0.15 ft out - 0.06 ft² × (10 + 2 × 0.15) ft.
   // (No type in the sample: named by its class, "WallSweep-84".)
   const ws = c.meshes.find((m) => m.name.endsWith("WallSweep-84"));
   check(`…a wall sweep along its path, to the right of it and hanging down: ${(vol(ws?.triangles ?? new Float32Array()) / FT ** 3).toFixed(5)} ft³ of 0.618, x 130 to 136.3, y −0.3 to 4, 2.8 to 3 ft up`, !!ws && near(vol(ws.triangles), 0.618 * FT ** 3, 5e-5) && boxIs(box(ws.triangles), [130 * FT, -0.3 * FT, 2.8 * FT, 136.3 * FT, 4 * FT, 3 * FT]), show(c));
+  // A wall sweep with returns (26.12): the cornice (0.3 × 0.2 ft, left of its path, the wall on the right) along
+  // (130, 10, 3) → (134, 10, 3); its start's return turns 90° with no length - the start cut on the mitre the turn
+  // makes; its end's 90° into the wall for 0.5 ft. Its profile's middle 0.15 ft out: 4.3 ft along, 0.65 ft back into
+  // the wall - 0.06 × 4.95 = 0.297 ft³.
+  const wr = c.meshes.find((m) => m.name.endsWith("WallSweep-98"));
+  check(`…a wall sweep's returns: ${(vol(wr?.triangles ?? new Float32Array()) / FT ** 3).toFixed(5)} ft³ of 0.297, x 129.7 to 134.3, y 9.5 to 10.3`, !!wr && near(vol(wr.triangles), 0.297 * FT ** 3, 5e-5) && boxIs(box(wr.triangles), [129.7 * FT, 9.5 * FT, 3 * FT, 134.3 * FT, 10.3 * FT, 3.2 * FT]), show(c));
+  check("…closed and facing out, nothing said of its returns", !!wr && closed(wr.triangles) && vol(wr.triangles) > 0 && !c.notes.some((n) => /return/.test(n)), c.notes.join(" | "));
   // A slab edge (26.12): its type's profile 0.5 × 1 ft from its origin, moved 0.2 across and 1 down by its offsets, to
   // the left of its loops at 1 ft: a 6 ft line (3 ft³) and a 4 ft square counter-clockwise - the profile inside it, its
   // centre 0.45 in: 0.5 × 4 × 3.1 = 6.2 ft³.
@@ -201,6 +216,13 @@ check("…door and window themselves (only their boxes known) left out and count
     check(`…a spiral run bent round its centre: ${(vol(sp?.triangles ?? new Float32Array()) / FT ** 3).toFixed(4)} ft³ of ${want.toFixed(4)}, x 166 to 174, y 0 to 4, up to its last tread at 3.6 ft`, !!sp && near(vol(sp.triangles), want * FT ** 3, 5e-5) && boxIs(box(sp.triangles), [166 * FT, 0, 0, 174 * FT, 4 * FT, 3.6 * FT]), show(c));
     check("…closed and facing out, nothing said of it", !!sp && closed(sp.triangles) && vol(sp.triangles) > 0 && !c.notes.some((n) => /stair run 91|spiral/.test(n)), c.notes.join(" | "));
   }
+  // A winder run (26.12), monolithic (structural depth 1 ft): 5 risers from 0 to 3 ft, their lines x = 180 and 181,
+  // then fanning out to (182, 0)–(181.5, 3), (183, 0)–(182, 3), (184, 0)–(182.5, 3). Each step the plan between its
+  // riser lines, from its tread (0.6, 1.2, 1.8, 2.4 ft) down to 1 ft under the tread before (0, 0, 0.2, 0.8):
+  // 3 × 0.6 + 2.25 × (1.2 + 1.6 + 1.6) = 11.7 ft³.
+  const wd = by(c, 93);
+  check(`…a winder run step by step from its riser lines: ${(vol(wd?.triangles ?? new Float32Array()) / FT ** 3).toFixed(4)} ft³ of 11.7, x 180 to 184, y 0 to 3, up to 2.4 ft`, !!wd && near(vol(wd.triangles), 11.7 * FT ** 3, 5e-5) && boxIs(box(wd.triangles), [180 * FT, 0, 0, 184 * FT, 3 * FT, 2.4 * FT]), show(c));
+  check("…closed and facing out, nothing said of it", !!wd && closed(wd.triangles) && vol(wd.triangles) > 0 && !c.notes.some((n) => /stair run 93/.test(n)), c.notes.join(" | "));
   check("…the platform itself: 25 ft³, its top 2 ft up; nothing said of either", !!platform && near(vol(platform.triangles), 25 * FT ** 3, 1e-5) && !c.notes.some((n) => /wall 53|element 52/.test(n)), show(c));
 }
 
