@@ -25,11 +25,22 @@ export const LAUNCH = { env: { ...process.env, LANG: process.env.LANG || "C.UTF-
 export async function open(o = {}) {
   mkdirSync(SHOTS, { recursive: true });
   // (SG_BROWSER=firefox or webkit: the same steps in another browser - each has its own ways with clicks and focus.)
-  const browser = await ({ firefox, webkit }[process.env.SG_BROWSER ?? ""] ?? chromium).launch(LAUNCH);
+  // (SG_FIREFOX=/path/to/firefox: an ordinary Firefox - the one people have -, driven over WebDriver BiDi, its 3D
+  // drawn by the processor: needs libEGL of Mesa.)
+  const own = process.env.SG_FIREFOX;
+  const browser = own
+    ? await firefox.launch({
+        channel: "moz-firefox",
+        executablePath: own,
+        env: { ...process.env, LIBGL_ALWAYS_SOFTWARE: "1", MOZ_WEBGL_FORCE_EGL: "1" },
+        firefoxUserPrefs: { "webgl.force-enabled": true, "gfx.x11-egl.force-enabled": true, "webgl.out-of-process": false, "services.settings.server": "http://127.0.0.1:9" },
+      })
+    : await ({ firefox, webkit }[process.env.SG_BROWSER ?? ""] ?? chromium).launch(LAUNCH);
   const context = await browser.newContext({ viewport: VIEW, hasTouch: false, isMobile: false, locale: o.locale ?? "pl-PL", deviceScaleFactor: 1 });
   const page = await context.newPage();
   const errors = [];
-  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  // (Firefox tells of a request that did not get through as an error of the page: told as Chromium does, ERR_….)
+  page.on("pageerror", (e) => errors.push(`pageerror: ${/CORS request did not succeed/.test(e.message) ? "net::ERR_FAILED " : ""}${e.message}`));
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(`console.error: ${m.text()}`);
   });
