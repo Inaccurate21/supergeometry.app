@@ -695,6 +695,7 @@ export class Segmenter {
     regions = this.absorbSmall(regions);
     regions = this.rejectUntangent(regions);
     regions = this.absorbSlivers(regions);
+    regions = this.absorbWedges(regions);
     for (const r of regions) r.tris = this.trisOf(r.patches);
     this.regions = regions;
     return regions;
@@ -876,6 +877,51 @@ export class Segmenter {
     for (const n of Nv) (mean[0] += n[0] * sign), (mean[1] += n[1] * sign), (mean[2] += n[2] * sign);
     const c = dot(unit(mean), this.pnormal[p]);
     return this.pneedle[p] || c >= Math.cos(spread + rad(2));
+  }
+
+  /**
+   * At a sphere's pole an export's triangles run in long narrow fans, each flat to within the tolerance along a whole
+   * arc: a flat face by itself, or a sphere of its own badly fitted. One whose corners all lie on the big sphere (or
+   * torus) beside it and that stands off it no further than that one's own facets do is part of it. (Not in the
+   * original, which hands such places to its smooth surfaces: a rounded corner was a true sphere with a patch in it.
+   * A flat cut on a ball has its corners on the ball too - and its middle far below.)
+   */
+  private absorbWedges(regions0: Region[]): Region[] {
+    let regions = regions0;
+    const size = (r: Region) => [...r.patches].reduce((n, p) => n + this.ptris[p].length, 0);
+    const sags = new Map<Region, number>();
+    for (let round = 0; round < 50; round++) {
+      this.check();
+      const rop = this.regionOfPatch(regions);
+      const sizes = regions.map(size);
+      let moved = false;
+      for (let i = 0; i < regions.length; i++) {
+        const r = regions[i];
+        if (!r.patches.size || !(r.kind === "sphere" || (r.kind === "plane" && r.patches.size === 1))) continue;
+        const near = new Set<number>();
+        for (const p of r.patches) for (const q of this.padj[p].keys()) near.add(rop[q]);
+        for (const j of [...near].sort((a, b) => sizes[b] - sizes[a] || a - b)) {
+          const to = regions[j];
+          if (j === i || !to.patches.size || !(to.kind === "sphere" || to.kind === "torus") || sizes[j] < 2 * sizes[i]) continue;
+          if (r.kind === "sphere" && r.sign !== to.sign) continue;
+          let sag = sags.get(to);
+          if (sag === undefined) sags.set(to, (sag = this.regionStats(to.prim, to.patches)[1]));
+          if (to.prim.maxDist(this.regionPoints(r.patches)) > this.tol || this.regionStats(to.prim, r.patches)[1] > sag * 1.05) continue;
+          // (A sphere's own facets were held to its normals as it was found, the needles among them let off: only which
+          // way it faces, above.)
+          let along = true;
+          for (const p of r.patches) if (r.kind === "plane" && dot(to.prim.normal1(this.pcent[p]), this.pnormal[p]) * to.sign < this.cosNorm) along = false;
+          if (!along) continue;
+          for (const p of r.patches) to.patches.add(p);
+          r.patches = new Set();
+          moved = true;
+          break;
+        }
+      }
+      regions = regions.filter((r) => r.patches.size);
+      if (!moved) return regions;
+    }
+    return regions;
   }
 
   /** Small planar leftovers that actually lie on a neighbouring curved surface. */

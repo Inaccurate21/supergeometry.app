@@ -3,7 +3,7 @@
 // Mesh to Solid, start to finish (src/mesh2cad/convert.ts): a part made in the app, written as an STL file the way
 // Export writes it, and that file's triangles made a solid again - flat faces flat, the hole a cylinder, the
 // rounded corners true rounds; closed, valid, of the part's own volume.
-import { getOC, type Shape3D } from "replicad";
+import { getOC, makeBox, makeSphere, type Shape3D } from "replicad";
 import { exportBodies, regenerate } from "../src/kernel/engine";
 import { stlTriangles } from "../src/kernel/meshRound";
 import { meshToSolid, widestTolerance } from "../src/mesh2cad/convert";
@@ -116,13 +116,23 @@ check("written as an STL: some hundreds of triangles, no round face among them",
   });
   const torus = await made([...holed, { id: "RR", name: "RR", type: "fillet", edges: rim, radius: 2 } as Feature]);
   check("a hole with a rounded rim: the rounding is a torus's face, the hole a cylinder", !torus.errors.length && rim.length >= 1 && torus.report.closed && torus.report.faces.torus === 1 && torus.report.faces.cylinder === 1 && torus.report.faces.plane === 6 && !torus.report.facetRegions && Math.abs(torus.report.volume - torus.V) / torus.V < 1e-6, torus.report);
-  // Every edge of the plate rounded: twelve cylinders and eight corners of a ball. By each corner's pole, where the
-  // mesh is a fan of needles, the narrow wedges no ball takes become smooth faces: no flat triangles are left.
+  // Every edge of the plate rounded: twelve cylinders and eight corners of a ball, whole. (By each corner's pole the
+  // mesh is a fan of needles: the narrow wedges there were smooth faces of their own - 16 of them wanted here - until
+  // they went to the ball they lie on.)
   await regenerate(plate);
   const every = edgeRefs(() => true);
   const ball = await made([...plate, { id: "RA", name: "RA", type: "fillet", edges: every, radius: 3 } as Feature]);
   check("every edge rounded: a closed solid of the part's volume, twelve cylinders, the corners spheres", !ball.errors.length && every.length === 12 && ball.report.closed && ball.report.faces.cylinder === 12 && ball.report.faces.sphere >= 8 && Math.abs(ball.report.volume - ball.V) / ball.V < 1e-5, ball.report);
-  check("... and nothing left flat by the corners' poles: the wedges there are smooth faces", ball.report.facetTriangles === 0 && (ball.report.faces.freeform ?? 0) >= 1, [ball.report.facetRegions, ball.report.facetTriangles, ball.report.faces]);
+  check("... twenty-six faces, as the part has: no smooth face and no flat triangle by the corners' poles", ball.report.facetTriangles === 0 && !ball.report.faces.freeform && ball.report.faces.sphere === 8 && ball.report.faces.plane === 6, [ball.report.facetRegions, ball.report.facetTriangles, ball.report.faces]);
+  // The same on a cube with big round corners (40 s before, its corners' poles smooth faces), and a ball cut flat: the
+  // flat's corners lie on the ball too, and it stays a flat.
+  const cube = [...block("B", 30, 30, 30)];
+  await regenerate(cube);
+  const big = await made([...cube, { id: "RA", name: "RA", type: "fillet", edges: edgeRefs(() => true), radius: 8 } as Feature]);
+  check("a cube with every edge rounded by 8: twelve cylinders, eight balls, six flats", big.report.closed && big.report.faces.cylinder === 12 && big.report.faces.sphere === 8 && big.report.faces.plane === 6 && Object.keys(big.report.faces).length === 3, big.report);
+  const lens = makeSphere(10).cut(makeBox([-20, -20, 8], [20, 20, 30]) as Shape3D) as Shape3D;
+  const cut = await made([{ id: "B", name: "B", type: "import", format: "brep", fileName: "b.brep", data: Buffer.from(lens.serialize()).toString("base64") } as Feature]);
+  check("a ball cut flat: one ball and one flat", cut.report.closed && cut.report.faces.sphere === 1 && cut.report.faces.plane === 1 && Object.keys(cut.report.faces).length === 2, [cut.errors, cut.report]);
 }
 
 // ---------------------------------------------------------------- the tool's own words
