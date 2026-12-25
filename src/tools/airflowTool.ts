@@ -5,8 +5,8 @@
 // the speed through each opening, the flow, the pressure drop, where the air goes fastest, the fan's working point.
 // Either way smoke can be let go to drift with the air. The flow is worked out in a worker (analysis/airflowWorker.ts).
 
-import { BufferAttribute, BufferGeometry, LineBasicMaterial, LineSegments, Points, PointsMaterial } from "three";
-import { cpNear, newtons, speedAt, toGrid, toWorld, type FlowDir, type Grid, type Vec3 } from "../analysis/airflow";
+import { BufferAttribute, BufferGeometry, DoubleSide, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Points, PointsMaterial } from "three";
+import { airAt, cpNear, newtons, speedAt, toGrid, toWorld, type FlowDir, type Grid, type Vec3 } from "../analysis/airflow";
 import type { AirflowDone, AirflowJob, DuctDone, DuctJob, FlowField } from "../analysis/airflowWorker";
 import { fanOnFace, type Opening } from "../analysis/duct";
 import { holeUnder } from "../analysis/holes";
@@ -17,6 +17,8 @@ import type { AppContext, Sel, Tool } from "./tool";
 import { faceTris } from "./feaTool";
 import { tr } from "../i18n";
 import { resultCard } from "../ui/resultCard";
+import { explain, guideCard, workCard, workPart, type Word } from "../ui/workCard";
+import type { RoomResult } from "../analysis/ductRoom";
 
 const DIRS: { id: FlowDir; label: string }[] = [
   { id: "+x", label: "Along +X" },
@@ -36,6 +38,56 @@ const DUCT_GRIDS = [
   { id: "32", label: "Coarse (quick)" },
   { id: "48", label: "Normal" },
   { id: "64", label: "Fine (slower)" },
+];
+
+/** How much further behind the bodies (body lengths). */
+const BEHIND = [
+  { id: "0", label: "As far as the forces need" },
+  { id: "4", label: "Longer (+4 body lengths)" },
+  { id: "8", label: "Long (+8 body lengths)" },
+];
+/** How far past the outlets (× the part's longest side). */
+const ROOM = [
+  { id: "0", label: "Not at all (quickest)" },
+  { id: "1", label: "Near (as long as the part)" },
+  { id: "2", label: "Far (2 × the part)" },
+  { id: "4", label: "Very far (4 × the part)" },
+  { id: "8", label: "Furthest (8 × the part, slow)" },
+];
+const LONGER = [
+  { id: "1", label: "Usual" },
+  { id: "2", label: "Twice as long (steadier forces)" },
+];
+const LINES = [
+  { id: "few", label: "Few" },
+  { id: "some", label: "Usual" },
+  { id: "many", label: "Many" },
+];
+const LINE_COUNT: Record<string, { tunnel: number; duct: number }> = { few: { tunnel: 5, duct: 25 }, some: { tunnel: 9, duct: 60 }, many: { tunnel: 15, duct: 160 } };
+const SLICES = [
+  { id: "", label: "None" },
+  { id: "z", label: "Level (across Z)" },
+  { id: "y", label: "Upright, along X (across Y)" },
+  { id: "x", label: "Upright, along Y (across X)" },
+];
+
+/** How it was set last time (kept while the app runs). */
+const kept = { behind: "4", room: "2", longer: "1", lines: "some", temp: 20, smokeSpeed: 1, smokeMuch: 1 };
+
+const WORDS: Word[] = [
+  { name: "Round the bodies", art: "lines", text: "A wind tunnel: the part stands in the air that blows past it. For what the wind does to it: how hard it pushes, where it pulls." },
+  { name: "Through the part", art: "inlet", text: "The air goes through the part: a duct, a housing, a nozzle, a fan shroud." },
+  { name: "Inlets", art: "inlet", text: "The openings the air comes in by. Tap into the opening, or the face round it." },
+  { name: "Outlets", art: "outlet", text: "The openings the air leaves by, into the room. Every opening of the part has to be picked as something, or the air gets out where it is not looked for." },
+  { name: "Open to the room", art: "outlet", text: "An opening the air may go either way through, as it likes: the far end of a duct with a fan in it." },
+  { name: "Fan", art: "fan", text: "Drives the air in place of a set speed. By its curve: the two numbers on its label - the most flow (nothing in the way) and the most pressure (way shut). Or by its blades." },
+  { name: "Behind the outlets", art: "jet", text: "How far the air is followed once it has left the part: it widens, slows and takes the room's air along. The further, the longer it works." },
+  { name: "Pressure drop", art: "safety", text: "How hard the air has to be pushed to get through (pascals: 100 Pa is about 1 cm of water). A weak fan manages 20-50 Pa, a strong one a few hundred." },
+  { name: "Drag coefficient", art: "lines", text: "How badly the shape slips through the air, whatever its size: a flat plate about 1.2, a ball about 0.5, a drop 0.05. The drag in newtons is how hard the wind pushes it." },
+  { name: "Angle of attack (°)", art: "angle", text: "How far the wind comes at it from below: a wing leaned back by it lifts." },
+  { name: "Real air (turbulence model)", art: "lines", text: "Off: thick, calm air, quick and good for comparing shapes. On: air as thin as it really is, with its eddies: closer to the truth, slower." },
+  { name: "Grid", art: "mesh", text: "The air is worked out in small cubes. Finer: narrow places come out better, but it takes many times longer." },
+  { name: "Slice", art: "slice", text: "A sheet through the air coloured by its speed, blue still to red fast; its place is dragged with the slider." },
 ];
 
 type Role = "in" | "out" | "open";
@@ -88,6 +140,11 @@ export class AirflowTool implements Tool {
   private progress: number | null = null;
   private done: AirflowDone | null = null;
   private duct: DuctDone["duct"] | null = null;
+  private room: RoomResult | null = null;
+  /** A sheet through the air, coloured by its speed: across which axis, and how far along it (0 to 1). */
+  private slice = "";
+  private sliceAt = 0.5;
+  private sheet: Mesh | null = null;
   private showLines = true;
   private showPressure = true;
   private smoke = false;
@@ -174,7 +231,13 @@ export class AirflowTool implements Tool {
 
   private show(): void {
     this.lightFaces();
-    const busy = this.progress !== null ? `${tr("Working out the flow…")} ${Math.round(this.progress * 100)}%` : null;
+    const busy = this.progress !== null;
+    const words = () => explain("Airflow", WORDS);
+    const go: import("../ui/ui").PanelItem = { type: "button", label: busy ? "Stop" : this.done || this.duct ? "Blow again" : "Blow", icon: busy ? "close" : "play", primary: true, onClick: () => (busy ? this.stopWork() : this.solve()) };
+    const more: import("../ui/ui").PanelItem[] = [
+      { type: "choice", label: "Lines: how many", list: true, options: LINES, value: kept.lines, onChange: (v) => ((kept.lines = v), this.show()) },
+      { type: "number", label: "Air temperature (°C)", value: kept.temp, kind: "number", onInput: (v) => (kept.temp = Math.max(-60, Math.min(300, v))) },
+    ];
     const items: import("../ui/ui").PanelItem[] = [
       { type: "choice", label: "Air", options: [{ id: "tunnel", label: "Round the bodies" }, { id: "duct", label: "Through the part" }], value: this.mode, onChange: (v) => this.setMode(v as "tunnel") },
     ];
@@ -187,7 +250,10 @@ export class AirflowTool implements Tool {
         { type: "choice", label: "Grid", options: GRIDS, value: this.cells, onChange: (v) => ((this.cells = v), this.show()) },
         { type: "toggle", label: "Finer grid round the bodies (slower)", value: this.finer, onChange: (v) => (this.finer = v) },
         { type: "toggle", label: "Real air (turbulence model)", value: this.real, onChange: (v) => (this.real = v) },
-        { type: "button", label: busy ?? (this.done ? "Blow again" : "Blow"), icon: "play", primary: true, onClick: () => this.solve() },
+        { type: "choice", label: "Behind the bodies", list: true, options: BEHIND, value: kept.behind, onChange: (v) => ((kept.behind = v), this.show()) },
+        { type: "choice", label: "Time worked out", list: true, options: LONGER, value: kept.longer, onChange: (v) => ((kept.longer = v), this.show()) },
+        ...more,
+        go,
       );
     } else {
       const fanFace = this.fanAt ? tr("1 face") : "";
@@ -226,7 +292,9 @@ export class AirflowTool implements Tool {
       items.push(
         { type: "choice", label: "Grid", options: DUCT_GRIDS, value: this.ductCells, onChange: (v) => ((this.ductCells = v), this.show()) },
         { type: "toggle", label: "Real air (turbulence model)", value: this.real, onChange: (v) => (this.real = v) },
-        { type: "button", label: busy ?? (this.duct ? "Blow again" : "Blow"), icon: "play", primary: true, onClick: () => this.solve() },
+        { type: "choice", label: "Behind the outlets", list: true, options: ROOM, value: kept.room, onChange: (v) => ((kept.room = v), this.show()) },
+        ...more,
+        go,
       );
     }
     const has = this.mode === "tunnel" ? !!this.done : !!this.duct;
@@ -236,12 +304,32 @@ export class AirflowTool implements Tool {
         { type: "toggle", label: "Lines the air follows", value: this.showLines, onChange: (v) => ((this.showLines = v), this.draw(), this.show()) },
         { type: "toggle", label: "Smoke", value: this.smoke, onChange: (v) => ((this.smoke = v), this.startSmoke(), this.show()) },
         { type: "toggle", label: "Flowing lines", value: this.flowing, onChange: (v) => ((this.flowing = v), this.startSmoke(), this.show()) },
-        { type: "button", label: "Clear the result", icon: "trash", onClick: () => ((this.done = null), (this.duct = null), this.clear(), this.card(null), this.show()) },
+        ...(this.smoke || this.flowing ? [{ type: "slider" as const, label: "Speed shown", value: kept.smokeSpeed, min: 0.1, max: 4, step: 0.1, show: (v: number) => `×${v.toFixed(1)}`, onInput: (v: number) => (kept.smokeSpeed = v) }] : []),
+        ...(this.smoke ? [{ type: "slider" as const, label: "Smoke: how much", value: kept.smokeMuch, min: 0.2, max: 4, step: 0.2, show: (v: number) => `×${v.toFixed(1)}`, onInput: (v: number) => ((kept.smokeMuch = v), this.startSmoke()) }] : []),
+        { type: "choice", label: "Slice", list: true, options: SLICES, value: this.slice, onChange: (v) => ((this.slice = v), this.drawSlice(), this.show()) },
+        ...(this.slice ? [{ type: "slider" as const, label: "Slice: where", value: this.sliceAt, min: 0, max: 1, step: 0.01, show: (v: number) => `${Math.round(v * 100)}%`, onInput: (v: number) => ((this.sliceAt = v), this.drawSlice()) }] : []),
+        { type: "button", label: "Clear the result", icon: "trash", onClick: () => ((this.done = null), (this.duct = null), (this.room = null), this.clear(), this.card(null), this.show()) },
       );
     }
+    items.push({ type: "button", label: "What the words mean", icon: "hint", onClick: words });
     this.card(this.mode === "tunnel" ? this.tunnelLines() : this.ductLines());
     if (!has && this.mode === "duct") this.app.ui.setHint(this.picking === "fan" ? "Tap the face of the opening the fan sits in." : "Tap into the part's openings (or their faces): where the air comes in, where it leaves. An open end with no edge of its own: draw a shape over it in a sketch and tap the shape.");
     else this.app.ui.setHint(null);
+    const role = this.picks.some((q) => q.role === "in") || this.fanAt ? "out" : "in";
+    guideCard(
+      "airflow",
+      has || busy
+        ? null
+        : this.mode === "tunnel"
+          ? { name: "Round the bodies", text: "The part stands in the wind. Set which way it blows and how fast, then Blow. To let the air through the part instead: Air, Through the part.", more: words }
+          : this.picking === "fan"
+            ? { name: "Fan", text: "Tap the face of the opening the fan sits in.", more: words }
+            : this.picks.some((q) => q.role !== "in") && role === "out"
+              ? null
+              : role === "in"
+                ? { name: "Inlets", text: "Tap the openings the air comes in by: into the hole, or the face round it. A fan in place of a set speed: Fan.", more: words }
+                : { name: "Outlets", text: "Now choose Outlets and tap the openings the air leaves by. Every opening of the part has to be picked.", more: words },
+    );
     this.app.ui.showPanel({ title: "Airflow", beta: true, items, onDone: () => this.app.setTool(null) });
   }
 
@@ -251,9 +339,19 @@ export class AirflowTool implements Tool {
     this.worker?.terminate();
     this.worker = null;
     this.progress = null;
+    workCard("airflow", null);
     this.done = null;
     this.duct = null;
+    this.room = null;
     this.clear();
+    this.show();
+  }
+
+  private stopWork(): void {
+    this.worker?.terminate();
+    this.worker = null;
+    this.progress = null;
+    workCard("airflow", null);
     this.show();
   }
 
@@ -262,7 +360,7 @@ export class AirflowTool implements Tool {
     if (!d) return null;
     const r = d.result;
     const areaMm2 = r.area * d.grid.h * d.grid.h;
-    const f = (c: number) => newtons(c, this.speed, areaMm2);
+    const f = (c: number) => newtons(c, this.speed, areaMm2, airAt(this.solvedTemp).rho);
     const n = (v: number) => (Math.abs(v) < 1e-9 ? "0" : Math.abs(v) < 0.01 ? v.toExponential(2) : v.toFixed(3));
     const a1 = axisWord(d.grid, 1), a2 = axisWord(d.grid, 2);
     const across = a1 && a2
@@ -291,6 +389,8 @@ export class AirflowTool implements Tool {
       const way = o.flow >= 0 ? tr("flowing in") : tr("flowing out");
       lines.push(`${tr(word[o.role])} ${n[o.role]}: ${v(Math.abs(o.speed))} m/s ${way} · ${v(Math.abs(o.flow))} m³/h · ${(o.area / 100).toFixed(2)} cm²`);
     }
+    const q = this.room;
+    if (q) lines.push(`${tr("Behind the outlet its fastest air goes")}: ${q.reach.map((x) => `${Math.round(x.at)} mm: ${v(x.speed)} m/s`).join(" · ")}${q.half !== undefined ? ` · ${tr("down to half after")} ${Math.round(q.half)} mm` : ""}`);
     if (r.thin) lines.push(tr("walls thinner than a cube: each taken as a cube thick, so the passages are up to a cube narrower - a finer grid is closer"));
     lines.push(`${tr("Fastest")} ${v(r.fastest.speed)} m/s ${tr("at")} (${r.fastest.at.map((x) => x.toFixed(1)).join(", ")}) mm - ${tr("where the air is choked")}`);
     lines.push(`${tr("grid")} ${r.dims.join("×")} (${r.grid.h.toFixed(2)} mm) · Re ≈ ${Math.round(r.re)} (${tr("real air")} ≈ ${Math.round(r.reReal)})${this.realUsed ? ` · ${r.across >= 8 ? tr("real air with the law of the wall: the pressure drop within about 20% (checked on a straight pipe)") : tr("real air: too few cubes across the opening for the law of the wall (8 or more) - make the grid finer")}` : ` · ${tr("thick steady air: the pressure drop is an estimate")}`}`);
@@ -303,7 +403,7 @@ export class AirflowTool implements Tool {
     if (ms.some((b) => b.openEdges?.length)) return this.app.ui.toast("A body is not closed: each has to be a solid", "error");
     const meshes = ms.map((b) => ({ positions: Float32Array.from(b.positions), indices: Uint32Array.from(b.indices) }));
     let job: AirflowJob | DuctJob;
-    if (this.mode === "tunnel") job = { mode: "tunnel", meshes, dir: this.dir, n: Number(this.cells), pitch: this.pitch, yaw: this.yaw, finer: this.finer, real: this.real, speed: this.speed };
+    if (this.mode === "tunnel") job = { mode: "tunnel", meshes, dir: this.dir, n: Number(this.cells), pitch: this.pitch, yaw: this.yaw, finer: this.finer, real: this.real, speed: this.speed, behind: Number(kept.behind), longer: Number(kept.longer), temp: kept.temp, lines: LINE_COUNT[kept.lines].tunnel };
     else {
       const picks = [...this.picks];
       // The fan's opening is open to the room (unless picked already).
@@ -322,31 +422,36 @@ export class AirflowTool implements Tool {
         fan = { center: at.center, axis: [at.axis[0] * s, at.axis[1] * s, at.axis[2] * s], diameter, ...(blades ? { blades } : { q0: this.fanQ, p0: this.fanP }), ...(this.fanRpm > 0 ? { rpm: this.fanBack ? -this.fanRpm : this.fanRpm } : {}) };
       }
       // (A fan from its blades always in real air: its blades' lift and drag are real air's.)
-      job = { mode: "duct", meshes, n: Number(this.ductCells), openings, fan, real: this.real || !!fan?.blades, ...(fan ? {} : this.letIn === "speed" ? { speed: this.speed } : { flow: this.flow }) };
+      job = { mode: "duct", meshes, n: Number(this.ductCells), openings, fan, real: this.real || !!fan?.blades, temp: kept.temp, lines: LINE_COUNT[kept.lines].duct, room: Number(kept.room) * this.longest(), roomCells: { "32": 130000, "48": 260000, "64": 450000 }[this.ductCells], ...(fan ? {} : this.letIn === "speed" ? { speed: this.speed } : { flow: this.flow }) };
     }
     this.worker?.terminate();
     const w = new Worker(new URL("../analysis/airflowWorker.ts", import.meta.url), { type: "module" });
     this.worker = w;
     this.progress = 0;
+    this.solvedTemp = kept.temp;
+    workCard("airflow", null);
     this.show();
+    workCard("airflow", { says: "Working out the flow…", stop: () => this.stopWork() });
     w.onmessage = (e: MessageEvent<{ progress?: number; done?: AirflowDone | DuctDone; error?: string }>) => {
       if (this.worker !== w) return;
       if (e.data.progress !== undefined) {
+        // (In the card over the line only: the window drawn again would shut the list being picked from.)
         this.progress = e.data.progress;
-        this.show();
-        return;
+        return workPart("airflow", e.data.progress);
       }
       w.terminate();
+      workCard("airflow", null);
       this.worker = null;
       this.progress = null;
       if (e.data.error) this.app.ui.toast(`${tr("Could not work out the flow")}: ${tr(e.data.error)}`, "error");
       const d = e.data.done;
-      if (d && "duct" in d) this.duct = d.duct;
+      if (d && "duct" in d) ((this.duct = d.duct), (this.room = d.room ?? null));
       else if (d) this.done = d;
       if (d) this.draw();
       this.show();
     };
     w.onerror = () => {
+      workCard("airflow", null);
       this.worker = null;
       this.progress = null;
       this.app.ui.toast("The airflow stopped (too fine a grid?)", "error");
@@ -367,17 +472,104 @@ export class AirflowTool implements Tool {
       (this.lines.material as LineBasicMaterial).dispose();
       this.lines = null;
     }
+    this.clearSlice();
     this.stopSmoke();
     this.app.view.setResultMesh(null);
     this.app.view.setGhost(false);
     this.app.view.requestRender?.();
   }
 
-  /** The flow the lines and the smoke go by. */
-  private field(): FlowField | null {
-    if (this.mode === "tunnel") return this.done?.field ?? null;
+  /** The air's temperature the result was worked out at. */
+  private solvedTemp = 15;
+
+  /** The bodies' longest side (mm). */
+  private longest(): number {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const b of this.meshes()) for (let i = 0; i < b.positions.length; i++) ((lo[i % 3] = Math.min(lo[i % 3], b.positions[i])), (hi[i % 3] = Math.max(hi[i % 3], b.positions[i])));
+    return Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+  }
+
+  /** The flow the lines and the smoke go by: the tunnel's; or the part's, then the room's past its outlets. */
+  private fields(): FlowField[] {
+    if (this.mode === "tunnel") return this.done ? [this.done.field] : [];
     const r = this.duct;
-    return r ? { grid: r.grid, dims: r.dims, u: r.u, solid: r.solid } : null;
+    return r ? [{ grid: r.grid, dims: r.dims, u: r.u, solid: r.solid }, ...(this.room ? [this.room] : [])] : [];
+  }
+
+  /** The air's speed (× the reference) at a world point, along world axes; null in a solid or outside. */
+  private speedOf(fs: FlowField[], p: Vec3): Vec3 | null {
+    for (const f of fs) {
+      const g = toGrid(f.grid, p);
+      const [nx, ny, nz] = f.dims;
+      const x = Math.floor(g[0]), y = Math.floor(g[1]), z = Math.floor(g[2]);
+      if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz || f.solid[x + nx * (y + ny * z)]) continue;
+      const v = speedAt(f, g);
+      const m = f.grid.frame;
+      return [0, 1, 2].map((k) => m[0][k] * v[0] + m[1][k] * v[1] + m[2][k] * v[2]) as Vec3;
+    }
+    return null;
+  }
+
+  /** The speed (× the reference) shown as red. */
+  private top(): number {
+    if (this.mode === "tunnel" || !this.duct) return 1.6;
+    return Math.max(1.2, (this.duct.fastest.speed / this.duct.vref) * 0.85);
+  }
+
+  private clearSlice(): void {
+    if (!this.sheet) return;
+    this.app.view.overlay.remove(this.sheet);
+    this.sheet.geometry.dispose();
+    (this.sheet.material as MeshBasicMaterial).dispose();
+    this.sheet = null;
+  }
+
+  /** The sheet through the air: squares coloured by its speed there, none where there is a wall. */
+  private drawSlice(): void {
+    this.clearSlice();
+    const fs = this.fields();
+    this.app.view.requestRender?.();
+    if (!this.slice || !fs.length) return;
+    const a = "xyz".indexOf(this.slice), b = (a + 1) % 3, c = (a + 2) % 3;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const f of fs)
+      for (let k = 0; k < 8; k++) {
+        const p = toWorld(f.grid, [k & 1 ? f.dims[0] : 0, k & 2 ? f.dims[1] : 0, k & 4 ? f.dims[2] : 0]);
+        for (let q = 0; q < 3; q++) ((lo[q] = Math.min(lo[q], p[q])), (hi[q] = Math.max(hi[q], p[q])));
+      }
+    const step = Math.max(Math.min(...fs.map((f) => f.grid.h)), (hi[b] - lo[b]) / 220, (hi[c] - lo[c]) / 220);
+    const nb = Math.max(1, Math.round((hi[b] - lo[b]) / step)), nc = Math.max(1, Math.round((hi[c] - lo[c]) / step));
+    const at = lo[a] + (hi[a] - lo[a]) * Math.min(0.999, Math.max(0.001, this.sliceAt));
+    const top = this.top();
+    const pos: number[] = [], col: number[] = [], idx: number[] = [];
+    for (let i = 0; i < nb; i++)
+      for (let j = 0; j < nc; j++) {
+        const p = [0, 0, 0] as Vec3;
+        p[a] = at;
+        p[b] = lo[b] + (i + 0.5) * step;
+        p[c] = lo[c] + (j + 0.5) * step;
+        const v = this.speedOf(fs, p);
+        if (!v) continue;
+        const h = heat(Math.min(1, Math.hypot(...v) / top));
+        const n = pos.length / 3;
+        for (const [s, t] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]) {
+          const q = [...p] as Vec3;
+          q[b] += s * step;
+          q[c] += t * step;
+          pos.push(...q);
+          col.push(...h);
+        }
+        idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+      }
+    if (!idx.length) return;
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute("color", new BufferAttribute(new Float32Array(col), 3));
+    g.setIndex(idx);
+    this.sheet = new Mesh(g, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, transparent: true, opacity: 0.8, depthWrite: false }));
+    this.sheet.name = "airflow-slice";
+    this.sheet.renderOrder = 5;
+    this.app.view.overlay.add(this.sheet);
   }
 
   /** The bodies coloured by the pressure next to them; the lines the air follows, coloured by its speed. */
@@ -423,24 +615,25 @@ export class AirflowTool implements Tool {
       this.app.view.setGhost(true);
       this.app.view.setResultMesh({ positions, indices, colors });
     }
-    const f = this.field();
-    const lines = tunnel ? d!.lines : r!.lines;
-    if (this.showLines && f && lines.length) {
+    // (Through a part: its own lines, then those of the room past its outlets.)
+    const sets = tunnel ? [{ grid: d!.field.grid, lines: d!.lines }] : [{ grid: r!.grid, lines: r!.lines }, ...(this.room ? [{ grid: this.room.grid, lines: this.room.lines }] : [])];
+    if (this.showLines && sets.some((s) => s.lines.length)) {
+      const top = this.top();
       const pos: number[] = [];
       const col: number[] = [];
       const time: number[] = [];
-      for (const l of lines) {
-        // The time the air takes to each point (cubes over speed, the speed × the reference).
+      for (const { grid, lines } of sets) for (const l of lines) {
+        // The time the air takes to each point (mm over speed, the speed × the reference).
         const at = [0];
         for (let k = 1; k < l.pts.length; k++) {
           const d = Math.hypot(l.pts[k][0] - l.pts[k - 1][0], l.pts[k][1] - l.pts[k - 1][1], l.pts[k][2] - l.pts[k - 1][2]);
-          at.push(at[k - 1] + d / Math.max(0.05, (l.speed[k] + l.speed[k - 1]) / 2));
+          at.push(at[k - 1] + (d * grid.h) / Math.max(0.05, (l.speed[k] + l.speed[k - 1]) / 2));
         }
         for (let k = 0; k + 1 < l.pts.length; k++) {
           for (const j of [k, k + 1]) {
-            pos.push(...toWorld(f.grid, l.pts[j]));
-            // Slow blue → the speed let in green → fast red.
-            col.push(...heat(Math.min(1, l.speed[j] / (tunnel ? 1.6 : 2.5))));
+            pos.push(...toWorld(grid, l.pts[j]));
+            // Slow blue → fast red.
+            col.push(...heat(Math.min(1, l.speed[j] / top)));
             time.push(at[j]);
           }
         }
@@ -455,6 +648,7 @@ export class AirflowTool implements Tool {
       this.lines.name = "airflow-lines";
       this.app.view.overlay.add(this.lines);
     }
+    this.drawSlice();
     this.startSmoke();
     this.app.view.requestRender?.();
   }
@@ -478,22 +672,30 @@ export class AirflowTool implements Tool {
 
   private startSmoke(): void {
     this.stopSmoke();
-    const f = this.field();
-    if (!f) return this.app.view.requestRender?.();
+    const fs = this.fields();
+    if (!fs.length) return this.app.view.requestRender?.();
+    this.span = Math.max(...fs[0].dims) * fs[0].grid.h;
+    let was = performance.now(), t = 0;
+    // (The time shown: its own speed follows the slider, without a jump.)
+    const clock = () => {
+      const now = performance.now();
+      t += (Math.min(100, now - was) / 1000) * kept.smokeSpeed;
+      was = now;
+      return t;
+    };
     if (!this.smoke) {
       if (!this.flowing) return this.paintLines(null);
-      const t0 = performance.now();
-      const tick = (now: number) => {
-        this.paintLines((now - t0) / 1000, f);
+      const tick = () => {
+        this.paintLines(clock());
         this.app.view.requestRender?.();
         this.smokeFrame = requestAnimationFrame(tick);
       };
       this.smokeFrame = requestAnimationFrame(tick);
       return;
     }
-    this.seeds = this.mode === "tunnel" ? (this.done?.lines ?? []).map((l) => l.pts[0]) : (this.duct?.lines ?? []).map((l) => l.pts[0]);
+    this.seeds = (this.mode === "tunnel" ? (this.done?.lines ?? []) : (this.duct?.lines ?? [])).map((l) => toWorld(fs[0].grid, l.pts[0]));
     if (!this.seeds.length) return;
-    const n = Math.min(1500, this.seeds.length * 30);
+    const n = Math.round((this.room ? 2500 : 1500) * kept.smokeMuch);
     this.specks = new Float32Array(n * 3);
     this.ages = new Float32Array(n);
     for (let i = 0; i < n; i++) this.respawn(i, Math.random());
@@ -505,10 +707,10 @@ export class AirflowTool implements Tool {
     this.smokePts.name = "airflow-smoke";
     this.smokePts.renderOrder = 7;
     this.app.view.overlay.add(this.smokePts);
-    const t0 = performance.now();
     const step = () => {
-      this.moveSmoke(f);
-      this.paintLines(this.flowing ? (performance.now() - t0) / 1000 : null, f);
+      const before = t;
+      this.moveSmoke(fs, clock() - before);
+      this.paintLines(this.flowing ? t : null);
       this.app.view.requestRender?.();
       this.smokeFrame = requestAnimationFrame(step);
     };
@@ -519,17 +721,17 @@ export class AirflowTool implements Tool {
    * The lines' colours: as they are (`t` null), or lit where a pulse let go at the inlet every so often has come to
    * by `t` seconds - the pulses run with the air, bunching where it slows.
    */
-  private paintLines(t: number | null, f?: FlowField): void {
+  private paintLines(t: number | null): void {
     if (!this.lines) return;
     const a = this.lines.geometry.getAttribute("color") as BufferAttribute;
-    if (t === null || !f) {
+    if (t === null) {
       (a.array as Float32Array).set(this.lineBase);
       a.needsUpdate = true;
       return void this.app.view.requestRender?.();
     }
     // As fast as the smoke: the box crossed at the inlet's speed in about four seconds; a pulse every 1/6 of it.
-    const rate = Math.max(...f.dims) / 4;
-    const gap = Math.max(...f.dims) / 6;
+    const rate = this.span / 4;
+    const gap = this.span / 6;
     const arr = a.array as Float32Array;
     for (let i = 0; i < this.lineTime.length; i++) {
       const ph = ((this.lineTime[i] - t * rate) % gap + gap) % gap / gap;
@@ -543,34 +745,32 @@ export class AirflowTool implements Tool {
 
   private respawn(i: number, age = 0): void {
     const s = this.seeds[Math.floor(Math.random() * this.seeds.length)];
-    this.specks[i * 3] = s[0] + (Math.random() - 0.5) * 0.6;
-    this.specks[i * 3 + 1] = s[1] + (Math.random() - 0.5) * 0.6;
-    this.specks[i * 3 + 2] = s[2] + (Math.random() - 0.5) * 0.6;
+    const d = (this.fields()[0]?.grid.h ?? 1) * 0.6;
+    for (let k = 0; k < 3; k++) this.specks[i * 3 + k] = s[k] + (Math.random() - 0.5) * d;
     this.ages[i] = age;
   }
 
-  private moveSmoke(f: FlowField): void {
+  /** The part's (the tunnel's) longest side in mm: what the smoke crosses in about four seconds. */
+  private span = 1;
+
+  /** The specks moved on by `sec` seconds of the time shown. */
+  private moveSmoke(fs: FlowField[], sec: number): void {
     if (!this.smokePts) return;
-    const [nx, ny, nz] = f.dims;
-    // About the time the air takes to cross the box, in four seconds at sixty frames a second.
-    const dt = Math.max(nx, ny, nz) / 240;
+    const dt = (this.span / 4) * sec;
     const out = this.smokePts.geometry.getAttribute("position") as BufferAttribute;
     const col = this.smokePts.geometry.getAttribute("color") as BufferAttribute;
-    const top = this.mode === "tunnel" ? 1.6 : 2.5;
+    const top = this.top();
+    // (Its life: long enough to cross the room past the outlets too.)
+    const life = this.room ? 14 : 7;
     const n = this.ages.length;
     for (let i = 0; i < n; i++) {
       const p: Vec3 = [this.specks[i * 3], this.specks[i * 3 + 1], this.specks[i * 3 + 2]];
-      const v = speedAt(f, p);
-      const m = Math.hypot(...v);
-      p[0] += v[0] * dt;
-      p[1] += v[1] * dt;
-      p[2] += v[2] * dt;
-      this.ages[i] += 1 / 400;
-      const cell = Math.floor(p[0]) + nx * (Math.floor(p[1]) + ny * Math.floor(p[2]));
-      if (m < 1e-3 || this.ages[i] > 1 || p[0] < 0 || p[1] < 0 || p[2] < 0 || p[0] >= nx || p[1] >= ny || p[2] >= nz || f.solid[cell]) this.respawn(i);
-      else ((this.specks[i * 3] = p[0]), (this.specks[i * 3 + 1] = p[1]), (this.specks[i * 3 + 2] = p[2]));
-      const w = toWorld(f.grid, [this.specks[i * 3], this.specks[i * 3 + 1], this.specks[i * 3 + 2]]);
-      out.setXYZ(i, w[0], w[1], w[2]);
+      const v = this.speedOf(fs, p);
+      const m = v ? Math.hypot(...v) : 0;
+      this.ages[i] += sec / life;
+      if (!v || m < 1e-3 || this.ages[i] > 1) this.respawn(i);
+      else for (let k = 0; k < 3; k++) this.specks[i * 3 + k] = p[k] + v[k] * dt;
+      out.setXYZ(i, this.specks[i * 3], this.specks[i * 3 + 1], this.specks[i * 3 + 2]);
       const h = heat(Math.min(1, m / top));
       col.setXYZ(i, h[0], h[1], h[2]);
     }
@@ -587,6 +787,8 @@ export class AirflowTool implements Tool {
   exit(): void {
     this.worker?.terminate();
     this.worker = null;
+    workCard("airflow", null);
+    guideCard("airflow", null);
     this.clear();
     this.app.light(null);
     this.card(null);

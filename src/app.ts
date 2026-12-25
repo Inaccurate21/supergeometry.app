@@ -522,8 +522,8 @@ export class App implements AppContext {
         if (this.tool === this.selectTool) this.setSelection([]);
       },
     });
-    // Items is the panel open at the start, on every screen (History is a tap away) - asked for.
-    this.items.toggle(true);
+    // The Browser as it was left - open or shut - and open the first time (asked for: on a phone it was open at every start).
+    this.items.start();
 
     this.store.onChange(() => (this.timelapse.exit(), this.docChanged()));
     // Notes by hand drawn over the model (tools/inkTool.ts), as the project has them.

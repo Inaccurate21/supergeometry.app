@@ -1,5 +1,6 @@
 // The airflow off the page's thread (airflow.ts, duct.ts): seconds to a minute or two on a fine grid.
-import { realTau, solidOf, solveFlow, solveNested, streamlines, tunnelFor, wallLinks, windFrame, frontalWidth, type FlowDir, type FlowResult, type Grid, type Vec3 } from "./airflow";
+import { airAt, realTau, solidOf, solveFlow, solveNested, streamlines, tunnelFor, U0, wallLinks, windFrame, frontalWidth, type FlowDir, type FlowResult, type Grid, type Vec3 } from "./airflow";
+import { solveRoom, type RoomResult } from "./ductRoom";
 import { boxGrid, solveDuct, type DuctResult, type Fan, type Opening } from "./duct";
 
 type MeshIn = { positions: Float32Array; indices: Uint32Array };
@@ -19,6 +20,14 @@ export interface AirflowJob {
   /** Real air: the real Reynolds number at this speed (m/s), with the eddy model. */
   real?: boolean;
   speed?: number;
+  /** That many more body lengths of room behind the bodies. */
+  behind?: number;
+  /** The time it is worked out for, × the usual. */
+  longer?: number;
+  /** The air's temperature (°C). */
+  temp?: number;
+  /** Lines: this many by this many over the inlet (default 9). */
+  lines?: number;
 }
 /** Through a part: its openings, the air let in or a fan. */
 export interface DuctJob {
@@ -31,6 +40,12 @@ export interface DuctJob {
   flow?: number;
   fan?: Fan;
   real?: boolean;
+  /** How far past the outlets the air is followed into the room (mm; 0: not), and in about how many cubes at most. */
+  room?: number;
+  roomCells?: number;
+  temp?: number;
+  /** Lines from the inlets or the fan (default 60). */
+  lines?: number;
 }
 
 /** What the air goes through, for the lines and the smoke: the tunnel's whole flow. */
@@ -53,6 +68,8 @@ export interface AirflowDone {
 }
 export interface DuctDone {
   duct: DuctResult;
+  /** The air past the outlets. */
+  room?: RoomResult;
 }
 
 self.onmessage = (e: MessageEvent<AirflowJob | DuctJob>) => {
@@ -64,22 +81,26 @@ self.onmessage = (e: MessageEvent<AirflowJob | DuctJob>) => {
     const progress = (f: number) => self.postMessage({ progress: f });
     if (job.mode === "duct") {
       const grid = boxGrid(all, job.n);
-      const duct = solveDuct(grid, job.meshes, job.openings, { speed: job.speed, flow: job.flow, fan: job.fan, real: job.real, progress });
-      (self as unknown as Worker).postMessage({ done: { duct } satisfies DuctDone }, [duct.u.buffer, duct.p.buffer, duct.solid.buffer]);
+      const on = (job.room ?? 0) > 0;
+      const air = job.temp === undefined ? undefined : airAt(job.temp);
+      const duct = solveDuct(grid, job.meshes, job.openings, { speed: job.speed, flow: job.flow, fan: job.fan, real: job.real, air, lines: job.lines, progress: on ? (f) => progress(f * 0.5) : progress });
+      const room = on ? solveRoom(duct, job.meshes, job.openings, { length: job.room!, cells: job.roomCells ?? 130000, real: job.real, air, lines: job.lines, progress: (f) => progress(0.5 + f * 0.5) }) : null;
+      (self as unknown as Worker).postMessage({ done: { duct, ...(room ? { room } : {}) } satisfies DuctDone }, [duct.u.buffer, duct.p.buffer, duct.solid.buffer, ...(room ? [room.u.buffer, room.solid.buffer] : [])]);
       return;
     }
-    const grid = tunnelFor(all, job.dir, job.n, windFrame(job.dir, job.pitch ?? 0, job.yaw ?? 0));
+    const grid = tunnelFor(all, job.dir, job.n, windFrame(job.dir, job.pitch ?? 0, job.yaw ?? 0), job.behind);
+    const nu = airAt(job.temp ?? 15).nu;
     const { solid, thin } = solidOf(grid, job.meshes);
     if (!solid.some((v) => v)) throw new Error("the bodies are too thin for this grid: no cube is inside them");
     const width = frontalWidth(grid.dims, solid);
-    const reReal = job.speed ? (job.speed * width * grid.h * 1e-3) / 1.5e-5 : undefined;
-    const tau0 = job.real && job.speed ? realTau(job.speed, width * grid.h, width) : undefined;
+    const reReal = job.speed ? (job.speed * width * grid.h * 1e-3) / nu : undefined;
+    const tau0 = job.real && job.speed ? realTau(job.speed, width * grid.h, width, nu) : undefined;
     // The walls where the surface is (not on the cubes' steps).
     const walls = thin ? undefined : wallLinks(grid, job.meshes, (i) => solid[i] === 1, (i) => solid[i] === 0);
     // (Real air: the law of the wall where the air stays on the surface - friction as a coarse grid cannot give it; the
     // plain bounce drags several times too hard - and the plain bounce in the bubbles where it comes off.)
-    const coarse = solveFlow({ dims: grid.dims, solid, walls, tau0, regular: job.real, wallStress: !!job.real, attachedOnly: !!job.real, progress: job.finer ? (f) => progress(f * 0.4) : progress });
-    const lines = streamlines(coarse, 9);
+    const coarse = solveFlow({ dims: grid.dims, solid, walls, tau0, regular: job.real, wallStress: !!job.real, attachedOnly: !!job.real, steps: job.longer && job.longer !== 1 ? Math.round((2 * grid.dims[0] * job.longer) / U0) : undefined, progress: job.finer ? (f) => progress(f * 0.4) : progress });
+    const lines = streamlines(coarse, job.lines ?? 9);
     const field: FlowField = { grid, dims: grid.dims, u: coarse.u, solid };
     if (job.finer) {
       const fine = solveNested({ grid, result: coarse, tau0 }, job.meshes, { regular: job.real, wallStress: !!job.real, progress: (f) => progress(0.4 + f * 0.6) });

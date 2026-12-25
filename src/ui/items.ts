@@ -69,6 +69,8 @@ interface Row {
   own?: boolean;
 }
 
+const OPEN_KEY = "sg.browserOpen";
+
 export class ItemsPanel {
   private el = document.getElementById("items")!;
   private list = document.getElementById("items-list")!;
@@ -91,6 +93,11 @@ export class ItemsPanel {
     // of the model, and it could not be put away under the list.) Kept so as the list grows and shrinks.
     new ResizeObserver(() => this.placeLeftBar()).observe(this.el);
     window.addEventListener("resize", () => this.placeLeftBar());
+    // Open or shut, as it was left: kept for the next start (whatever opened or shut it - its button, its cross, or on
+    // a phone History, a menu or a tool taking its place).
+    new MutationObserver(() => {
+      if (this.ready) localStorage.setItem(OPEN_KEY, this.el.classList.contains("open") ? "1" : "0");
+    }).observe(this.el, { attributes: true, attributeFilter: ["class"] });
     // (The origin's eyes follow the settings they switch.)
     settings.onChange(() => this.render(this.last));
     document.getElementById("items-close")!.innerHTML = icons.close;
@@ -110,6 +117,14 @@ export class ItemsPanel {
       pick.classList.toggle("on", this.picking);
       this.render(this.last);
     });
+  }
+
+  private ready = false;
+  /** At the start: as it was left (open the first time). */
+  start(): void {
+    const kept = localStorage.getItem(OPEN_KEY);
+    this.toggle(kept !== "0");
+    this.ready = true;
   }
 
   toggle(open?: boolean): void {

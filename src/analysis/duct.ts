@@ -5,7 +5,7 @@
 // opening, the flow in m³/h, the pressure drop from the inlets to the outlets, where the air goes fastest (where it is
 // choked), and for a fan the point it runs at on its curve. Plain functions: tests/duct.test.ts runs them.
 
-import { AIRC, INLET, OPEN, SOLID, TAU0, U0, AIR, realTau, solveLattice, wallDistances, mixingLengths, surfaceCells, toWorld, traceLines, voxelize, wallLinks, type Grid, type Vec3 } from "./airflow";
+import { AIRC, INLET, OPEN, SOLID, TAU0, U0, AIR as SEA_AIR, realTau, solveLattice, wallDistances, mixingLengths, surfaceCells, toWorld, traceLines, voxelize, wallLinks, type Grid, type Vec3 } from "./airflow";
 
 type Meshes = { positions: ArrayLike<number>; indices: ArrayLike<number> }[];
 
@@ -76,7 +76,7 @@ const unit = (v: Vec3): Vec3 => {
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** A face's plane and its outline in that plane (convex: a ring's outline covers its hole). */
-function facePlane(o: Opening) {
+export function facePlane(o: Opening) {
   const n = unit(o.normal);
   const t = Math.abs(n[0]) < 0.9 ? unit([0, n[2], -n[1]]) : unit([-n[2], 0, n[0]]);
   const b: Vec3 = [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]];
@@ -117,7 +117,7 @@ function facePlane(o: Opening) {
     const L = Math.hypot(d[0] - a[0], d[1] - a[1]) || 1;
     r = Math.min(r, Math.abs((d[0] - a[0]) * a[1] - (d[1] - a[1]) * a[0]) / L);
   }
-  return { n, t, b, c, inside, r: Number.isFinite(r) ? r : 0 };
+  return { n, t, b, c, inside, r: Number.isFinite(r) ? r : 0, area: Math.abs(A) / 2 };
 }
 
 /** Where a fan goes on an opening's face: its middle, blowing in, as wide as the outline allows. */
@@ -362,6 +362,10 @@ export interface DuctOptions {
   steps?: number;
   /** The lattice speed the reference speed is run at (smaller: less squeezed air, more steps). */
   ulat?: number;
+  /** The air's density and viscosity (none: at 15 °C; see airAt). */
+  air?: { rho: number; nu: number };
+  /** Lines traced from the inlets or the fan (default 60). */
+  lines?: number;
   progress?: (f: number) => void;
 }
 
@@ -394,9 +398,40 @@ export interface DuctResult {
   thin?: boolean;
 }
 
-/** The air through the part. */
+/**
+ * The air through the part. An outlet narrower than the inlets (a nozzle, a slot) makes the air run many times faster
+ * there than where it comes in: the whole is then worked out slower in the lattice's time, so that nowhere it gets near
+ * the lattice's speed of sound (it came out as nonsense, or as no numbers at all) - and slower again if a narrow place
+ * inside still does.
+ */
 export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOptions): DuctResult {
-  const ul = opt.ulat ?? U0;
+  if (opt.ulat) return ductOnce(grid, meshes, openings, opt, opt.ulat);
+  const wide = (role: "in" | "out") => openings.filter((o) => (role === "in" ? o.role === "in" : o.role !== "in")).reduce((s, o) => s + outlineArea(o), 0);
+  const tight = opt.fan ? 1 : wide("in") / (wide("out") || 1);
+  let ul = Math.min(U0, 0.16 / Math.max(1e-6, tight));
+  for (let k = 0; ; k++) {
+    try {
+      return ductOnce(grid, meshes, openings, opt, ul);
+    } catch (e) {
+      if (!(e instanceof TooFast) || k > 3) throw e instanceof TooFast ? new Error("the air is choked too much somewhere for this grid: a finer grid, or wider openings") : e;
+      ul *= Number.isFinite(e.speed) ? Math.min(0.6, 0.2 / e.speed) : 0.4;
+    }
+  }
+}
+
+class TooFast extends Error {
+  constructor(readonly speed: number) {
+    super("too fast");
+  }
+}
+
+/** The area of an opening's outline (a ring's covers its hole). */
+function outlineArea(o: Opening): number {
+  return facePlane(o).area;
+}
+
+function ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOptions, ul: number): DuctResult {
+  const { rho: AIR, nu: NU } = opt.air ?? { rho: SEA_AIR, nu: 1.5e-5 };
   // (Walls thinner than a cube let the air out between the cubes' middles: then again with every cube a wall passes
   // through taken as wall.)
   let set: DuctSetup;
@@ -446,8 +481,8 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
   }
   // The size the Reynolds number goes by: the inlets' (the fan's) width.
   const widthCells = opt.fan ? opt.fan.diameter / h : Math.sqrt((4 * Math.max(1, inlets.reduce((s, o) => s + areas[set.openings.indexOf(o)], 0))) / Math.PI);
-  const reReal = (vref * widthCells * h * 1e-3) / 1.5e-5;
-  const tau0 = opt.tau0 ?? (opt.real ? realTau(vref, widthCells * h, widthCells) : TAU0);
+  const reReal = (vref * widthCells * h * 1e-3) / NU;
+  const tau0 = opt.tau0 ?? (opt.real ? realTau(vref, widthCells * h, widthCells, NU, ul) : TAU0);
   const smooth = opt.smooth ?? true;
   // Real air: the law of the wall (the wall's drag from the law; the cubes' plain bounce only pushes back across it).
   const law = !!opt.real && (opt.wallLaw ?? true);
@@ -492,7 +527,10 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
     fan: set.fanCells && fanLat ? { cells: set.fanCells, dir: set.fanDir!, thick: set.fanThick, force: fanLat.force, swirl, blades: bladesLat } : undefined,
     settle: opt.fan ? undefined : settle,
     progress: opt.progress,
+    // (Slowed down: the speed let in still rises as fast as at the usual speed - long enough for the pressure waves.)
+    ...(opt.ulat ? {} : { tooFast: 0.38, ramp: Math.min(steps / 3, (2 * (nx + ny + nz)) / U0) }),
   });
+  if (out.wild !== undefined) throw new TooFast(out.wild);
   // Pressure against the room: the open openings' level (the outlets'), as Pa at the real speed.
   const opens = set.openings.filter((o) => o.role !== "in" || opt.fan);
   let ref = 1;
@@ -537,7 +575,7 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
   const r = { dims: grid.dims, u, solid };
   // Lines: from the inlets (or the fan, or every opening) inward.
   const seedsFrom = opt.fan ? Array.from(set.fanCells!) : set.openings.filter((o) => o.role === "in").flatMap((o) => o.inner);
-  const pick = seedsFrom.filter((_, k) => k % Math.max(1, Math.floor(seedsFrom.length / 60)) === 0);
+  const pick = seedsFrom.filter((_, k) => k % Math.max(1, Math.floor(seedsFrom.length / (opt.lines ?? 60))) === 0);
   const seeds: Vec3[] = pick.map((i) => [(i % nx) + 0.5, (Math.floor(i / nx) % ny) + 0.5, Math.floor(i / (nx * ny)) + 0.5]);
   const lines = traceLines(r, seeds, (nx + ny + nz) * 8);
   // Spinning blades: how fast the air goes round just past the fan (the layer after it, weighted by the flow).

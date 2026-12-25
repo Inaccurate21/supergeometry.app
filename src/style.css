@@ -8183,6 +8183,51 @@ body.headset .sn-compact .sn-end-btn.sn-exit {
   color: var(--muted);
   font-size: 12px;
 }
+/* What to tap and why, before there is anything to work out; and all of a tool's words. */
+.guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.guide-text {
+  margin: 2px 0 8px;
+}
+.guide-off {
+  min-width: 36px;
+  padding: 0;
+  font-size: 18px;
+}
+.radial-pick.explain {
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(760px, calc(100vh - 32px));
+}
+.explain-list {
+  padding: 0 14px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.explain-row {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 12px;
+  align-items: start;
+  padding: 10px 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.explain-row + .explain-row {
+  border-top: 1px solid var(--line);
+}
+.explain-row b {
+  display: block;
+  margin-bottom: 2px;
+}
+.explain-art svg {
+  display: block;
+  width: 72px;
+  height: 48px;
+}
 /* The model from four sides, for an assistant to look at once (sg.look). */
 .four-sides {
   position: fixed;

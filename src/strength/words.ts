@@ -2,20 +2,12 @@
 // do about it. Never "it holds": the sum knows nothing of screws, knocks, heat, or a print that came out badly.
 
 import type { StrengthResult } from "./solve";
+import { PLASTICS, PRINTED, type Stuff } from "./stuff";
+import { tr } from "../i18n";
 
-/**
- * What printed plastics take, rounded down from what their makers give: stiffness, along the layers, and across them
- * (MPa). `stays`: how much of it is left for a load that is never taken off.
- */
-export const PLASTICS = [
-  { id: "pla", name: "PLA", young: 2800, along: 40, across: 22, stays: 0.3 },
-  { id: "petg", name: "PETG", young: 1800, along: 36, across: 20, stays: 0.35 },
-  { id: "abs", name: "ABS / ASA", young: 1900, along: 32, across: 16, stays: 0.4 },
-  { id: "nylon", name: "Nylon", young: 1200, along: 38, across: 24, stays: 0.3 },
-  { id: "pc", name: "Polycarbonate", young: 2100, along: 50, across: 28, stays: 0.45 },
-] as const;
-export type PlasticId = (typeof PLASTICS)[number]["id"];
-export const plasticOf = (id: string) => PLASTICS.find((p) => p.id === id) ?? PLASTICS[0];
+export { PLASTICS };
+/** What it is made of: a printed plastic by its id, or a material as it is. */
+const madeOf = (x: string | Stuff): Stuff => (typeof x !== "string" ? x : { ...(PLASTICS.find((p) => p.id === x) ?? PLASTICS[0]), group: PRINTED, nu: 0.35, printed: true });
 
 export interface Said {
   /** The most loaded spot, as part of what the material takes there (1: all of it). */
@@ -28,29 +20,31 @@ export interface Said {
 
 const percent = (x: number) => (x < 0.01 ? "under 1%" : `${Math.round(x * 100)}%`);
 
-export function strengthWords(r: Pick<StrengthResult, "most">, plastic: string, stays: boolean, len: (mm: number) => string): Said {
-  const m = plasticOf(plastic);
+export function strengthWords(r: Pick<StrengthResult, "most">, of: string | Stuff, stays: boolean, len: (mm: number) => string): Said {
+  const m = madeOf(of);
   const left = stays ? m.stays : 1;
   const along = r.most.stress / (m.along * left);
   const across = r.most.layers / (m.across * left);
   const used = Math.max(along, across);
-  const layers = across > along;
+  const layers = !!m.printed && across > along;
   const level = used < 0.35 ? "low" : used < 0.8 ? "near" : "over";
   const lines = [
     `Estimate: it bends ${len(r.most.moved)} at the most.`,
-    `The most loaded spot is at ${percent(used)} of what ${m.name} takes${stays ? " for a load that stays" : ""}.`,
+    `The most loaded spot is at ${percent(used)} of what ${tr(m.name)} takes${stays ? " for a load that stays" : ""}.`,
   ];
   if (level === "over") lines.push("Expect it to give: make it thicker there, round the inside corner, or shorten the arm.");
-  else if (level === "near") lines.push("That is near: print one and try it with more than the load it is for.");
-  else lines.push("That leaves room, if it prints well.");
+  else if (level === "near") lines.push(m.printed ? "That is near: print one and try it with more than the load it is for." : "That is near, with little to spare: make it thicker, or of something stronger.");
+  else lines.push(m.printed ? "That leaves room, if it prints well." : "That leaves room.");
+  if (m.brittle) lines.push("This breaks without bending first, with no warning: keep under a third.");
+  if (m.wood) lines.push("Wood is taken along its grain. Across the grain it takes about a twentieth: run the grain along the part.");
   if (layers && level !== "low") lines.push("It would come apart between its layers: print it another way up.");
-  lines.push("Knocks, heat, screws and a bad print are not in it. Don't go by it where someone could get hurt.");
+  lines.push(m.printed ? "Knocks, heat, screws and a bad print are not in it. Don't go by it where someone could get hurt." : "Knocks, heat, screws, welds and wear are not in it. Don't go by it where someone could get hurt.");
   return { used, layers, level, lines };
 }
 
 /** How red each point is: its load as part of what the material takes there (0 to 1). */
-export function strengthColors(r: Pick<StrengthResult, "stress" | "layers">, plastic: string, stays: boolean): Float32Array {
-  const m = plasticOf(plastic);
+export function strengthColors(r: Pick<StrengthResult, "stress" | "layers">, of: string | Stuff, stays: boolean): Float32Array {
+  const m = madeOf(of);
   const left = stays ? m.stays : 1;
   return Float32Array.from(r.stress, (s, i) => Math.min(1, Math.max(s / (m.along * left), r.layers[i] / (m.across * left))));
 }

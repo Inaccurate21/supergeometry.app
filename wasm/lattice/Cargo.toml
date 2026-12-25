@@ -1,0 +1,19 @@
+# One step of the airflow's lattice Boltzmann method with WebAssembly's vectors (src/analysis/latticeStep.ts has the
+# same in plain JavaScript, for a browser without them). Our own code. Build: wasm/lattice/build.sh.
+[package]
+name = "sg-lattice"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
+strip = true
+
+[workspace]
