@@ -174,6 +174,18 @@ check("…door and window themselves (only their boxes known) left out and count
   check("…a mullion up its path: 0.2 × 0.4 × 6 ft, y −0.1 to 0.3", !!mv && near(vol(mv.triangles), 0.48 * FT ** 3, 5e-5) && boxIs(box(mv.triangles), [123.9 * FT, -0.1 * FT, 0, 124.1 * FT, 0.3 * FT, 6 * FT]), show(c));
   check("…a mullion turned by its instance: along x from 120 to 124, 5.9 to 6.1 ft up", !!mh && near(vol(mh.triangles), 0.32 * FT ** 3, 5e-5) && boxIs(box(mh.triangles), [120 * FT, -0.1 * FT, 5.9 * FT, 124 * FT, 0.3 * FT, 6.1 * FT]), show(c));
   check("…all closed and facing out, nothing said of them", [pn, mv, mh].every((m) => !!m && closed(m.triangles) && vol(m.triangles) > 0) && !c.notes.some((n) => /mullion|panel/.test(n)), show(c));
+  // A wall sweep (26.12): its profile family's 0.3 × 0.2 ft rectangle from its origin, on side 1 (mirrored to the right
+  // of its path) and flipped (hanging down), along (130, 0, 3) → (136, 0, 3) → (136, 4, 3), mitred: the corner turns
+  // left, the profile on the outside, its centre 0.15 ft out - 0.06 ft² × (10 + 2 × 0.15) ft.
+  // (No type in the sample: named by its class, "WallSweep-84".)
+  const ws = c.meshes.find((m) => m.name.endsWith("WallSweep-84"));
+  check(`…a wall sweep along its path, to the right of it and hanging down: ${(vol(ws?.triangles ?? new Float32Array()) / FT ** 3).toFixed(5)} ft³ of 0.618, x 130 to 136.3, y −0.3 to 4, 2.8 to 3 ft up`, !!ws && near(vol(ws.triangles), 0.618 * FT ** 3, 5e-5) && boxIs(box(ws.triangles), [130 * FT, -0.3 * FT, 2.8 * FT, 136.3 * FT, 4 * FT, 3 * FT]), show(c));
+  // A slab edge (26.12): its type's profile 0.5 × 1 ft from its origin, moved 0.2 across and 1 down by its offsets, to
+  // the left of its loops at 1 ft: a 6 ft line (3 ft³) and a 4 ft square counter-clockwise - the profile inside it, its
+  // centre 0.45 in: 0.5 × 4 × 3.1 = 6.2 ft³.
+  const se = by(c, 87);
+  check(`…a slab edge along its two loops: ${(vol(se?.triangles ?? new Float32Array()) / FT ** 3).toFixed(5)} ft³ of 9.2, x 140 to 153.8, y 0.2 to 3.8, 0 to 1 ft up`, !!se && near(vol(se.triangles), 9.2 * FT ** 3, 5e-5) && boxIs(box(se.triangles), [140 * FT, 0.2 * FT, 0, 153.8 * FT, 3.8 * FT, 1 * FT]), show(c));
+  check("…both closed and facing out, nothing said of them", [ws, se].every((m) => !!m && closed(m.triangles) && vol(m.triangles) > 0) && !c.notes.some((n) => /wall sweep|slab edge/.test(n)), `${ws?.name}; ${se?.name}; ${c.notes.filter((n) => /sweep|edge|84|87/.test(n)).join(" | ")}`);
   check("…the platform itself: 25 ft³, its top 2 ft up; nothing said of either", !!platform && near(vol(platform.triangles), 25 * FT ** 3, 1e-5) && !c.notes.some((n) => /wall 53|element 52/.test(n)), show(c));
 }
 

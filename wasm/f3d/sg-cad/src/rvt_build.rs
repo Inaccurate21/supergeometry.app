@@ -893,29 +893,78 @@ pub fn rail(b: &Building, s: &bld::Sweep, notes: &mut Vec<String>) -> Option<Mes
         return None;
     };
     if path.len() > 1 { notes.push(format!("rail {}: a path of {} pieces - the first built", s.id, path.len())); }
-    // The profile's rings: the largest its outline (counter-clockwise), the rest holes (clockwise).
+    let Some(rings) = profile_rings(loops, [0.0, 0.0], false, false) else { notes.push(format!("rail {}: its profile has no area - left out", s.id)); return None; };
+    let up = s.up.and_then(unit).unwrap_or([0.0, 0.0, 1.0]);
+    let m = sweep_rings(&rings, &path[0], up, &format!("rail {}", s.id), notes)?;
+    Some(outward(m))
+}
+
+/// A wall sweep (a moulding or a reveal's body along a wall) or a slab edge (fascia, gutter) from its parameters
+/// (feet in, mm out): its profile family's profile swept along each of its paths, as a rail is (mitred at bends,
+/// capped at the ends). The profile's x across the path to the left of it (up × the path's direction), y up; moved
+/// by the sweep's offsets (across, up). A wall sweep's path on side 1 mirrors x (to the right of its path), its
+/// flip mirrors y (hanging down from its path); a slab edge's flip mirrors x. Returns at the ends, joins with other
+/// sweeps and cuts by others are not built (said). Else why not.
+pub fn profile_sweep(b: &Building, s: &bld::Sweep, notes: &mut Vec<String>) -> Option<Mesh> {
+    let what = if s.class == "WallSweep" { "wall sweep" } else { "slab edge" };
+    let profile = s.profile.or_else(|| s.type_id.and_then(|t| b.profile_types.get(&t).copied()));
+    let Some(loops) = profile.and_then(|p| b.symbols.get(&p)).map(|p| &p.profile_loops).filter(|l| !l.is_empty()) else {
+        notes.push(format!("{what} {}: its profile is not in the file - left out", s.id));
+        return None;
+    };
+    if s.paths.is_empty() { notes.push(format!("{what} {}: its path is not in the file - left out", s.id)); return None; }
+    if !s.returns.is_empty() { notes.push(format!("{what} {}: returns at its ends left out (its ends square)", s.id)); }
+    if !s.joined.is_empty() { notes.push(format!("{what} {}: joined to other sweeps - its ends left square", s.id)); }
+    if !s.cut_by.is_empty() { notes.push(format!("{what} {}: cut by other elements - not cut", s.id)); }
+    let up = s.up.and_then(unit).unwrap_or([0.0, 0.0, 1.0]);
+    let wall = s.class == "WallSweep";
+    let (mut pts, mut tri): (Vec<P3>, Vec<[u32; 3]>) = (Vec::new(), Vec::new());
+    for (k, path) in s.paths.iter().enumerate() {
+        let (mx, my) = if wall { (s.sides.get(k) == Some(&1), s.flipped) } else { (s.flipped, false) };
+        let Some(rings) = profile_rings(loops, s.offsets, mx, my) else { notes.push(format!("{what} {}: its profile has no area - left out", s.id)); return None; };
+        let Some(m) = sweep_rings(&rings, path, up, &format!("{what} {}", s.id), notes) else { continue };
+        let m = orient(m);
+        let at = pts.len() as u32;
+        pts.extend(m.0);
+        tri.extend(m.1.iter().map(|t| t.map(|i| i + at)));
+    }
+    if tri.is_empty() { return None; }
+    let mut m = (pts, tri);
+    for p in &mut m.0 { for c in p.iter_mut() { *c *= FOOT_MM; } }
+    Some(m)
+}
+
+/// A profile's loops as rings (feet): moved by `offset`, mirrored in x and/or y; the largest its outline
+/// (counter-clockwise), the rest holes (clockwise). None when nothing has area.
+fn profile_rings(loops: &[Vec<Curve>], offset: [f64; 2], mx: bool, my: bool) -> Option<Vec<Vec<[f64; 2]>>> {
     let mut rings: Vec<Vec<[f64; 2]>> = loops.iter().map(|l| {
         let mut r: Vec<[f64; 2]> = Vec::new();
-        for c in l { for q in along(c) { let q = [q[0], q[1]]; if r.last().is_none_or(|x| (x[0] - q[0]).hypot(x[1] - q[1]) > 1e-9) { r.push(q); } } }
+        for c in l { for q in along(c) {
+            let q = [(q[0] + offset[0]) * if mx { -1.0 } else { 1.0 }, (q[1] + offset[1]) * if my { -1.0 } else { 1.0 }];
+            if r.last().is_none_or(|x| (x[0] - q[0]).hypot(x[1] - q[1]) > 1e-9) { r.push(q); }
+        } }
         if r.len() > 1 && (r[0][0] - r[r.len() - 1][0]).hypot(r[0][1] - r[r.len() - 1][1]) < 1e-9 { r.pop(); }
         r
     }).filter(|r| r.len() >= 3).collect();
     let signed = |r: &Vec<[f64; 2]>| (0..r.len()).map(|i| { let (a, c) = (r[i], r[(i + 1) % r.len()]); a[0] * c[1] - c[0] * a[1] }).sum::<f64>() / 2.0;
     rings.sort_by(|x, y| signed(y).abs().total_cmp(&signed(x).abs()));
     for (k, r) in rings.iter_mut().enumerate() { if (signed(r) > 0.0) != (k == 0) { r.reverse(); } }
-    if rings.is_empty() { notes.push(format!("rail {}: its profile has no area - left out", s.id)); return None; }
-    // The path's points.
+    (!rings.is_empty()).then_some(rings)
+}
+
+/// Rings (feet) swept along a path's curves: x across to the left of the path (up × its direction), y the rest of the
+/// turn; mitred at bends (the section carried along the incoming piece onto the bisecting plane), capped at the ends
+/// of an open path. Feet, not yet oriented.
+fn sweep_rings(rings: &[Vec<[f64; 2]>], path: &[Curve], up: P3, what: &str, notes: &mut Vec<String>) -> Option<Mesh> {
     let mut pts: Vec<P3> = Vec::new();
-    for c in &path[0] { for q in along(c) { if pts.last().is_none_or(|x| dot(sub(*x, q), sub(*x, q)).sqrt() > 1e-9) { pts.push(q); } } }
+    for c in path { for q in along(c) { if pts.last().is_none_or(|x| dot(sub(*x, q), sub(*x, q)).sqrt() > 1e-9) { pts.push(q); } } }
     let closed = pts.len() > 2 && dot(sub(pts[0], pts[pts.len() - 1]), sub(pts[0], pts[pts.len() - 1])).sqrt() < 1e-9;
     if closed { pts.pop(); }
     let n = pts.len();
-    if n < 2 { notes.push(format!("rail {}: its path has no length - left out", s.id)); return None; }
-    let up = s.up.and_then(unit).unwrap_or([0.0, 0.0, 1.0]);
+    if n < 2 { notes.push(format!("{what}: its path has no length - left out")); return None; }
     let segs = if closed { n } else { n - 1 };
     let dir: Vec<P3> = (0..segs).map(|i| unit(sub(pts[(i + 1) % n], pts[i]))).collect::<Option<_>>()?;
     let frame = |t: P3| -> Option<(P3, P3)> { let x = unit(cross(up, t)).or_else(|| unit(cross([1.0, 0.0, 0.0], t)))?; Some((x, cross(t, x))) };
-    // Each point's section: the profile in the incoming piece's frame, carried along it onto the mitre plane.
     let mut all: Vec<P3> = Vec::new();
     for i in 0..n {
         let (t_in, t_out) = match (closed, i) {
@@ -926,8 +975,8 @@ pub fn rail(b: &Building, s: &bld::Sweep, notes: &mut Vec<String>) -> Option<Mes
         let (x, y) = frame(t_in)?;
         let m = unit([t_in[0] + t_out[0], t_in[1] + t_out[1], t_in[2] + t_out[2]]).unwrap_or(t_in);
         let along_in = dot(m, t_in);
-        if along_in < 0.1 { notes.push(format!("rail {}: its path turns back on itself - left out", s.id)); return None; }
-        for r in &rings { for p in r {
+        if along_in < 0.1 { notes.push(format!("{what}: its path turns back on itself - left out")); return None; }
+        for r in rings { for p in r {
             let off = [x[0] * p[0] + y[0] * p[1], x[1] * p[0] + y[1] * p[1], x[2] * p[0] + y[2] * p[1]];
             let k = -dot(m, off) / along_in;
             all.push([pts[i][0] + off[0] + t_in[0] * k, pts[i][1] + off[1] + t_in[1] * k, pts[i][2] + off[2] + t_in[2] * k]);
@@ -938,7 +987,7 @@ pub fn rail(b: &Building, s: &bld::Sweep, notes: &mut Vec<String>) -> Option<Mes
     for i in 0..segs {
         let (s0, s1) = (i * per, ((i + 1) % n) * per);
         let mut start = 0;
-        for r in &rings {
+        for r in rings {
             let l = r.len();
             for j in 0..l {
                 let (a, c) = (start + j, start + (j + 1) % l);
@@ -951,9 +1000,9 @@ pub fn rail(b: &Building, s: &bld::Sweep, notes: &mut Vec<String>) -> Option<Mes
     if !closed {
         let mut idx: Vec<Vec<u32>> = Vec::new();
         let mut start = 0u32;
-        for r in &rings { idx.push((start..start + r.len() as u32).collect()); start += r.len() as u32; }
+        for r in rings { idx.push((start..start + r.len() as u32).collect()); start += r.len() as u32; }
         let caps = crate::rvt_mesh::triangulate_rings(&all[..per], &idx[0], &idx[1..]);
-        if caps.is_empty() { notes.push(format!("rail {}: its profile could not be filled - left out", s.id)); return None; }
+        if caps.is_empty() { notes.push(format!("{what}: its profile could not be filled - left out")); return None; }
         // (The first cap facing back along the path, the last forward.)
         for (base, facing) in [(0usize, [-dir[0][0], -dir[0][1], -dir[0][2]]), ((n - 1) * per, dir[segs - 1])] {
             for t in &caps {
@@ -963,7 +1012,7 @@ pub fn rail(b: &Building, s: &bld::Sweep, notes: &mut Vec<String>) -> Option<Mes
             }
         }
     }
-    Some(outward((all, tri)))
+    Some((all, tri))
 }
 
 /// A curtain wall's mullion or panel (a family instance whose own symbol holds its path or cell) from its parameters

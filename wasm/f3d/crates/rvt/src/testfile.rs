@@ -794,6 +794,22 @@ pub mod building {
     pub const MULLION_V_SYM: i64 = 81;
     pub const MULLION_H: i64 = 82;
     pub const MULLION_H_SYM: i64 = 83;
+    /// (superGeometry) [`curved`]'s wall sweep (84) along a wall's face at
+    /// 3 ft: from (130, 0) to (136, 0) and on to (136, 4); its profile
+    /// family's type (85) a 0.3 × 0.2 ft rectangle from its origin; on
+    /// side 1 (mirrored to the right of its path) and flipped (hanging
+    /// down from it). Its wall (86) is named only.
+    pub const SWEEP_W: i64 = 84;
+    pub const PROFILE_W: i64 = 85;
+    pub const SWEEP_HOST: i64 = 86;
+    /// (superGeometry) [`curved`]'s slab edge (87) of its type (88), whose
+    /// profile family's type (89) is a 0.5 × 1 ft rectangle from its
+    /// origin, moved 0.2 ft across and 1 ft down by the edge's offsets;
+    /// along two loops at 1 ft: a line from (140, 0) to (146, 0) and a 4 ft
+    /// square from (150, 0) counter-clockwise.
+    pub const EDGE: i64 = 87;
+    pub const EDGE_TYPE: i64 = 88;
+    pub const PROFILE_E: i64 = 89;
     /// The house's element table's ids: the project's and its own.
     pub const HOUSE: [i64; 7] = [
         ROOF_TYPE,
@@ -862,6 +878,12 @@ pub mod building {
         mullion_ref: u16,
         panel_symbol: u16,
         cell_ref: u16,
+        sweep_steps: u16,
+        sweep_step: u16,
+        wall_sweep: u16,
+        edge_type: u16,
+        slab_edge: u16,
+        host_loop: u16,
     }
 
     /// A container of owned pointers.
@@ -1287,7 +1309,38 @@ pub mod building {
             None,
             &[("m_pCurveLoops", word(POINTERS)), ("m_pSurf", word(OWNED)), ("m_flipped", word(BOOL))],
         );
+        // (superGeometry) Wall sweeps and slab edges (mitcad#333/#340's fields).
+        let sweep_steps = w.class("GeomStepList", None, &[("m_nonBRepGList", word(POINTERS))]);
+        let sweep_step = w.class(
+            "WallSweepCurveGStep",
+            None,
+            &[("m_hostId", eid()), ("m_curves", word(POINTERS)), ("m_side", word(U32))],
+        );
+        let sweep_info = w.class("WallSweepInfo", None, &[("m_profileId", eid()), ("m_flipped", word(BOOL))]);
+        let wall_sweep = w.class(
+            "WallSweep",
+            Some(element),
+            &[("m_geomSteps", word(OWNED)), ("m_wallSweepInfo", object(sweep_info))],
+        );
+        let edge_type = w.class("EdgeSlabAttr", Some(symbol), &[("m_profileId", eid())]);
+        let sweep_host = w.class(
+            "SweepHost",
+            Some(element),
+            &[("m_typeId", eid()), ("m_flipped", word(BOOL)), ("m_loops", word(POINTERS))],
+        );
+        let slab_edge = w.class("SlabEdge", Some(sweep_host), &[]);
+        let host_loop = w.class(
+            "SweepHostLoopData",
+            None,
+            &[("m_pathLoop", word(OWNED)), ("m_driveVec", array(F64, 3))],
+        );
         let tags = Tags {
+            sweep_steps,
+            sweep_step,
+            wall_sweep,
+            edge_type,
+            slab_edge,
+            host_loop,
             mullion_symbol,
             rect_profile,
             mullion_ref,
@@ -1629,6 +1682,61 @@ pub mod building {
         b.f64s(&plane[0]).f64s(&plane[1]).f64s(&plane[2]).f64s(&[0.0, 0.0, 10.0, 10.0]);
         for i in 0..cell.len() {
             line3(&mut b, cell[i], cell[(i + 1) % cell.len()]);
+        }
+        b.out
+    }
+
+    /// (superGeometry) A wall sweep along lines through `points`, on a side,
+    /// its profile and flip, its wall named.
+    fn wall_sweep(t: &Tags, id: i64, host: i64, points: &[[f64; 3]], side: u32, profile: i64, flipped: bool) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.wall_sweep);
+        element(&mut b, t, false, id, LEVEL_GROUND);
+        b.pointer(t.sweep_steps).id(profile).flag(flipped);
+        b.u32(1).pointer(t.sweep_step);
+        b.id(host).u32(points.len() as u32 - 1);
+        for _ in 1..points.len() {
+            b.pointer(t.line);
+        }
+        b.u32(side);
+        for i in 1..points.len() {
+            line3(&mut b, points[i - 1], points[i]);
+        }
+        b.out
+    }
+
+    /// (superGeometry) A slab edge type naming its profile.
+    fn edge_type(t: &Tags, id: i64, name: &str, profile: i64) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.edge_type);
+        element(&mut b, t, false, id, -1);
+        b.pointer(t.symbol_info).id(profile);
+        b.text(name);
+        b.out
+    }
+
+    /// (superGeometry) A slab edge of a type along loops of lines through
+    /// their points (a loop closed when its last point is its first), its
+    /// offsets across and up.
+    fn slab_edge(t: &Tags, id: i64, type_id: i64, loops: &[Vec<[f64; 3]>], offsets: [f64; 2]) -> Vec<u8> {
+        let mut b = Bytes::new(8, t.slab_edge);
+        element(&mut b, t, true, id, LEVEL_GROUND);
+        b.id(type_id).flag(false).u32(loops.len() as u32);
+        for _ in loops {
+            b.pointer(t.host_loop);
+        }
+        b.u32(2).id(-1_012_825).f64s(&[offsets[0]]).id(-1_012_827).f64s(&[offsets[1]]);
+        for _ in loops {
+            b.pointer(t.curve_loop).f64s(&[0.0, 0.0, 1.0]);
+        }
+        for l in loops {
+            b.u32(l.len() as u32 - 1);
+            for _ in 1..l.len() {
+                b.pointer(t.line);
+            }
+        }
+        for l in loops {
+            for i in 1..l.len() {
+                line3(&mut b, l[i - 1], l[i]);
+            }
         }
         b.out
     }
@@ -2099,6 +2207,32 @@ pub mod building {
             declared.extend([STAIR_TYPE, RUN_TYPE, LANDING_TYPE, STAIR, RUN_1, LANDING_1, RUN_2, STAIR_B_TYPE, RUN_B_TYPE, STAIR_B, RUN_B]);
             declared.extend([PATH_R, PROFILE_R, RAIL_TYPE, RAIL]);
             declared.extend([PANEL_SYM, PANEL, MULLION_V_SYM, MULLION_V, MULLION_H_SYM, MULLION_H]);
+            declared.extend([PROFILE_W, SWEEP_W, PROFILE_E, EDGE_TYPE, EDGE]);
+            let rect = |w: f64, h: f64| vec![vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]];
+            records.extend([
+                (PROFILE_W, header(&t, -2_000_181, t.profile_symbol, None), profile_type(&t, PROFILE_W, "Cornice 3 x 2", &rect(0.3, 0.2))),
+                (
+                    SWEEP_W,
+                    header(&t, -2_000_181, t.wall_sweep, Some([130.0, -0.3, 2.8, 136.3, 4.0, 3.0])),
+                    wall_sweep(&t, SWEEP_W, SWEEP_HOST, &[[130.0, 0.0, 3.0], [136.0, 0.0, 3.0], [136.0, 4.0, 3.0]], 1, PROFILE_W, true),
+                ),
+                (PROFILE_E, header(&t, -2_000_151, t.profile_symbol, None), profile_type(&t, PROFILE_E, "Fascia 6 x 12", &rect(0.5, 1.0))),
+                (EDGE_TYPE, header(&t, -2_000_151, t.edge_type, None), edge_type(&t, EDGE_TYPE, "Fascia", PROFILE_E)),
+                (
+                    EDGE,
+                    header(&t, -2_000_151, t.slab_edge, Some([140.0, 0.0, 0.0, 154.0, 4.0, 1.0])),
+                    slab_edge(
+                        &t,
+                        EDGE,
+                        EDGE_TYPE,
+                        &[
+                            vec![[140.0, 0.0, 1.0], [146.0, 0.0, 1.0]],
+                            vec![[150.0, 0.0, 1.0], [154.0, 0.0, 1.0], [154.0, 4.0, 1.0], [150.0, 4.0, 1.0], [150.0, 0.0, 1.0]],
+                        ],
+                        [0.2, -1.0],
+                    ),
+                ),
+            ]);
             let (panels, mullions) = (-2_000_170, -2_000_171);
             let at = |x: f64, y: f64, z: f64| [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, y, z];
             // (Its symbol's z along x, its x down, its y as it is.)

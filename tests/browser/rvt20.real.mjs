@@ -80,10 +80,10 @@ await t.step(4, "Insert file, house.rvt: a wall and the roof more (five bodies),
   return s;
 });
 
-await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out, the wall standing on the platform, the window cut by its void, the extrusion roof, a mitred corner and a wall ending on another's side, the stairs' runs and landing, a rail, a curtain panel and two mullions (21 bodies more)", async () => {
+await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out, the wall standing on the platform, the window cut by its void, the extrusion roof, a mitred corner and a wall ending on another's side, the stairs' runs and landing, a rail, a curtain panel and two mullions, a wall sweep and a slab edge (23 bodies more)", async () => {
   const n0 = (await bodies()).length;
   await insert(join(DIR, "curved.rvt"));
-  await waitBodies(n0 + 21);
+  await waitBodies(n0 + 23);
   await idle(page);
   const b = await bodies();
   const arc = b.filter((x) => x.name.endsWith(":50")).at(-1);
@@ -96,7 +96,7 @@ await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out,
   const xr = b.filter((x) => x.name.endsWith(":59")).at(-1);
   check(!!xr && near(xr.volume, 0.5 * (2 * Math.sqrt(31.25) - 0.25) * 8 * FT3), `the extrusion roof: ${JSON.stringify(xr)}`);
   const last = (id) => b.filter((x) => x.name.endsWith(`:${id}`)).at(-1);
-  check(b.length === n0 + 21, `bodies: ${b.length - n0} more`);
+  check(b.length === n0 + 23, `bodies: ${b.length - n0} more`);
   check([60, 61].every((id) => !!last(id) && near(last(id).volume, 50 * FT3)) && !!last(62) && near(last(62).volume, 28.75 * FT3), `joints: ${JSON.stringify([60, 61, 62].map(last))}`);
   // (The stairs: two monolithic runs of 0.625 · 28 − ½ · (7 − x0) · u(7) ft² × 4 ft, a 32 ft³ landing, 2.52 ft³ of
   // treads and risers - as rvt20.test works them out.)
@@ -105,7 +105,7 @@ await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out,
   check(!!last(77) && near(last(77).volume, 0.025 * (Math.hypot(7, 4.375) + 4.5 + 8.5) * FT3), `rail: ${JSON.stringify(last(77))}`);
   check(!!last(78) && near(last(78).volume, 2.4 * FT3) && !!last(80) && near(last(80).volume, 0.48 * FT3) && !!last(82) && near(last(82).volume, 0.32 * FT3), `curtain parts: ${JSON.stringify([78, 80, 82].map(last))}`);
   const s = await said();
-  check(/otwory wycięte w ścianach: 3/.test(s) && /elementy zbudowane z wymiarów: 21/.test(s), `said: ${s}`);
+  check(/otwory wycięte w ścianach: 3/.test(s) && /elementy zbudowane z wymiarów: 23/.test(s), `said: ${s}`);
   return `${(arc.volume / FT3).toFixed(2)} ft³, on the platform ${(onIt.volume / FT3).toFixed(2)} ft³; ${s}`;
 });
 

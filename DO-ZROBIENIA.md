@@ -759,9 +759,17 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   58/58, przeglądarka 5/5, cad19 50/50. Pominięte z komunikatem: profile inne niż prostokąt (okrągłe, narożne, własne),
   ścieżki łukowe; końce słupków przycinane do sąsiadów – jeszcze nie (słupki biegną całą ścieżką). Która strona
   dostaje pierwszą szerokość – przyjęte bez prawdziwej próbki.
+- [x] 26.12: **listwy ścian i krawędzie stropów (gzymsy, rynny) bez zapisanej geometrii**: profil rodziny profilu
+  (listwy – z jej ustawień, krawędzi stropu – z typu) przeciągnięty wzdłuż każdej jej ścieżki jak poręcz (cięcie na
+  ukos na załamaniach, końce zamknięte, pętla zamknięta bez końców). Oś x profilu w poprzek w lewo od ścieżki, y do
+  góry; przesunięcia krawędzi stropu (w poprzek, w górę) z parametrów; listwa na stronie 1 – lustrzanie w prawo,
+  odwrócona – w dół; odwrócona krawędź stropu – lustrzanie w poprzek. W curved.rvt: listwa za róg (0,618 ft³)
+  i krawędź stropu wzdłuż odcinka i kwadratu (9,2 ft³) – zgodnie z rachunkiem co do 5e-5. rvt20.test 61/61,
+  przeglądarka rvt20 5/5, cad19 50/50. Przyjęte bez prawdziwej próbki: która strona ścieżki jest „lewa” dla krawędzi
+  stropu i co lustrzy jej odwrócenie. Powroty na końcach listew, połączenia listew ze sobą i cięcia innymi
+  elementami – jeszcze nie (końce proste, z komunikatem).
 - Zostało: biegi spiralne i biegi o nierównoległych liniach podstopnic (komunikat), policzki/belki schodów, tralki
-  i słupki balustrad (rodziny bez geometrii), listwy ścian i krawędzie stropów (ten sam przeciąg profilu, inne
-  położenie) i same rodziny (meble, drzwi, okna) bez geometrii w pliku – policzone jako „znane tylko jako
+  i słupki balustrad (rodziny bez geometrii) i same rodziny (meble, drzwi, okna) bez geometrii w pliku – policzone jako „znane tylko jako
   prostopadłościan obrysu”.
 - Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.
 - Elementy przychodzą jako siatki (nie bryły dokładne); linki do innych plików .rvt pominięte.

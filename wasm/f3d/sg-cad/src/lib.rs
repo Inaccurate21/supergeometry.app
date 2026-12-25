@@ -290,6 +290,7 @@ fn read_rvt(f: &Files, got: &mut Got) {
                 .or_else(|| b.stair_runs.get(&e.id).and_then(|r| rvt_build::stair_run(b, r, e.type_id, base, &mut said)))
                 .or_else(|| b.landings.get(&e.id).and_then(|l| rvt_build::landing(b, l, e.type_id, base, &mut said)))
                 .or_else(|| b.sweeps.get(&e.id).filter(|s| s.path3d.is_some()).and_then(|s| rvt_build::rail(b, s, &mut said)))
+                .or_else(|| b.sweeps.get(&e.id).filter(|s| s.path3d.is_none() && !s.paths.is_empty()).and_then(|s| rvt_build::profile_sweep(b, s, &mut said)))
                 .or_else(|| b.instances.get(&e.id).and_then(|i| rvt_build::curtain_part(b, i, &mut said)));
             // (A stair itself: its runs and landings are elements of their own.)
             if made.is_none() && e.class.as_deref() == Some("StairsElement") { got.count("stairs (built as their runs and landings)"); continue; }
