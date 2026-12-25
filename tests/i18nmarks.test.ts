@@ -52,4 +52,8 @@ check("drawing: a named project keeps its name", drawingOptions({ name: "Wsporni
   check("no text to translate has three pieces side by side", piled.length === 0, piled);
   check("a removed sketch item's note in Polish", tr("Line removed - tap it again to put it back") === "Usunięto: Linia – kliknij jeszcze raz, aby przywrócić", tr("Line removed - tap it again to put it back"));
 }
+// The units' short names stay as they are (settings-03b poz. 151: the units button read "do środka" for inches,
+// a bare "in" put in for the airflow's openings); the airflow's own words still come out Polish.
+for (const u of ["mm", "cm", "m", "in", "ft"]) check(`the unit "${u}" kept as it is`, tr(u) === u, tr(u));
+check("...and an opening the air flows into still says so", tr("flowing in") === "do środka" && tr("flowing out") === "na zewnątrz", [tr("flowing in"), tr("flowing out")]);
 done();

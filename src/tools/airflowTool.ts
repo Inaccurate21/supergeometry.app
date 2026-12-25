@@ -265,7 +265,8 @@ export class AirflowTool implements Tool {
     const n: Record<string, number> = {};
     for (const o of r.openings) {
       n[o.role] = (n[o.role] ?? 0) + 1;
-      const way = o.flow >= 0 ? tr("in") : tr("out");
+      // (Words of their own: a bare "in" is also the unit, the inch, and was shown "do środka" on the units button.)
+      const way = o.flow >= 0 ? tr("flowing in") : tr("flowing out");
       lines.push(`${tr(word[o.role])} ${n[o.role]}: ${v(Math.abs(o.speed))} m/s ${way} · ${v(Math.abs(o.flow))} m³/h · ${(o.area / 100).toFixed(2)} cm²`);
     }
     if (r.thin) lines.push(tr("walls thinner than a cube: each taken as a cube thick, so the passages are up to a cube narrower - a finer grid is closer"));
