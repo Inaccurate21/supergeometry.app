@@ -273,9 +273,6 @@ await step(6, "Import a KiCad board with an oval drill: the hole is a slot (Etap
   return `board 40 × 20 × 1.6, volume ${Math.round(vol * 100) / 100} mm³ (with a slot 1 × 3); „${said.trim()}”`;
 });
 
-if (D) await D.browser.close();
-// (The update check asks for latest.json and is turned away like everything else; nothing else may be asked for.)
-check(!blocked.some((u) => !/\/updates\/latest\.json/.test(u)), `asked the internet: ${JSON.stringify(blocked)}`);
 await step(7, "KiCad board: 3D models of the parts from a .wrl; Gerber copper and silkscreen on its top (Etap 23)", async () => {
   await desk();
   const fx = (n) => readFileSync(new URL(`../fixtures/pcb23/${n}`, import.meta.url));
@@ -383,4 +380,9 @@ await step(8, "A large point cloud (.xyz, 300 000 points, all round the box): 20
   return `${first} → ${all} points; within ${laid}% → ${stillLaid}%; choices ${opts.join(" / ")}`;
 });
 
-t.finish([]);
+if (D) await D.browser.close();
+// (The update check asks for latest.json and is turned away like everything else; nothing else may be asked for.)
+check(!blocked.some((u) => !/\/updates\/latest\.json/.test(u)), `asked the internet: ${JSON.stringify(blocked)}`);
+// (Closed and left, as the other tests: 7 and 8, put after the end once, kept the browser open and the run waiting.)
+const failed = t.finish([]);
+process.exit(failed ? 1 : 0);
