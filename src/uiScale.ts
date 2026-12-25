@@ -76,7 +76,7 @@ export function topBarFits(): boolean {
 if (typeof document !== "undefined") {
   apply();
   // (Turned: the width given again, the screen's other side.)
-  screen.orientation?.addEventListener?.("change", () => scale !== 1 && apply());
+  window.screen?.orientation?.addEventListener?.("change", () => scale !== 1 && apply());
   // Kept bigger than this screen takes (a size set on another device, or before this check): back to 100% once the
   // page is laid out, so More - and with it Settings - can be reached.
   if (scale > 1 && typeof window !== "undefined")

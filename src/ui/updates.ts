@@ -20,6 +20,22 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-26",
+    version: "1.10.48.0",
+    added: [
+      "Export › IFC: bodies as building elements for Revit, each with its name and colour; an IFC file inserted comes in with a body for each element.",
+      ".rfa families: extrusions, revolves, blends and sweeps come in as sketches and steps you can go on editing, their voids cut.",
+      ".rvt files: walls of an edited profile, joints of three walls, more curtain wall mullions, rails with rounded corners, stairs with nosings and leaning risers, stairs repeated on other storeys, wall sweeps joined at corners.",
+      "Air through a part: tap an opening to pick it, each of several on its own; an open end with no face round it is picked by a sketch shape drawn on it.",
+    ],
+    fixed: [
+      ".f3d: a chamfer, a cut through all or a symmetric extrusion no longer drops the file's whole history; more timeline steps are rebuilt, the rest come in as exact bodies.",
+      "Strength of thin-walled parts is worked out much faster, with its progress, the seconds and a Stop button.",
+      "On the phone undo and redo are above the bar again, and the top bar scrolls with whole names.",
+      "Building files: a concrete stair no longer comes in too thin, and an element of several pieces comes in as one sound body.",
+    ],
+  },
+  {
+    date: "2026-12-26",
     version: "1.10.47.0",
     added: [
       "Surface Structure (Production): 160 patterns to lay on a body or only on the faces picked - knurls, ribs, waves, honeycombs, bricks, weaves, stars, wood, stone, tread plate and more - each with its picture, found by name; depth up to 10 mm, tile size, turn, laid on from the sides, round an axis or round a ball, inverted; shown on the body as it is set, and written into the 3MF and STL files.",
