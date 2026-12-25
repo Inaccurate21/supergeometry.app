@@ -6,23 +6,31 @@
  *    sketch with a 50 × 50 square just inside the open end;
  * 2. Przepływ › Przez część: the top face tapped as the inlet; Wyloty, then the square seen through the open end tapped -
  *    it is taken as the outlet (lit), Dmuchnij at 10 m/s: as much out as in, a pressure drop, lines drawn.
+ * 3. the same part without the square: a tap into the open end itself takes it, by its 1 mm rim, and it blows the same.
  * The app is read from the page (read only); taps and the file are real. The project file is made here.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/airflow-opening.real.mjs
  */
-import { open, start, suite, click, clickAt, sleep, check, SHOTS } from "./lib.mjs";
+import { open, start, suite, click, clickAt, sleep, check, SHOTS, URL } from "./lib.mjs";
 import { join } from "node:path";
 import { writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 const t = suite("airflow-opening");
-const D = await open({ url: "about:blank" });
-await D.context.route((u) => !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(u.href) && !/^(data|blob|about):/.test(u.href), (r) => r.abort());
-await D.page.goto((await import("./lib.mjs")).URL, { waitUntil: "load" });
-await D.page.waitForFunction(() => !document.getElementById("sg-splash"), null, { timeout: 15000 });
-await start(D.page);
-t.use(D.page);
-const P = D.page;
+const errors = [];
+let D = null, P = null;
+/** A fresh browser with the app started, nothing sent out of the machine. */
+const fresh = async () => {
+  if (D) (errors.push(...D.errors), await D.browser.close());
+  D = await open({ url: "about:blank" });
+  P = D.page;
+  await D.context.route((u) => !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(u.href) && !/^(data|blob|about):/.test(u.href), (r) => r.abort());
+  await P.goto(URL, { waitUntil: "load" });
+  await P.waitForFunction(() => !document.getElementById("sg-splash"), null, { timeout: 15000 });
+  await start(P);
+  t.use(P);
+};
+await fresh();
 const word = (re) => P.locator("button.sn-word:visible, button.sn-verb:visible", { hasText: re }).first();
 const btn = (re) => P.locator("button:visible", { hasText: re }).first();
 const card = () => P.evaluate(() => [...document.querySelectorAll(".result-line")].filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()).join("\n"));
@@ -41,7 +49,7 @@ const file = join(dir, "Kanał.super.json");
 const S = "sketch-duct0001-aaaa", E = "extrude-duct0002-bbbb", R = "rectduct";
 const H = "sketch-duct0003-cccc", C = "circduct", X = "extrude-duct0004-dddd";
 const O = "sketch-duct0005-eeee", Q = "rectopen";
-writeFileSync(file, JSON.stringify({
+const project = {
   format: "super", version: 2, name: "Kanał",
   features: [
     { id: S, name: "Sketch 01", type: "sketch", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], normal: [0, 0, 1] }, entities: [{ id: R, kind: "rect", center: [50, 30], w: 100, h: 60, rotation: 0 }], hidden: true },
@@ -51,9 +59,12 @@ writeFileSync(file, JSON.stringify({
     { id: X, name: "Extrude 02", type: "extrude", source: { kind: "profile", sketch: H, regions: [{ c: [30, 30], a: Math.PI * 100, k: [C], s: [0.5] }] }, distance: -5, mode: "auto", target: E, byDirection: true },
     { id: O, name: "Sketch 03", type: "sketch", plane: { origin: [99, 0, 0], xDir: [0, 1, 0], normal: [1, 0, 0] }, entities: [{ id: Q, kind: "rect", center: [30, 30], w: 60, h: 60, rotation: 0 }] },
   ],
-}));
+};
+writeFileSync(file, JSON.stringify(project));
+const bare = join(dir, "Kanał bez szkicu.super.json");
+writeFileSync(bare, JSON.stringify({ ...project, features: project.features.filter((f) => f.id !== O) }));
 
-await t.step(1, "Wstaw › Projekt: the open-ended box with a hole on top and a square inside its open end", async () => {
+const insert = async (file) => {
   await click(P, P.locator("button.sn-end-btn:visible", { hasText: /^\s*Więcej\s*$/ }).first());
   await sleep(300);
   await click(P, word(/^\s*Wstaw/));
@@ -64,12 +75,9 @@ await t.step(1, "Wstaw › Projekt: the open-ended box with a hole on top and a 
   await P.evaluate(() => window.sg.idle(60000));
   await click(P, P.locator("button.right-btn:visible", { hasText: "Dopasuj" }).first());
   await sleep(600);
-  const r = await P.evaluate(() => ({ bodies: window.sg.app.result.bodies.length, open: window.sg.app.result.bodies[0].openEdges?.length ?? 0, shapes: window.sg.app.view.profileList().length }));
-  check(r.bodies === 1 && !r.open && r.shapes >= 1, JSON.stringify(r));
-  return JSON.stringify(r);
-});
-
-await t.step(2, "Przez część: top face the inlet, the square over the open end the outlet; Dmuchnij: as much out as in", async () => {
+};
+/** Airflow through the part, its top face the inlet, Outlets being picked. */
+const through = async () => {
   const [wx, wy] = await at([50, 0, 30]);
   await clickAt(P, wx, wy);
   await sleep(300);
@@ -89,6 +97,17 @@ await t.step(2, "Przez część: top face the inlet, the square over the open en
   await sleep(400);
   await click(P, btn(/Wyloty/));
   await sleep(300);
+};
+
+await t.step(1, "Wstaw › Projekt: the open-ended box with a hole on top and a square inside its open end", async () => {
+  await insert(file);
+  const r = await P.evaluate(() => ({ bodies: window.sg.app.result.bodies.length, open: window.sg.app.result.bodies[0].openEdges?.length ?? 0, shapes: window.sg.app.view.profileList().length }));
+  check(r.bodies === 1 && !r.open && r.shapes >= 1, JSON.stringify(r));
+  return JSON.stringify(r);
+});
+
+await t.step(2, "Przez część: top face the inlet, the square over the open end the outlet; Dmuchnij: as much out as in", async () => {
+  await through();
   // The square, seen through the open end (its middle, 1 mm inside).
   const [ox, oy] = await at([99, 30, 30]);
   await clickAt(P, ox, oy);
@@ -112,7 +131,26 @@ await t.step(2, "Przez część: top face the inlet, the square over the open en
   return `${lit} | ${c.replace(/\n/g, " | ")}`;
 });
 
+await t.step(3, "the same with no sketch: a tap into the open end takes the outlet by its 1 mm rim", async () => {
+  await fresh();
+  await insert(bare);
+  await through();
+  const [ox, oy] = await at([100, 30, 30]);
+  await clickAt(P, ox, oy);
+  await sleep(400);
+  const slots = await P.evaluate(() => [...document.querySelectorAll("button.slot")].map((b) => b.textContent.trim()));
+  check(slots.some((q) => /Wyloty\s*1 ściana/.test(q)), `after a tap into the opening: ${JSON.stringify(slots)}`);
+  await click(P, btn(/^\s*Dmuchnij/));
+  await sleep(500);
+  await P.waitForFunction(() => /Spadek ciśnienia|Nie udało się/.test(document.body.innerText) && !/Liczenie/.test(document.body.innerText), null, { timeout: 60000 });
+  await sleep(600);
+  const c = await card();
+  const qin = num(c, /Wlot 1: [\d.,]+ m\/s [^·]*· ([\d.,]+) m³\/h/), qout = num(c, /Wylot 1: [\d.,]+ m\/s [^·]*· ([\d.,]+) m³\/h/);
+  check(qin > 0 && Math.abs(qin - qout) < 0.08 * qin, `in ${qin} m³/h, out ${qout} m³/h: ${c}`);
+  return `in ${qin}, out ${qout} m³/h`;
+});
+
 // (Requests out of the machine are cut off here: the browser says so in the console - not the app's error.)
-const failed = t.finish(D.errors.filter((e) => !/ERR_FAILED/.test(e)));
+const failed = t.finish([...errors, ...D.errors].filter((e) => !/ERR_FAILED/.test(e)));
 await D.browser.close();
 process.exit(failed ? 1 : 0);

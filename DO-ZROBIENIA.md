@@ -2,9 +2,18 @@
 
 Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 
+## Uwagi właściciela 2026-12-25 (telefon)
+
+- [x] Cofnij / ponów z powrotem nad dolnym paskiem przy rozmiarze interfejsu innym niż 100% (przyczyna: poz. 42 usunęła szerokość z ustawień strony). Test: phone-bars-strength krok 1. Do potwierdzenia na telefonie.
+- [x] Górny pasek przesuwany palcem (kółkiem myszy też), nazwy w całości, bez skracania – zastępuje skracanie z poz. 42 (touch-01 poz. 42 zmieniona świadomie). Test: phone-bars-strength krok 2.
+- [x] Przepływ przez część: wylot można wskazać kształtem szkicu albo stuknięciem w sam otwór (krawędź może mieć 0,5 mm); kilka otworów w jednej ścianie – każdy osobno. Testy: airflow-opening 3/3, holes.test 9/9, duct 29/29.
+- [x] „Obliczanie…” wytrzymałości bez końca: cienkie ścianki liczone jako powłoki, rozkładem bezpośrednim (też w analizie naprężeń: 40 s → 3 s na modelu właściciela, ten sam wynik); pasek postępu, sekundy i Stop. Testy: phone-bars-strength krok 3, feashell 8/8, fea 10/10, strength 23/23.
+- [ ] Revit: brak zapisu IFC (i .rfa/.rvt) – jedyna droga to STEP. Do decyzji: zapis IFC.
+- [ ] touch-01 poz. 2 i 3 (telefon 390 px: „Więcej” poza ekranem, podpisy dolnego paska ucięte) nie przechodzą też na poprzedniej wersji; poz. 2 do zmiany po przewijaniu paska, poz. 3 do sprawdzenia.
+
 ## Prośby właściciela 2026-12-26
 
-- [x] Poz. 42: przy rozmiarze 110% skracać napisy (z „…”), nie zostawiać samych ikon.
+- [x] Poz. 42: przy rozmiarze 110% skracać napisy (z „…”), nie zostawiać samych ikon. (Zastąpione 25.12 przewijaniem paska – wyżej.)
 - [x] Struktury powierzchni do nakładania na bryłę lub wybrane ściany, ok. 150 do wyboru, z podglądem 3D: narzędzie „Struktura powierzchni” (Produkcja / Utwórz) – 160 wzorów w 12 grupach (radełka, żebra, fale, plastry, kwadraty, kropki, cegły, sploty, gwiazdy, natura, przemysłowe, szum), każdy z miniaturą; wyszukiwanie po nazwie; głębokość do 10 mm, rozmiar kafla, obrót, nałożenie od boków / dookoła osi / na kulę, odwrócenie, szczegółowość; podgląd na bryle na żywo; trafia do 3MF i STL (STEP zostaje gładki). Testy: tests/patterns.test.ts, tests/browser/texture-01.real.mjs.
 - [ ] Zauważone przy testach: w oknie „Drukuj / Udostępnij” dłuższe nazwy („Wyślij do slicera”, „Stoły drukarki”) nachodzą na opis obok – do poprawy (wygląd, czeka na zgodę).
 - [ ] Do rozważenia: struktura także na samej bryle (STEP), nie tylko w plikach do druku – dużo cięższe, czeka na decyzję.

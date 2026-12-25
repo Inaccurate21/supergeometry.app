@@ -3,10 +3,11 @@
 // triangles instead: each the plain constant-strain triangle for stretching in its plane, the discrete Kirchhoff
 // triangle for bending (thin plates, no shear locking), and a small stiffness for turning about its normal. One side
 // of each wall is taken (the larger face of each pair facing each other a wall apart), cut into triangles of about
-// even size, and solved by conjugate gradients. The stress is the von Mises stress on the wall's two sides (the
+// even size, and solved directly (sparseChol.ts), polished by conjugate gradients. The stress is the von Mises stress on the wall's two sides (the
 // stretching plus or minus the bending), the larger of them. Units: mm, N, MPa.
 
 import type { FeaInput, Vec3 } from "./fea";
+import { cholesky, dissect } from "./sparseChol";
 
 export interface ShellPart {
   /** The wall's thickness (mm), the median over the faces. */
@@ -22,6 +23,10 @@ export interface ShellResult {
   /** Per vertex of the body's mesh: its displacement (3 numbers) and the stress there (MPa). */
   vertexU: Float32Array;
   vertexVm: Float32Array;
+  /** The pull along the world's z there (MPa, 0 where pressed): across the layers of a print. */
+  vertexPull: Float32Array;
+  /** The greatest of them, at the nodes (not triangle by triangle), and where. */
+  nodeMost: { vm: number; at: Vec3; pull: number; pullAt: Vec3 };
   maxStress: number;
   stress99: number;
   maxDisplacement: number;
@@ -340,7 +345,7 @@ export function refine(X: number[], T: number[], L: number, maxTris = 400000): {
 // ------------------------------------------------------------------ the element
 
 /** A flat shell triangle's stiffness (18 × 18, per corner u v w θx θy θz in the triangle's own frame). */
-export function shellStiffness(x: number[], y: number[], E: number, nu: number, t: number): Float64Array {
+export function shellStiffness(x: number[], y: number[], E: number, nu: number, t: number, Eb = E): Float64Array {
   const K = new Float64Array(18 * 18);
   const x12 = x[0] - x[1], x23 = x[1] - x[2], x31 = x[2] - x[0];
   const y12 = y[0] - y[1], y23 = y[1] - y[2], y31 = y[2] - y[0];
@@ -364,7 +369,7 @@ export function shellStiffness(x: number[], y: number[], E: number, nu: number, 
       K[mdof[i] * 18 + mdof[j]] += s * A;
     }
   // Bending: the discrete Kirchhoff triangle (three points, exact for it).
-  const Db = (E * t * t * t) / (12 * (1 - nu * nu));
+  const Db = (Eb * t * t * t) / (12 * (1 - nu * nu));
   const Dbb = [[Db, Db * nu, 0], [Db * nu, Db, 0], [0, 0, (Db * (1 - nu)) / 2]];
   const bdof = [2, 3, 4, 8, 9, 10, 14, 15, 16];
   for (const [xi, eta] of [[0.5, 0], [0.5, 0.5], [0, 0.5]]) {
@@ -412,9 +417,15 @@ export function dktB(x: number[], y: number[], xi: number, eta: number): number[
 // ------------------------------------------------------------------ solving
 
 /** The thin walls solved (see the top). `faceOf`: the body's face per triangle. */
-export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: ShellPart): ShellResult {
+/** `points`: where to say the result (three numbers each) instead of the body's own corners. `core`: hollow walls, a skin
+ *  this thick (mm) on each side and the inside this much as stiff. */
+export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: ShellPart, more: { points?: ArrayLike<number>; core?: { wall: number; soft: number } } = {}): ShellResult {
   const { material: mat } = input;
   const t = part.thickness;
+  // How much of a solid wall's stiffness a hollow one has: stretched, and bent (its middle says little).
+  const hollow = more.core ? Math.max(0, 1 - (2 * more.core.wall) / t) : 0;
+  const thinned = hollow > 0 ? 1 - more.core!.soft : 0;
+  const stretch = 1 - thinned * hollow, bend = 1 - thinned * hollow ** 3;
   // About as many triangles as bricks asked for (a corner has six numbers to a brick corner's three).
   const keep = new Set(part.faces);
   let A = 0;
@@ -513,7 +524,7 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
       Kg.push(new Float64Array(0));
       continue;
     }
-    const Kl = shellStiffness(fr.x, fr.y, mat.E, mat.nu, t);
+    const Kl = shellStiffness(fr.x, fr.y, mat.E * stretch, mat.nu, t, mat.E * bend);
     // T (18 × 18, block diagonal of R): K_g = Tᵀ K_l T.
     const R = fr.R;
     const tmp = new Float64Array(18 * 18);
@@ -535,14 +546,16 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
       }
     Kg.push(K);
   }
-  const mask = new Uint8Array(N);
-  for (let i = 0; i < nn; i++) if (used[i] && !fixed[i]) for (let c = 0; c < 6; c++) mask[6 * i + c] = 1;
-  // The free numbers in order, and K over them as sparse rows (lower half and diagonal, columns sorted).
-  const id = new Int32Array(N).fill(-1);
-  let M = 0;
-  for (let d = 0; d < N; d++) if (mask[d]) id[d] = M++;
   const nbr: Set<number>[] = Array.from({ length: nn }, () => new Set<number>());
   for (const e of elems) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) nbr[T[3 * e + a]].add(T[3 * e + b]);
+  // The free numbers in the order they are worked out, and K over them as sparse rows (lower half and diagonal,
+  // columns sorted).
+  const free: number[] = [];
+  for (let i = 0; i < nn; i++) if (used[i] && !fixed[i]) free.push(i);
+  const { order, fronts } = dissect(X, nbr, free);
+  const id = new Int32Array(N).fill(-1);
+  let M = 0;
+  for (const i of order) for (let c = 0; c < 6; c++) id[6 * i + c] = M++;
   const rowStart = new Int32Array(M + 1);
   const colsTmp: number[][] = new Array(M);
   for (let i = 0; i < nn; i++)
@@ -586,12 +599,14 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
   });
   const diagAt = new Int32Array(M);
   for (let r = 0; r < M; r++) diagAt[r] = rowStart[r + 1] - 1;
-  // Each row and column scaled by its diagonal (the turns and the moves alike), then an incomplete Cholesky
-  // factor on the same pattern (shifted up a little if it breaks down) to precondition conjugate gradients.
+  // Each row and column scaled by its diagonal (the turns and the moves alike), then its Cholesky
+  // factor to precondition conjugate gradients: a round or two of them. (Too big for that, or it breaks down: an
+  // incomplete one on the same pattern, shifted up a little if need be.)
   const sc = new Float64Array(M);
   for (let r = 0; r < M; r++) sc[r] = val[diagAt[r]] > 0 ? 1 / Math.sqrt(val[diagAt[r]]) : 1;
   for (let r = 0; r < M; r++) for (let q = rowStart[r]; q < rowStart[r + 1]; q++) val[q] *= sc[r] * sc[col[q]];
-  const Lv = new Float64Array(val.length);
+  const whole = cholesky(M, rowStart, col, val, fronts.map((f) => ({ ...f, from: 6 * f.from, to: 6 * f.to })), (q) => input.progress?.(0.05 + 0.85 * q));
+  const Lv = new Float64Array(whole ? 0 : val.length);
   const mark = new Int32Array(M).fill(-1);
   const factor = (shift: number): boolean => {
     for (let r = 0; r < M; r++) {
@@ -616,7 +631,7 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
     }
     return true;
   };
-  for (const shift of [0, 1e-4, 1e-3, 1e-2, 0.1, 1]) if (factor(shift)) break;
+  if (!whole) for (const shift of [0, 1e-4, 1e-3, 1e-2, 0.1, 1]) if (factor(shift)) break;
   // Lower-half sparse matrix times a vector, both halves.
   const mul = (x: Float64Array, out: Float64Array) => {
     out.fill(0);
@@ -630,7 +645,7 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
       out[r] += s2;
     }
   };
-  const pre = (src: Float64Array, dst: Float64Array) => {
+  const pre = whole ?? ((src: Float64Array, dst: Float64Array) => {
     // L y = src, then Lᵀ dst = y.
     for (let r = 0; r < M; r++) {
       let s2 = src[r];
@@ -642,7 +657,7 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
       const v = dst[r];
       for (let q = rowStart[r]; q < rowStart[r + 1] - 1; q++) dst[col[q]] -= Lv[q] * v;
     }
-  };
+  });
   const x = new Float64Array(M);
   const r = new Float64Array(M);
   for (let d = 0; d < N; d++) if (id[d] >= 0) r[id[d]] = f[d] * sc[id[d]];
@@ -652,7 +667,7 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
   let rz = 0, r0 = 0;
   for (let d = 0; d < M; d++) ((rz += r[d] * z[d]), (r0 += r[d] * r[d]));
   r0 = Math.sqrt(r0);
-  const maxIt = input.maxIterations ?? 20000;
+  const maxIt = Math.min(input.maxIterations ?? 20000, whole ? 60 : Infinity);
   let it = 0;
   let converged = r0 === 0;
   for (; it < maxIt && !converged; it++) {
@@ -678,7 +693,13 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
     const beta = rz2 / rz;
     rz = rz2;
     for (let d = 0; d < M; d++) p[d] = z[d] + beta * p[d];
-    if (input.progress && it % 20 === 0) input.progress(Math.min(0.99, Math.log(r0 / Math.sqrt(rr)) / Math.log(1e8)));
+    if (input.progress && !whole && it % 20 === 0) input.progress(Math.min(0.99, Math.log(r0 / Math.sqrt(rr)) / Math.log(1e8)));
+  }
+  // (Rounding is all that is left to better on a very thin wall: near enough.)
+  if (!converged && whole) {
+    let rr = 0;
+    for (let d = 0; d < M; d++) rr += r[d] * r[d];
+    converged = Math.sqrt(rr) <= 1e-5 * r0;
   }
   const u = new Float64Array(N);
   for (let d = 0; d < N; d++) if (id[d] >= 0) u[d] = x[id[d]] * sc[id[d]];
@@ -686,7 +707,7 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
   // The stress per triangle (its two sides), then per node (by area).
   const Dm = mat.E / (1 - mat.nu * mat.nu);
   const vmE = new Float64Array(ne);
-  const nodeVm = new Float64Array(nn), nodeW = new Float64Array(nn);
+  const nodeVm = new Float64Array(nn), nodePull = new Float64Array(nn), nodeW = new Float64Array(nn);
   const vms: number[] = [];
   for (const e of elems) {
     const fr = frames[e];
@@ -710,18 +731,25 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
     const B = dktB(x, y, 1 / 3, 1 / 3);
     const wb = [0, 1, 2].flatMap((a) => [ul[6 * a + 2], ul[6 * a + 3], ul[6 * a + 4]]);
     const k = [0, 1, 2].map((row) => B[row].reduce((s, v, j) => s + v * wb[j], 0));
-    let worst = 0;
+    let worst = 0, pull = 0;
     for (const side of [1, -1]) {
       const zz = (side * t) / 2;
       const e1 = ex + zz * k[0], e2 = ey + zz * k[1], g = gxy + zz * k[2];
       const sx = Dm * (e1 + mat.nu * e2), sy = Dm * (e2 + mat.nu * e1), txy = (Dm * (1 - mat.nu) * g) / 2;
       worst = Math.max(worst, Math.sqrt(sx * sx - sx * sy + sy * sy + 3 * txy * txy));
+      pull = Math.max(pull, sx * R[0][2] ** 2 + sy * R[1][2] ** 2 + 2 * txy * R[0][2] * R[1][2]);
     }
     vmE[e] = worst;
     vms.push(worst);
-    for (let a = 0; a < 3; a++) ((nodeVm[T[3 * e + a]] += worst * fr.area), (nodeW[T[3 * e + a]] += fr.area));
+    for (let a = 0; a < 3; a++) ((nodeVm[T[3 * e + a]] += worst * fr.area), (nodePull[T[3 * e + a]] += pull * fr.area), (nodeW[T[3 * e + a]] += fr.area));
   }
-  for (let i = 0; i < nn; i++) nodeVm[i] = nodeW[i] > 0 ? nodeVm[i] / nodeW[i] : 0;
+  const nodeMost: ShellResult["nodeMost"] = { vm: 0, at: [0, 0, 0], pull: 0, pullAt: [0, 0, 0] };
+  for (let i = 0; i < nn; i++) {
+    nodeVm[i] = nodeW[i] > 0 ? nodeVm[i] / nodeW[i] : 0;
+    nodePull[i] = nodeW[i] > 0 ? nodePull[i] / nodeW[i] : 0;
+    if (nodeVm[i] > nodeMost.vm) ((nodeMost.vm = nodeVm[i]), (nodeMost.at = node(i)));
+    if (nodePull[i] > nodeMost.pull) ((nodeMost.pull = nodePull[i]), (nodeMost.pullAt = node(i)));
+  }
   let maxDisplacement = 0;
   for (let i = 0; i < nn; i++) if (used[i]) maxDisplacement = Math.max(maxDisplacement, Math.hypot(u[6 * i], u[6 * i + 1], u[6 * i + 2]));
   const maxStress = vms.reduce((a, b) => Math.max(a, b), 0);
@@ -729,8 +757,9 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
   const stress99 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))] : 0;
 
   // On the body's own corners: the nearest node's (a face across the wall takes this side's).
-  const nv = input.positions.length / 3;
-  const vertexU = new Float32Array(nv * 3), vertexVm = new Float32Array(nv);
+  const At = more.points ?? Pp;
+  const nv = At.length / 3;
+  const vertexU = new Float32Array(nv * 3), vertexVm = new Float32Array(nv), vertexPull = new Float32Array(nv);
   const s = Math.max(L, t * 2);
   const cells = new Map<string, number[]>();
   for (let i = 0; i < nn; i++)
@@ -739,7 +768,7 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
       (cells.get(k) ?? cells.set(k, []).get(k)!).push(i);
     }
   for (let v = 0; v < nv; v++) {
-    const q: Vec3 = [Pp[3 * v], Pp[3 * v + 1], Pp[3 * v + 2]];
+    const q: Vec3 = [At[3 * v], At[3 * v + 1], At[3 * v + 2]];
     const c = q.map((x) => Math.floor(x / s));
     let best = -1, bd = Infinity;
     for (let ring = 1; ring <= 3 && best < 0; ring++)
@@ -755,6 +784,7 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
     vertexU[3 * v + 1] = u[6 * best + 1];
     vertexU[3 * v + 2] = u[6 * best + 2];
     vertexVm[v] = nodeVm[best];
+    vertexPull[v] = nodePull[best];
   }
   return {
     thickness: t,
@@ -762,6 +792,8 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
     nodes: nn,
     vertexU,
     vertexVm,
+    vertexPull,
+    nodeMost,
     maxStress,
     stress99,
     maxDisplacement,

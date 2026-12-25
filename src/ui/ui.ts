@@ -4,6 +4,7 @@ import { playMarks, ungroupedSteps } from "../doc/historyGroups";
 import { editSummary } from "../doc/freeformEdits";
 import type { Feature, HistoryGroup } from "../doc/types";
 import { screenClass, watchScreenClass } from "../device";
+import { topScroll } from "./topScroll";
 import type { FeatureError } from "../kernel/protocol";
 import { fmtDeg, evaluate, toDisplay, trim, UNIT_LABEL, units } from "../units";
 import { icons, type IconName } from "./icons";
@@ -237,6 +238,8 @@ export class UI {
   constructor() {
     // Phone / tablet & small laptop / monitor & TV: <html data-screen> for the stylesheet.
     watchScreenClass(() => (this.panelSide = -1));
+    const top = document.getElementById("topbar");
+    if (top) topScroll(top);
     // Customize bars: a right-click (a long press on a touch screen) on a bar's empty place or a button of it.
     const cfg = (sel: string, which: "left" | "right" | "top", ok: (t: HTMLElement) => boolean = () => true) =>
       document.getElementById(sel)?.addEventListener("contextmenu", (e) => {

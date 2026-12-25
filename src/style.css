@@ -8123,6 +8123,40 @@ body.headset .sn-compact .sn-end-btn.sn-exit {
   line-height: 1.4;
   pointer-events: none;
 }
+.strength-busy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.strength-part {
+  flex: 1;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.strength-stop {
+  pointer-events: auto;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.strength-done {
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--muted) 30%, transparent);
+  overflow: hidden;
+}
+.strength-done > div {
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}
 .strength-bar {
   height: 8px;
   border-radius: 4px;
@@ -14382,30 +14416,21 @@ body.d2-on #toast {
   outline: 2px solid #fff;
 }
 
-@media (min-width: 721px) {
-  /* Never wider than the screen (a bigger interface size on a tablet took More off it): the project's name gives way
-     first, and last the buttons' words, cut short with "…" - the words stay, no button turns into an
-     icon alone. Where it fits, nothing changes. */
-  html body #topbar > .project-name {
-    flex: 0 12 320px;
-    min-width: 80px;
-  }
-  html body #topbar > .text-btn,
-  html body #topbar > .menu-wrap,
-  html body #topbar > .menu-wrap > .text-btn {
-    flex-shrink: 1;
-    min-width: 3.4em;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* (The menu under it is not clipped; the button inside is as wide as the wrap is let be.) */
-  html body #topbar > .menu-wrap {
-    overflow: visible;
-  }
-  html body #topbar > .menu-wrap > .text-btn {
-    max-width: 100%;
-  }
+/* The top bar's buttons that do not all fit are pushed sideways with a finger or the wheel (src/ui/topScroll.ts), their words
+   whole. The row is cut off at the bar's ends (it would run over the Browser beside it); what opens under it is not. */
+#topbar.tb-scrolls {
+  touch-action: none;
+  clip-path: polygon(-8px -60px, calc(100% + 8px) -60px, calc(100% + 8px) calc(100% + 2px), 4000px calc(100% + 2px), 4000px 4000px, -4000px 4000px, -4000px calc(100% + 2px), -8px calc(100% + 2px));
+}
+#topbar.tb-scrolls > *:not(.wide):not(.menu-wrap),
+#topbar.tb-scrolls > .menu-wrap > button {
+  position: relative;
+  left: calc(var(--tb-x, 0px) / var(--top-zoom, 1));
+  touch-action: none;
+}
+#topbar.tb-scrolls > .text-btn,
+#topbar.tb-scrolls > .menu-wrap {
+  flex-shrink: 0;
 }
 
 /* Surface texture: the patterns' small pictures in a grid that scrolls, their kinds as chips above it. */

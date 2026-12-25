@@ -36,10 +36,19 @@ function apply(): void {
   meta.content =
     s === 1
       ? "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
-      : // (No width=: with it the page stayed as wide as the screen and was only drawn bigger, its right edge - More,
-        // the view cube, the right column - cut off; without it the page is the screen's width over the size, 1164 px
-        // of a 1280 px tablet at 110%, and all of it is on the screen.)
-        `initial-scale=${s}, minimum-scale=${s}, maximum-scale=${s}, user-scalable=no, viewport-fit=cover`;
+      : // (The page's width given in numbers: the screen's width over the size - 1164 px of a 1280 px tablet at 110%, 457
+        // of a 412 px phone at 90%. "width=device-width" kept the page as wide as the screen and only drew it bigger, its
+        // right edge - More, the view cube - cut off; no width at all made the Android app's view lay the page out 980 px
+        // wide - a phone got a tablet's layout: undo beside the bar, the top bar's words cut short.)
+        `width=${Math.round(screenWidth() / s)}, initial-scale=${s}, minimum-scale=${s}, maximum-scale=${s}, user-scalable=no, viewport-fit=cover`;
+}
+
+/** The screen's width as held now, in the page's pixels at 100%. */
+function screenWidth(): number {
+  const w = screen.width || window.innerWidth;
+  const h = screen.height || window.innerHeight;
+  const portrait = screen.orientation ? screen.orientation.type.startsWith("portrait") : h >= w;
+  return portrait ? Math.min(w, h) : Math.max(w, h);
 }
 
 export function setUiScale(s: number): void {
@@ -54,16 +63,20 @@ export function setUiScale(s: number): void {
   setTimeout(() => window.dispatchEvent(new Event("resize")), 50);
 }
 
-/** Whether the top bar's last button (More) is on the screen at the size now: a bigger size must leave it reachable. */
+/** Whether the top bar's last button (More) can be reached at the size now: a bigger size must leave it so. */
 export function topBarFits(): boolean {
   const more = document.getElementById("more-btn");
   if (!more || !more.offsetParent) return true;
+  // (A finger's swipe brings it into sight: src/ui/topScroll.ts. In the ribbon the row does not move.)
+  if (!more.closest("#ribbon")) return true;
   const r = more.getBoundingClientRect();
   return r.width === 0 || r.right <= window.innerWidth + 1;
 }
 
 if (typeof document !== "undefined") {
   apply();
+  // (Turned: the width given again, the screen's other side.)
+  screen.orientation?.addEventListener?.("change", () => scale !== 1 && apply());
   // Kept bigger than this screen takes (a size set on another device, or before this check): back to 100% once the
   // page is laid out, so More - and with it Settings - can be reached.
   if (scale > 1 && typeof window !== "undefined")

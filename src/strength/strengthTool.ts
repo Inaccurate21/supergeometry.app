@@ -37,6 +37,10 @@ export class StrengthTool implements Tool {
   private timer = 0;
   private result: StrengthResult | null = null;
   private says: string[] = [];
+  /** Being worked out: how far it is (0 to 1), since when, and the clock that shows it is alive. */
+  private part = 0;
+  private since = 0;
+  private clock = 0;
   private level = "";
   private fine: FineMesh | null = null;
   private card: HTMLElement | null = null;
@@ -129,6 +133,8 @@ export class StrengthTool implements Tool {
   private stop(): void {
     this.animate(false);
     window.clearTimeout(this.timer);
+    window.clearInterval(this.clock);
+    this.clock = 0;
     this.worker?.terminate();
     this.worker = null;
   }
@@ -168,11 +174,21 @@ export class StrengthTool implements Tool {
       ...(last.solid ? {} : { shell: { wall: 0.45 * (s.printWallLoops || 3), infill: (s.printInfillPct >= 0 ? s.printInfillPct : 15) / 100 } }),
       blocks: 24000,
     };
+    const faces = new Int32Array(b.indices.length / 3);
+    for (const g of b.faceGroups) faces.fill(g.face, g.start / 3, (g.start + g.count) / 3);
+    const thin = { positions: b.positions, indices: b.indices, faces, held: trianglesOf(b, this.held), pushed: trianglesOf(b, this.pushed) };
+    this.part = 0;
+    this.since = performance.now();
     this.says = ["Working it out…"];
+    this.clock = window.setInterval(() => this.going(), 500);
     this.show();
     const w = (this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }));
-    w.onmessage = (e: MessageEvent<{ ok: true; result: StrengthResult } | { ok: false; message: string }>) => {
+    w.onmessage = (e: MessageEvent<{ part: number } | { ok: true; result: StrengthResult } | { ok: false; message: string }>) => {
       if (this.worker !== w) return;
+      if ("part" in e.data) {
+        this.part = Math.max(this.part, Math.min(0.99, e.data.part));
+        return this.going();
+      }
       this.stop();
       if (e.data.ok) this.result = e.data.result;
       else this.says = [`${e.data.message}.`];
@@ -184,7 +200,31 @@ export class StrengthTool implements Tool {
       this.says = ["This could not be worked out."];
       this.show();
     };
-    w.postMessage(input);
+    w.postMessage({ ...input, thin });
+  }
+
+  /** How far it is, in the card. */
+  private going(): void {
+    const bar = this.card?.querySelector<HTMLElement>(".strength-done > div");
+    const n = this.card?.querySelector<HTMLElement>(".strength-part");
+    if (bar) bar.style.width = `${Math.round(this.part * 100)}%`;
+    if (n) n.textContent = `${Math.round(this.part * 100)}% · ${Math.round((performance.now() - this.since) / 1000)} s`;
+  }
+
+  /** While it is worked out: a bar, the part done and the seconds, and a way to stop it. */
+  private busy(): HTMLElement[] {
+    const row = el("div", "strength-busy");
+    const stop = el("button", "strength-stop", "Stop") as HTMLButtonElement;
+    stop.type = "button";
+    stop.onclick = () => {
+      this.stop();
+      this.says = ["Stopped. Change anything, or tap a face, to work it out again."];
+      this.show();
+    };
+    row.append(el("span", "", this.says[0]), el("span", "strength-part"), stop);
+    const done = el("div", "strength-done");
+    done.append(el("div", ""));
+    return [row, done];
   }
 
   /** The result shown: said, and the part coloured and bent. */
@@ -226,7 +266,8 @@ export class StrengthTool implements Tool {
     if (!this.says.length) ((this.card?.remove()), (this.card = null));
     else {
       if (!this.card) document.body.append((this.card = el("div", "strength-card")));
-      this.card.replaceChildren(...(this.result ? [el("div", "strength-bar"), scaleWords()] : []), ...this.says.map((s, i) => el("div", i === this.says.length - 1 && this.result ? "strength-note" : i === 1 ? `strength-${this.level}` : "", s)));
+      if (this.clock) (this.card.replaceChildren(...this.busy()), this.going());
+      else this.card.replaceChildren(...(this.result ? [el("div", "strength-bar"), scaleWords()] : []), ...this.says.map((s, i) => el("div", i === this.says.length - 1 && this.result ? "strength-note" : i === 1 ? `strength-${this.level}` : "", s)));
     }
     ui.setHint(
       this.says.length

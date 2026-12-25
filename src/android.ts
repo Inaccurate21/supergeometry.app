@@ -52,6 +52,8 @@ if (native) {
   const clearHole = () => {
     const b = bar();
     if (!b) return;
+    // (Fitted as it stands unmoved: a swipe may have pushed its buttons sideways - src/ui/topScroll.ts sets that again.)
+    b.style.setProperty("--tb-x", "0px");
     b.querySelector(":scope > .hole-gap")?.remove();
     b.style.removeProperty("--hole-shift");
     const nm = b.querySelector<HTMLElement>(".project-name");

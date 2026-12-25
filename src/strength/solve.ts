@@ -32,6 +32,8 @@ export interface StrengthResult {
   blocks: number;
   /** Blocks across the thinnest way: fewer than two, and the answer is rough. */
   rounds: number;
+  /** Worked out as thin walls this thick (thin.ts), not as blocks. */
+  wall?: number;
 }
 
 const DOF = 24;

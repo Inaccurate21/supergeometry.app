@@ -855,18 +855,18 @@ await item(42, "Tablet › Rozmiar interfejsu przyciskami + i − palcem", async
   await sleep(600);
   const v1 = await val();
   const f1 = await fs();
-  // (26.12, asked for: when the bar does not fit, its words are cut short with "…" - never a button with an icon
-  // alone, never More off the screen.)
+  // (25.12, asked for: the words are never cut short - what does not fit is a finger's swipe away.)
   const bar = await page().evaluate(() => {
     const words = ["file-btn", "items-btn", "history-btn", "more-btn"].map((id) => {
       const b = document.getElementById(id);
       const r = b?.getBoundingClientRect();
-      return { id, text: (b?.innerText ?? "").trim(), w: Math.round(r?.width ?? 0), right: Math.round(r?.right ?? 0) };
+      const cut = b ? [b, ...b.querySelectorAll("*")].some((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow === "hidden") : true;
+      return { id, text: (b?.innerText ?? "").trim(), w: Math.round(r?.width ?? 0), right: Math.round(r?.right ?? 0), cut };
     });
     const name = document.getElementById("project-name")?.getBoundingClientRect();
-    return { words, name: Math.round(name?.width ?? 0), width: innerWidth };
+    return { words, name: Math.round(name?.width ?? 0), width: innerWidth, scrolls: document.getElementById("topbar").classList.contains("tb-scrolls") };
   });
-  check(bar.words.every((b) => b.text.length >= 3 && b.w >= 30 && b.right <= bar.width + 1), `the top bar at ${v1}%: ${JSON.stringify(bar)}`);
+  check(bar.words.every((b) => b.text.length >= 3 && b.w >= 30 && !b.cut && (bar.scrolls || b.right <= bar.width + 1)), `the top bar at ${v1}%: ${JSON.stringify(bar)}`);
   check(bar.name >= 80, `the project's name squeezed to ${bar.name} px`);
   await T.tap(page().locator(".app-settings .scale-row:visible .scale-btn", { hasText: "−" }).first());
   await sleep(600);
