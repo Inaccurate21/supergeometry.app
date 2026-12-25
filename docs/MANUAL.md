@@ -308,8 +308,8 @@ regions. **Construction**, right after **Draw** on the bottom line, is a switch:
 lines drawn next are construction lines; tapped again, regular lines. With lines picked, their own
 **Construction** switches them.
 
-**Line** has two ways, shown on the line the moment it is on: **2 Points**
-draws from end to end and carries on from each end; **Midpoint** draws from
+**Line** has two ways, in one button on the line the moment it is on (tap it to
+change; every sketch starts with 2 Points): **2 Points** draws from end to end and carries on from each end; **Midpoint** draws from
 the line's middle - tap the middle, then one end, and the other end goes as
 far the other way. A length typed there is the whole line's, and a middle
 tapped on a point already drawn stays on it.
@@ -328,6 +328,16 @@ switch **Auto constrain** off; a typed value that can't be met is refused
 rather than bending the sketch. Their marks are small and faint, a colour per
 kind, and never catch a tap meant for the drawing. Show or hide their column
 with the **Constraints** button at the right edge while sketching.
+
+**Sizes from a body's edge:** one of the two things picked can be an edge of a
+body. Tap a line, a point or a circle's centre of the sketch, then an edge of
+the face you are drawing on (or any edge of a body made before the sketch): the
+box between them has how far apart they are, type a new distance and Enter. Or
+tie them from Constraints: Parallel, Perpendicular, Tangent, Concentric and the
+rest that fit. The order of the two taps does not matter: the edge stays where
+its body has it, the sketch moves. The edge comes into the sketch as a dashed
+construction line that follows the body, so when the body changes size the
+distance is kept.
 
 Any closed shape becomes a **region** (blue when selected) you can extrude,
 revolve, sweep or loft. Overlapping shapes split into separate regions.
@@ -430,6 +440,9 @@ sketch. A sketch stays in view until every region of it is used.
   same way. With the whole body picked (double-tap), Mirror and the patterns
   work on the body, as before.
   Choosing Mirror or Pattern first, with nothing picked, then tapping a face of a hole or a feature does the same: the hole or the feature is repeated, not the body.
+  (A sketch still shown over the hole is not in the way then.) A linear pattern's **Direction** takes an edge, an axis, a face
+  or a line of a sketch: draw a line down a slanted face and the copies run along it, from what is repeated towards the line's
+  far end. The pattern follows that line when you turn it.
   A pattern of a threaded hole (its wall picked) makes threaded holes. A pattern of a pattern repeats the whole row: tap a face of any copy, then Pattern again along the other way, and a row of holes becomes a grid.
 - A body that stands at an angle: in Move/Rotate, drag the gimbal's middle
   dot onto a straight edge, a corner or a flat face of it and the gimbal turns

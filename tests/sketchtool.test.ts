@@ -91,6 +91,21 @@ function makeApp(features: any[] = []) {
   );
   /** The sketch's curves and points under a screen spot (points first), as the view picks them. */
   const pick = (x: number, y: number, opts: any = {}) => {
+    // An edge of a body under the spot, as the view finds it on screen.
+    if (opts.curves === false && opts.bodies !== false && opts.edges !== false) {
+      let best: any = null;
+      for (const b of result?.bodies ?? [])
+        for (const g of b.edgeGroups)
+          for (let i = g.start; i + 1 < g.start + g.count; i += 2) {
+            const [p, q] = [i, i + 1].map((k) => w2s([b.edgePositions[k * 3], b.edgePositions[k * 3 + 1], b.edgePositions[k * 3 + 2]]));
+            const L2 = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2;
+            const t = L2 ? Math.max(0, Math.min(1, ((x - p[0]) * (q[0] - p[0]) + (y - p[1]) * (q[1] - p[1])) / L2)) : 0;
+            const d = Math.hypot(x - p[0] - t * (q[0] - p[0]), y - p[1] - t * (q[1] - p[1]));
+            const z = b.edgePositions[i * 3 + 2];
+            if (d < (opts.edgeTolPx ?? 8) && L2 && (!best || d < best.d - 1e-6 || (d < best.d + 1e-6 && z > best.z))) best = { d, z, body: b.id, edge: g.edge };
+          }
+      return best ? { kind: "edge", body: best.body, edge: best.edge, point: s2w(x, y, plane) } : null;
+    }
     if (!opts.curves) return null;
     const sid = typeof opts.curves === "string" ? opts.curves : tool?.activeSketch;
     if (!sid) return null;
@@ -1468,6 +1483,100 @@ for (const id of ["rect-diagonal", "rect-3pt"]) {
   const locks = { ...(A.tool as any).locks };
   setUnits("mm");
   check("an arc's start angle typed while dragging, in inches: 45 is 45 degrees", locks.a0 === 45 && Math.abs(locks.r - 25.4) < 1e-9, locks);
+}
+
+// A sketch on a face: an edge of that face picked with a line, a point or a circle of the sketch, to size or tie it to.
+// The edge comes into the sketch with the first constraint that names it, and follows the body from then on.
+{
+  const box = (w: number) => kit.block("A", w, 20, 10);
+  const TOP = { origin: [0, 0, 10], xDir: [1, 0, 0], normal: [0, 0, 1] };
+  const begin = async (entities: any[]) => {
+    const A = makeApp([...box(40), { id: "s1", name: "s1", type: "sketch", plane: TOP, entities }]);
+    await A.build();
+    A.open(new SketchTool(A.app, { sketchId: "s1" }));
+    await A.settle();
+    A.toolItem("select").run();
+    return A;
+  };
+  const s1 = (A: any) => A.store.features.find((f: any) => f.id === "s1");
+  const ent = (A: any, id: string) => s1(A).entities.find((e: any) => e.id === id);
+  const line = { id: "l", kind: "line", a: [32, 4], b: [32, 16] };
+  const isAt = (v: number, w: number) => Math.abs(v - w) < 1e-6;
+
+  for (const first of ["line", "edge"]) {
+    const A = await begin([line]);
+    const steps = [() => A.click(32, 8), () => A.click(40, 8)];
+    for (const f of first === "line" ? steps : steps.reverse()) f();
+    check(`${first} first: the line and the edge are both picked, nothing in the sketch yet`, A.tool.pickedCount === 2 && s1(A).entities.length === 1 && !s1(A).links?.length, [A.tool.pickedCount, s1(A)]);
+    A.tool.setDistance(5);
+    await A.settle();
+    const l = ent(A, "l");
+    check("  5 from the edge: the line went there, the edge stayed", isAt(l.a[0], 35) && isAt(l.b[0], 35) && s1(A).entities.some((e: any) => e.id.startsWith("ref-") && e.construction && isAt(e.a[0], 40)), s1(A).entities);
+    check("  the edge came in as one that follows its body", s1(A).links?.length === 1 && !integrity(s1(A)).length, [s1(A).links, integrity(s1(A))]);
+    A.store.commit((d: any) => { const r = d.features[0].entities[0]; r.points = [[0, 0], [60, 0], [60, 20], [0, 20]]; });
+    await A.settle();
+    check("  the body made 20 longer: the line is still 5 from that edge", isAt(ent(A, "l").a[0], 55), s1(A).entities);
+  }
+  {
+    const A = await begin([line]);
+    A.click(40, 8);
+    A.key("Escape");
+    await A.settle();
+    check("an edge picked and let go leaves nothing behind", s1(A).entities.length === 1 && !s1(A).links?.length && A.tool.pickedCount === 0);
+    A.click(40, 8);
+    A.click(40, 8);
+    check("an edge tapped again is let go", A.tool.pickedCount === 0);
+  }
+  {
+    const A = await begin([{ id: "l", kind: "line", a: [10, 5], b: [25, 9] }]);
+    A.click(17.5, 7);
+    A.click(20, 0);
+    const chips = A.items().find((i: any) => i.type === "chips")?.chips.map((c: any) => c.label) ?? [];
+    check("a slanted line and an edge: Parallel and Perpendicular are offered", chips.includes("Parallel") && chips.includes("Perpendicular"), chips);
+    A.items().find((i: any) => i.type === "chips").chips.find((c: any) => c.label === "Parallel").onClick();
+    await A.settle();
+    const l = ent(A, "l");
+    check("  Parallel: the line runs along the edge, the edge stayed", isAt(l.a[1], l.b[1]) && s1(A).entities.some((e: any) => e.id.startsWith("ref-") && isAt(e.a[1], 0) && isAt(e.b[1], 0)), s1(A).entities);
+    A.undo();
+    await A.settle();
+    check("  undo: the line as it was, the edge out of the sketch again", isAt(ent(A, "l").b[1], 9) && s1(A).entities.length === 1, s1(A).entities);
+  }
+  for (const [a, b] of [[[10, 5], [25, 9]], [[25, 9], [10, 5]]]) {
+    const A = await begin([{ id: "l", kind: "line", a, b }]);
+    A.click(17.5, 7);
+    A.click(20, 0);
+    A.type("Angle", 30);
+    await A.settle();
+    const l = ent(A, "l");
+    const deg = (Math.atan2(Math.abs(l.b[1] - l.a[1]), Math.abs(l.b[0] - l.a[0])) * 180) / Math.PI;
+    check("30 degrees to an edge: the line turned, the edge still follows its body", isAt(deg, 30) && s1(A).links?.length === 1 && !integrity(s1(A)).length, [deg, s1(A).links, integrity(s1(A))]);
+  }
+  {
+    const A = await begin([{ id: "c", kind: "circle", center: [20, 10], radius: 3 }]);
+    A.click(20, 10);
+    A.click(0, 10);
+    A.tool.setDistance(8);
+    await A.settle();
+    const c = ent(A, "c");
+    void c;
+    // A long line beside a slanted edge, tied parallel to it by an angle and given a length: the distance is taken.
+    const tri = kit.sketch("T-s", XY as any, [kit.poly("tp", [[0, 0], [200, 300], [0, 300]])]);
+    const B = makeApp([tri, kit.extrude("T", tri, 10), { id: "s1", name: "s1", type: "sketch", plane: TOP, entities: [{ id: "l", kind: "line", a: [30, 100], b: [130, 250] }] }]);
+    await B.build();
+    B.open(new SketchTool(B.app, { sketchId: "s1" }));
+    await B.settle();
+    B.toolItem("select").run();
+    B.click(80, 175);
+    B.click(100, 150);
+    B.type("Angle", 0);
+    await B.settle();
+    B.tool.setDistance(12);
+    await B.settle();
+    const m = ent(B, "l");
+    const off = (p: number[]) => Math.abs(p[0] * 300 - p[1] * 200) / Math.hypot(200, 300);
+    check("a long line 12 from a slanted edge, its angle to that edge kept", Math.abs(off(m.a) - 12) < 1e-5 && Math.abs(off(m.b) - 12) < 1e-5 && s1(B).constraints.length === 2, [off(m.a), off(m.b), B.log.toasts]);
+    check("a circle's centre 8 from an edge, its size kept", isAt(c.center[0], 8) && isAt(c.center[1], 10) && isAt(c.radius, 3), c);
+  }
 }
 
 done();

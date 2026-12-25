@@ -8,6 +8,7 @@ import { explode } from "../sketch/edit";
 import { arrangement, regionRef } from "../sketch/regions";
 import { Vector3 } from "three";
 import type { Slot } from "./featureOp";
+import type { PickHit } from "../view/viewport";
 import { edgeRefOf, faceRefOf, type AppContext, type Sel } from "./tool";
 
 const WORLD_AXES: { label: string; dir: Vec3 }[] = [
@@ -162,15 +163,29 @@ export function faceOfName(app: AppContext, body: string): string {
   return n ? `Face of ${n}` : "Face";
 }
 
-/** A direction: an edge, an axis, a face normal, or X/Y/Z. */
-export function directionSlot(app: AppContext, label: string, get: () => Vec3 | null, set: (d: Vec3) => void): Slot {
+/** The sketch line a pick is on (a point of one counts: a short line is mostly its ends), as its two ends in space. */
+export function sketchLineAt(app: AppContext, hit: PickHit): { sketch: string; entity: string; a: Vec3; b: Vec3 } | null {
+  if (hit.kind !== "curve" && hit.kind !== "point") return null;
+  const s = app.store.find<SketchFeature>(hit.sketch);
+  const plane = app.sketchPlane(hit.sketch);
+  if (!s || !plane) return null;
+  const at = hit.kind === "point" ? toPlane(plane, hit.point) : null;
+  const e = s.entities.find((x) =>
+    x.kind !== "line" ? false : at ? closestOnPrim(entityPrims(x)[0], at).d < 1e-6 * Math.max(1, Math.hypot(x.b[0] - x.a[0], x.b[1] - x.a[1])) : x.id === (hit as { entity: string }).entity,
+  );
+  if (e?.kind !== "line" || Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) < 1e-9) return null;
+  return { sketch: s.id, entity: e.id, a: toWorld(plane, e.a), b: toWorld(plane, e.b) };
+}
+
+/** A direction: an edge, an axis, a face normal, a sketch's line (`line`: which, for the step to follow it), or X/Y/Z. */
+export function directionSlot(app: AppContext, label: string, get: () => Vec3 | null, set: (d: Vec3, line?: NonNullable<ReturnType<typeof sketchLineAt>>) => void): Slot {
   let shown: Sel | null = null;
   let name = "";
   return {
     label,
-    describe: () => (get() ? name || "Direction" : "Tap an edge, axis or face"),
+    describe: () => (get() ? name || "Direction" : "Tap an edge, sketch line, axis or face"),
     filled: () => !!get(),
-    pick: { profiles: false, planes: false, axes: true, worldAxes: true },
+    pick: { profiles: false, curves: true, planes: false, axes: true, worldAxes: true },
     presets: WORLD_AXES.map((a) => ({ label: a.label, apply: () => ((name = a.label), (shown = null), set(a.dir)) })),
     shows: () => (shown ? [shown] : []),
     accept(hit) {
@@ -192,6 +207,12 @@ export function directionSlot(app: AppContext, label: string, get: () => Vec3 | 
         set(ax.plane.normal);
         name = ax.name;
         shown = { kind: "axis", id: hit.id };
+      } else if (hit.kind === "curve" || hit.kind === "point") {
+        const line = sketchLineAt(app, hit);
+        if (!line) return false;
+        set(sub(line.b, line.a), line);
+        name = "Sketch line";
+        shown = { kind: "curve", sketch: line.sketch, entity: line.entity };
       } else return false;
       return true;
     },

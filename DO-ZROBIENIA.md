@@ -252,7 +252,7 @@ Wszystkie zrobione w etapie 15 (23.12) – opis w PORÓWNANIE.md; to, czego tam 
 
 Scalać dopiero za zgodą właściciela (nasze zostaje, autora dokładamy).
 
-- [ ] **24.12 – 0.7.27** (6 commitów, `0f473291..c6f7bcbc` autora; sprawdzone 25.12) – **czeka na zgodę**:
+- [x] **24.12 – 0.7.27** (6 commitów, `0f473291..c6f7bcbc` autora; sprawdzone 25.12) – **SCALONE 25.12 za zgodą użytkownika**:
   - **Szkic wymiarowany od krawędzi ściany**: linia, punkt albo środek okręgu + krawędź bryły → okienko z odległością, która
     trzyma się także po zmianie bryły; równoległe, prostopadłe, styczne itd. też działają z krawędzią.
   - **Szyk liniowy wzdłuż linii szkicu** (np. w dół po pochyłej ścianie), idzie za linią, gdy ją obrócić.

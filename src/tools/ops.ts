@@ -17,7 +17,7 @@ import { modelSnapAt } from "./modelSnap";
 import { settings } from "../settings";
 import { tr } from "../i18n";
 import { axisDrag, axisFactor, Handle, ringTurn } from "./handles";
-import { axisSlot, chainThrough, curvesSlot, directionSlot, faceOfName, facesSlot, pathEmpty, pathSlot, planeSlot, pointSlot, sectionsSlot } from "./slots";
+import { axisSlot, chainThrough, curvesSlot, directionSlot, faceOfName, facesSlot, pathEmpty, pathSlot, planeSlot, pointSlot, sectionsSlot, sketchLineAt } from "./slots";
 import { drawnOnBody, edgeRefOf, edgesOfFace, faceIndexOf, faceRefOf, goneRefs, oppositeFace, sourceFrame, targetOf, type AppContext, type Sel } from "./tool";
 import { SketchTool } from "./sketch";
 import { screenClass } from "../device";
@@ -1973,7 +1973,7 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     this.undoKeeps = ["dir", "axis", "plane", "from", "to"];
     if (kind === "mirror") this.slots = [planeSlot(app, "Mirror plane", () => this.plane, (p) => ((this.plane = p), ((this.feature.op as { plane: PlaneDef }).plane = p)))];
     if (kind === "linear")
-      this.slots = [directionSlot(app, "Direction", () => this.dir, (d) => ((this.dir = norm(d)), this.applyDir()))];
+      this.slots = [directionSlot(app, "Direction", () => this.dir, (d, line) => ((this.dir = norm(d)), this.alongLine(line), this.applyDir()))];
     // Translate: from a point on it to where that point should go (size unchanged).
     if (kind === "translate")
       this.slots = [
@@ -2245,8 +2245,31 @@ export class TransformOp extends FeatureOp<TransformFeature> {
       case "translate":
         return "Tap a point on the body, then the point it should move to.";
       default:
-        return ({ rotate: "Set the angle to turn the body around the axis.", linear: this.dir ? "Drag the arrow, or type, to set how far apart the copies are; Count is how many." : "Tap an edge, an axis or a face: the copies go along it (point at one to see how, in dashed yellow).", circular: this.axis ? "Drag the dot round the axis, or type, for the angle the copies cover. Count is how many." : "Tap an axis, or a round edge or face: the copies go round it (point at an axis to see how)." } as Record<string, string>)[this.kind] ?? `${TITLES[this.kind]}: set the values, then tap empty space.`;
+        return ({ rotate: "Set the angle to turn the body around the axis.", linear: this.dir ? "Drag the arrow, or type, to set how far apart the copies are; Count is how many." : "Tap an edge, a sketch line, an axis or a face: the copies go along it (point at one to see how, in dashed yellow).", circular: this.axis ? "Drag the dot round the axis, or type, for the angle the copies cover. Count is how many." : "Tap an axis, or a round edge or face: the copies go round it (point at an axis to see how)." } as Record<string, string>)[this.kind] ?? `${TITLES[this.kind]}: set the values, then tap empty space.`;
     }
+  }
+
+  /**
+   * The row runs along a sketch's line, and follows it from then on: from what is repeated towards the line's far end.
+   * (A line drawn towards it would send the copies off the other way.) Any other direction: no line to follow.
+   */
+  private alongLine(line?: NonNullable<ReturnType<typeof sketchLineAt>>): void {
+    const o = this.feature.op;
+    if (o.kind !== "linear") return;
+    delete o.ref;
+    if (!line || !this.dir) return;
+    const from = this.repeatedAt();
+    const rev = len(sub(line.a, from)) > len(sub(line.b, from)) * (1 + 1e-9);
+    if (rev) this.dir = scale(this.dir, -1);
+    o.ref = { kind: "sketchLine", sketch: line.sketch, entity: line.entity, ...(rev ? { rev } : {}) };
+  }
+
+  /** Where what is repeated is: the hole's or the feature's own faces, else the middle of the bodies. */
+  private repeatedAt(): Vec3 {
+    const f = this.feature;
+    if (f.hole) return f.hole.center;
+    const of = f.steps?.length ? (this.app.view.body(f.bodies[0])?.faces ?? []).filter((g) => g.step && f.steps!.includes(g.step)).map((g) => g.center) : [];
+    return of.length ? scale(of.reduce((a, b) => add(a, b), [0, 0, 0] as Vec3), 1 / of.length) : this.center;
   }
 
   private applyDir(): void {
@@ -2556,8 +2579,10 @@ export class TransformOp extends FeatureOp<TransformFeature> {
     let segs: number[] = [];
     let sig = "";
     if (p && o.kind === "linear" && !this.dir) {
-      const hit = view.pick(p.x, p.y, { edgeTolPx: p.tol, profiles: false, planes: false, axes: true, worldAxes: true });
-      const dir = hit?.kind === "axis" ? view.axisOf(hit.id)?.plane.normal : hit?.kind === "edge" ? view.body(hit.body)?.edges[hit.edge]?.dir : hit?.kind === "face" ? view.body(hit.body)?.faces[hit.face]?.normal : undefined;
+      const hit = view.pick(p.x, p.y, { edgeTolPx: p.tol, profiles: false, curves: true, planes: false, axes: true, worldAxes: true });
+      const line = hit && sketchLineAt(this.app, hit);
+      const away = line && len(sub(line.a, this.repeatedAt())) > len(sub(line.b, this.repeatedAt())) * (1 + 1e-9);
+      const dir = line ? (away ? sub(line.a, line.b) : sub(line.b, line.a)) : hit?.kind === "axis" ? view.axisOf(hit.id)?.plane.normal : hit?.kind === "edge" ? view.body(hit.body)?.edges[hit.edge]?.dir : hit?.kind === "face" ? view.body(hit.body)?.faces[hit.face]?.normal : undefined;
       if (dir) {
         sig = `l|${dir.map((x) => x.toFixed(4))}|${o.count}`;
         if (sig !== this.patGhostSig) segs = rowGhost(this.app, this.feature.bodies, dir, patternSpacing(bodyExtent(this.app, this.feature.bodies, norm(dir)), 20), o.count);

@@ -655,7 +655,11 @@ export interface TransformFeature extends FeatureBase {
     /** Different factors along X, Y and Z (freeforms rebuilt from their cage, other bodies face by face). */
     | { kind: "scaleXYZ"; center: Vec3; factors: Vec3 }
     | { kind: "mirror"; plane: PlaneDef }
-    | { kind: "linear"; dir: Vec3; spacing: number; count: number }
+    /**
+     * `ref`: the row runs along that line of a sketch and follows it when it is turned (`rev`: from its second end to
+     * its first). `dir` is then the way it ran when it was picked.
+     */
+    | { kind: "linear"; dir: Vec3; spacing: number; count: number; ref?: { kind: "sketchLine"; sketch: string; entity: string; rev?: boolean } }
     | { kind: "circular"; axis: AxisRef; count: number; angle: number }
     /** A pattern from a list (a CSV): a copy moved by each offset (X, Y, Z from where the body is). */
     | { kind: "points"; offsets: Vec3[] };

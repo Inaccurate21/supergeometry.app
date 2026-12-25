@@ -565,9 +565,11 @@ function residuals(c: SketchConstraint, get: Lookup): number[] {
         const [d1, d2] = [dirOf(l), dirOf(m)];
         if (!d1 || !d2) return [];
         const mid: Vec2 = [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2];
-        const len = Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1]) || 1;
-        // (The turn as a length - the second line's end off the first's way - so it weighs as the distance does.)
-        return [distPointLine(mid, l.a, l.b) - c.value, (d1[0] * d2[1] - d1[1] * d2[0]) * len];
+        const len = Math.hypot(d1[0], d1[1]) || 1;
+        // (The turn as a length - the second line's end off the first's way - so it weighs as the distance does.
+        // Weighed by both lines' lengths as well, long lines crept towards the distance and never got there: it was
+        // refused, as if other constraints were in its way.)
+        return [distPointLine(mid, l.a, l.b) - c.value, (d1[0] * d2[1] - d1[1] * d2[0]) / len];
       }
       // Along X or along Y only: a shape's centre (the last point) from a side of the shape round it (its two ends),
       // the side kept square to that axis (else the shape round it would turn a little to meet it).
