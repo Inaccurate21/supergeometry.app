@@ -91,6 +91,34 @@ async function menu(...path) {
   }
 }
 const topBtn = (n) => page().locator("button.text-btn:visible", { hasText: new RegExp(`^\\s*${n}\\s*$`) }).first();
+/** The top bar's button brought into sight as a person does: the bar pushed by a finger when the button is past its end
+ * (the owner's wish of 25.12: whole words, the bar scrolls; it was "every button on the screen at once"). */
+async function reach(n) {
+  const at = () => topBtn(n).evaluate((el) => {
+    const b = document.getElementById("topbar").getBoundingClientRect(), r = el.getBoundingClientRect();
+    return { l: r.left, r: r.right, w: r.width, bl: b.left, br: Math.min(b.right, innerWidth), y: b.top + b.height / 2 };
+  });
+  const q = await at();
+  const by = q.r > q.br + 1 ? q.br - q.r - 12 : q.l < q.bl - 1 ? q.bl - q.l + 12 : 0;
+  if (by) {
+    // (The finger put down in the bar's middle: nowhere near its ends.)
+    const x = (q.bl + q.br) / 2;
+    await T.swipe(x - by / 2, q.y, x + by / 2, q.y);
+    await sleep(300);
+  }
+  const p = await at();
+  check(p.l >= p.bl - 1 && p.r <= p.br + 1, `${n} out of the bar after a swipe: ${p.l.toFixed(0)}…${p.r.toFixed(0)} in ${p.bl.toFixed(0)}…${p.br.toFixed(0)}`);
+  await T.spot(topBtn(n));
+  return by ? 1 : 0;
+}
+/** Each of them reached, and how many needed the bar pushed. */
+const reachAll = async () => {
+  let n = 0;
+  for (const w of ["Plik", "Przeglądarka", "Historia", "Więcej"]) n += await reach(w);
+  const c = await cut(page(), "#topbar button.text-btn");
+  check(!c.length, `words cut short: ${c.join(", ")}`);
+  return `Plik, Przeglądarka, Historia, Więcej - whole words, each reached by a finger${n ? ` (the bar pushed ${n} time${n > 1 ? "s" : ""})` : ""}`;
+};
 const menuItem = (re) => page().locator(".menu button:visible", { hasText: re }).first();
 
 // ============================================================================ the phone, upright
@@ -110,10 +138,7 @@ await item(1, "Telefon › start aplikacji, okno startowe mieści się", async (
 });
 
 await item(2, "Telefon › górny pasek: wszystkie przyciski na ekranie", async () => {
-  const out = await outside(page(), "#topbar button");
-  check(!out.length, `off the screen: ${out.join(", ")}`);
-  for (const n of ["Plik", "Przeglądarka", "Historia", "Więcej"]) await T.spot(topBtn(n));
-  return "Plik, Przeglądarka, Historia, Więcej - each on the screen, a finger can reach it";
+  return reachAll();
 });
 
 await item(3, "Telefon › dolny pasek: podpisy całe", async () => {
@@ -415,14 +440,14 @@ await item(19, "Telefon › zaokrąglenie: dotknięcie krawędzi i pociągnięci
 
 await item(20, "Telefon › Przeglądarka: otwiera i zamyka się dotknięciem, mieści się", async () => {
   const open0 = await page().evaluate(() => document.body.classList.contains("items-open"));
-  await T.tap(topBtn("Przeglądarka"));
+  await reach("Przeglądarka"), await T.tap(topBtn("Przeglądarka"));
   await sleep(500);
   const open1 = await page().evaluate(() => document.body.classList.contains("items-open"));
   check(open1 !== open0, "a tap did not change it");
-  if (!open1) { await T.tap(topBtn("Przeglądarka")); await sleep(500); }
+  if (!open1) { await reach("Przeglądarka"), await T.tap(topBtn("Przeglądarka")); await sleep(500); }
   const out = await outside(page(), "#items, .items-panel, #items-panel");
   const rows = await page().evaluate(() => [...document.querySelectorAll("#items *, .items-panel *")].filter((e) => e.getClientRects().length && /Bryły|Szkice|Sketch|Bryła/.test(e.textContent) && !e.children.length).map((e) => e.textContent.trim()).slice(0, 4).join(", "));
-  await T.tap(topBtn("Przeglądarka"));
+  await reach("Przeglądarka"), await T.tap(topBtn("Przeglądarka"));
   await sleep(500);
   const open2 = await page().evaluate(() => document.body.classList.contains("items-open"));
   check(!open2, "a second tap did not close it");
@@ -431,7 +456,7 @@ await item(20, "Telefon › Przeglądarka: otwiera i zamyka się dotknięciem, m
 });
 
 await item(21, "Telefon › menu Plik: wszystkie pozycje na ekranie", async () => {
-  await T.tap(topBtn("Plik"));
+  await reach("Plik"), await T.tap(topBtn("Plik"));
   await sleep(500);
   // (A menu longer than the phone is tall scrolls: the rows below come up under a finger swiped up over it - 26.12,
   // when Plik grew a 15th row, "Eksportuj MP4 timelapse", and it was below the screen with no way to it.)
@@ -682,11 +707,11 @@ await item(32, "Telefon › długa lista (Utwórz) przewija się palcem", async 
 });
 
 await item(33, "Telefon › Historia: otwiera się dotknięciem, kroki widać, zamyka się", async () => {
-  await T.tap(topBtn("Historia"));
+  await reach("Historia"), await T.tap(topBtn("Historia"));
   await sleep(600);
   const h = await page().evaluate(() => { const e = document.getElementById("history"); return e && e.getClientRects().length ? e.innerText.replace(/\s+/g, " ").slice(0, 120) : null; });
   const out = await outside(page(), "#history");
-  await T.tap(topBtn("Historia")).catch(() => {});
+  await reach("Historia"), await T.tap(topBtn("Historia")).catch(() => {});
   await sleep(500);
   const shut = await page().evaluate(() => !document.getElementById("history")?.getClientRects().length || !document.body.classList.contains("history-open"));
   check(h, "History did not open");
@@ -742,6 +767,7 @@ async function leaveSketch() {
 }
 /** More (top) › App settings. */
 async function appSettings() {
+  await reach("Więcej");
   await T.tap(topBtn("Więcej"));
   await sleep(500);
   await T.tap(menuItem(/^Ustawienia aplikacji/));
@@ -765,10 +791,7 @@ await item(35, "Telefon bokiem › okno startowe mieści się i zamyka", async (
 });
 
 await item(36, "Telefon bokiem › górny pasek: wszystkie przyciski na ekranie", async () => {
-  const out = await outside(page(), "#topbar button");
-  check(!out.length, `off the screen: ${out.join(", ")}`);
-  for (const n of ["Plik", "Przeglądarka", "Historia", "Więcej"]) await T.spot(topBtn(n));
-  return "Plik, Przeglądarka, Historia, Więcej - each on the screen";
+  return reachAll();
 });
 
 await item(37, "Telefon bokiem › dolny pasek i paski boczne na ekranie, podpisy całe", async () => {
@@ -912,11 +935,11 @@ await item(44, "Tablet › okno powiększone palcem za dolny róg", async () => 
 });
 
 await item(45, "Tablet › Historia otwiera się dotknięciem i mieści się", async () => {
-  await T.tap(topBtn("Historia"));
+  await reach("Historia"), await T.tap(topBtn("Historia"));
   await sleep(600);
   const on = await page().evaluate(() => !!document.getElementById("history")?.getClientRects().length);
   const out = await outside(page(), "#history");
-  await T.tap(topBtn("Historia"));
+  await reach("Historia"), await T.tap(topBtn("Historia"));
   await sleep(500);
   check(on, "History did not open");
   check(!out.length, `it sticks out: ${out.join(", ")}`);
@@ -969,11 +992,11 @@ await item(47, "Tablet › tryb 2D: palce przybliżają i przesuwają rysunek", 
 if (!ONLY.length || ONLY.some((n) => n >= 48)) await device(TABLET_TALL);
 
 await item(48, "Tablet pionowo › paski na ekranie, podpisy całe", async () => {
-  const out = await outside(page(), "#topbar button, .sn-word, .sn-end-btn, .right-btn, .left-btn");
-  const c = await cut(page(), "button.sn-word, button.sn-end-btn, #topbar button");
+  const out = await outside(page(), ".sn-word, .sn-end-btn, .right-btn, .left-btn");
+  const c = await cut(page(), "button.sn-word, button.sn-end-btn");
   check(!out.length, `off the screen: ${out.join(", ")}`);
   check(!c.length, `labels cut short: ${c.join(", ")}`);
-  return "the top bar, the bottom line and the side rails on the screen, every label whole";
+  return `${await reachAll()}; the bottom line and the side rails on the screen, every label whole`;
 });
 
 await item(49, "Tablet pionowo › szkic: klawiatura numeryczna nie zasłania pola", async () => {

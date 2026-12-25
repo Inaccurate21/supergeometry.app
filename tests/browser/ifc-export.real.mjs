@@ -83,7 +83,8 @@ await t.step(3, "Ctrl+Z, then the .ifc brought in again: as big as the bodies we
   const p = join(TMP, "again.ifc");
   writeFileSync(p, file.bytes);
   await insert(p);
-  await page.waitForFunction(async () => (await window.sg.health()).length > 0, null, { timeout: 90000, polling: 500 });
+  // (Asked again until they are there: waitForFunction took the first answer, "none yet", for a yes.)
+  for (let i = 0; i < 180 && !(await bodies()).length; i++) await sleep(500);
   await idle(page);
   const now = await bodies();
   // (Facets lie inside a round body: up to 2 % less than the exact solids.)

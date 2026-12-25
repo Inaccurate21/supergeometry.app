@@ -10,7 +10,8 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 - [x] „Obliczanie…” wytrzymałości bez końca: cienkie ścianki liczone jako powłoki, rozkładem bezpośrednim (też w analizie naprężeń: 40 s → 3 s na modelu właściciela, ten sam wynik); pasek postępu, sekundy i Stop. Testy: phone-bars-strength krok 3, feashell 8/8, fea 10/10, strength 23/23.
 - [x] Revit: Plik → Eksport → IFC (Revit) (IFC4: każda bryła osobnym elementem z nazwą, kolorem, materiałem i objętością). Zapisu .rfa/.rvt nie ma: nie znaleziono otwartego projektu, który tworzy taki plik od zera (są czytniki i narzędzia do podmiany fragmentów gotowego pliku). Schemat IFC4 sprawdzony walidatorem (0 uwag). Do potwierdzenia: otwarcie w Revicie (nie mam go tu). Testy: ifcwrite 17/17, ifc-export 4/4.
 - [x] Import IFC: każdy element budynku osobną bryłą (nazwa, kolor, folder kondygnacji); wcześniej wszystko było jedną siatką, bez objętości, gdy elementy się stykały.
-- [ ] touch-01 poz. 2 i 3 (telefon 390 px: „Więcej” poza ekranem, podpisy dolnego paska ucięte) nie przechodzą też na poprzedniej wersji; poz. 2 do zmiany po przewijaniu paska, poz. 3 do sprawdzenia.
+- [x] touch-01 poz. 2, 36, 39 i 48 (26.12): test dostosowany do przewijanego górnego paska (Twoja prośba z 25.12: pełne nazwy, pasek przesuwany palcem) – palec przesuwa pasek i dopiero wtedy dotyka „Więcej”; na telefonie pionowo, bokiem i na tablecie pionowo każdy przycisk da się dosięgnąć.
+- [ ] touch-01 poz. 3: podpisy dolnego paska ucięte na telefonach 360–390 px (Przekształć, Konstrukcja, Modyfikuj, Połącz, Utwórz); na telefonie właściciela całe – czeka na decyzję.
 
 ## Prośby właściciela 2026-12-26
 
