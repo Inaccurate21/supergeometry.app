@@ -15,7 +15,7 @@ import { editViews } from "./viewEdits";
 import type { ArrowStyle, DrawingShape, GdtKind, LineType, TextLook, DrawingDetail, DrawingDim, DrawingImage, DrawingMark, DrawingNote, DrawingOptions, DrawingSection, DrawingView, ProjectDoc, ProjectInfo, ViewOrient } from "../doc/types";
 import type { ProjectedView, ViewSpec } from "../kernel/protocol";
 import { degreesFractional, fmtDeg, trim, UNIT_MM, units } from "../units";
-import { tr } from "../i18n";
+import { scaleWord, tr } from "../i18n";
 import { fmtMass } from "./materials";
 import type { PartRow } from "./sheet";
 
@@ -2187,7 +2187,7 @@ function titleBlock(o: Opts, info: ProjectInfo, date: Date, L: Layout, parts: Pa
     ["Created by", info.author ?? "", 30],
     ["Date of issue", dateText(date, o.dateFormat), 25, 2.6],
     ["Units", o.units, 12],
-    ["Scale", scaleLabel(L.scale), 18],
+    [scaleWord(), scaleLabel(L.scale), 18],
     ["Projection", "", 22],
     ["Size", o.size, 15, o.size.length > 3 ? 2.2 : 3],
     ["Drawing number", info.number ?? "", 33],
@@ -2235,7 +2235,7 @@ function blockFields(o: Opts, info: ProjectInfo, date: Date, L: Layout): Record<
     by: ["Created by", info.author ?? ""],
     date: ["Date of issue", dateText(date, o.dateFormat)],
     units: ["Units", o.units],
-    scale: ["Scale", scaleLabel(L.scale)],
+    scale: [scaleWord(), scaleLabel(L.scale)],
     projection: ["Projection", ""],
     size: ["Size", o.size],
     number: ["Drawing number", info.number ?? ""],

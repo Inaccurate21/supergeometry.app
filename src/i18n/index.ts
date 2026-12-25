@@ -175,6 +175,12 @@ function translate(s: string, depth: number): string {
   return t === null ? s : m[1] + t + m[3];
 }
 
+/** "Scale" as a size on paper or of a block (the noun): alone, the word is the Scale tool's name in other languages. */
+export const scaleWord = (): string => {
+  const t = tr("Scale ratio");
+  return t === "Scale ratio" ? "Scale" : t;
+};
+
 /** The text in the app's language. */
 export function tr(s: string): string {
   if (lang === "en" || !s) return s;

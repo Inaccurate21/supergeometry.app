@@ -13,7 +13,7 @@ import { icons, type IconName } from "../ui/icons";
 import { enterPresses } from "../ui/choices";
 import { el, textButton, type MenuRow } from "../ui/ui";
 import { settings } from "../settings";
-import { tr } from "../i18n";
+import { scaleWord, tr } from "../i18n";
 import { sheetLookFilter } from "./sheetLook";
 import { textField as typingBox } from "../ui/textField";
 import { UNIT_MM } from "../units";
@@ -2653,7 +2653,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   const chooseBase = async () => {
     const orient = select(pendingBase.orient, Object.entries(ORIENTS).map(([k, r]) => [k, r.name]));
     const scale = select(String(pendingBase.scale ?? ""), [["", `The sheet's (${scaleLabel(layout?.scale ?? 1)})`], ...SCALES.map((s): [string, string] => [String(s), scaleLabel(s)])]);
-    if (!(await form("Base View", [["View from", orient], ["Scale", scale]]))) return;
+    if (!(await form("Base View", [["View from", orient], [scaleWord(), scale]]))) return;
     pendingBase = { orient: orient.value as ViewOrient, ...(scale.value ? { scale: Number(scale.value) } : {}) };
     startTool("base");
   };
@@ -2662,7 +2662,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     const orient = select("iso-fr", Object.entries(ORIENTS).map(([k, r]) => [k, r.name]));
     const spread = select("1", [["0.5", "A little"], ["1", "Apart"], ["2", "Far apart"], ["3", "Very far"]]);
     const scale = select("", [["", `The sheet's (${scaleLabel(layout?.scale ?? 1)})`], ...SCALES.map((s): [string, string] => [String(s), scaleLabel(s)])]);
-    if (!(await form("Exploded View", [["View from", orient], ["Spread", spread], ["Scale", scale]]))) return;
+    if (!(await form("Exploded View", [["View from", orient], ["Spread", spread], [scaleWord(), scale]]))) return;
     pendingBase = { orient: orient.value as ViewOrient, explode: Number(spread.value), ...(scale.value ? { scale: Number(scale.value) } : {}) };
     startTool("base");
   };

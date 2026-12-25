@@ -905,7 +905,7 @@ export class SketchTool implements Tool {
     this.showSelection();
     this.refreshConstraintUI();
     this.refreshGapDims();
-    // (Move's numbers are counted from where the curves were picked: undone or done again, they are counted anew.)
+    // (Move's numbers are counted from where the curves were picked: undone or done again, they are what they were there.)
     if (this.kind === "move" && this.phase === "draw" && !this.sdrag) this.showMoved();
   }
 
@@ -2741,7 +2741,7 @@ export class SketchTool implements Tool {
     if (kind === "patternCircular" || kind === "rotate") this.edit.pivot = undefined;
     // Move starts from nothing (it shared ΔX with the linear pattern's spacing:
     // an ellipse only meant to be turned 20° also moved 10 across).
-    if (kind === "move") ((this.edit.dx = 0), (this.edit.dy = 0), (this.edit.moveRot = 0), (this.moveDone = null));
+    if (kind === "move") ((this.edit.dx = 0), (this.edit.dy = 0), (this.edit.moveRot = 0), (this.moveDone = []));
     // A linear pattern starts with its first copy just clear of the selection.
     if (kind === "patternLinear") this.autoPatternSpacing();
     // Text, no size typed yet: a twentieth of the height of what the view shows (10 mm letters on a sketch two
@@ -5013,21 +5013,22 @@ export class SketchTool implements Tool {
    * Move / Rotate: how far the picked curves have come by the handle since they were picked - across, up, and turned
    * (degrees). The numbers of its window and of the line at the bottom are counted from there: a handle dragged, they
    * follow it as it goes and stay at where it was let go; a number typed is where the curves are to be, in all. Kept
-   * with what the curves were when it was noted: changed any other way since (undone, other curves picked), it is
-   * nothing again.
+   * with what the curves were each time it was noted: undone and done again, they are where they were then and so are
+   * the numbers; changed any other way since (other curves picked), it is nothing again.
    */
-  private moveDone: { sig: string; d: Vec2; ang: number } | null = null;
+  private moveDone: { sig: string; d: Vec2; ang: number }[] = [];
   private moveSig(): string {
     return `${JSON.stringify(this.entities.filter((e) => this.selected.has(e.id)))}|${JSON.stringify(this.selPts)}`;
   }
   private movedSoFar(): { d: Vec2; ang: number } {
-    const m = this.moveDone;
-    return m && this.kind === "move" && m.sig === this.moveSig() ? { d: m.d, ang: m.ang } : { d: [0, 0], ang: 0 };
+    const sig = this.kind === "move" && this.moveDone.length ? this.moveSig() : "";
+    const m = sig ? [...this.moveDone].reverse().find((x) => x.sig === sig) : undefined;
+    return m ? { d: m.d, ang: m.ang } : { d: [0, 0], ang: 0 };
   }
   /** A handle let go in Move: what it did is added to how far the curves have come. */
   private noteMoved(before: { d: Vec2; ang: number }, last: { d: Vec2; ang: number }): void {
-    if (this.kind !== "move") return void (this.moveDone = null);
-    this.moveDone = { sig: this.moveSig(), d: [before.d[0] + last.d[0], before.d[1] + last.d[1]], ang: before.ang + (last.ang * 180) / Math.PI };
+    if (this.kind !== "move") return void (this.moveDone = []);
+    this.moveDone = [...this.moveDone.slice(-99), { sig: this.moveSig(), d: [before.d[0] + last.d[0], before.d[1] + last.d[1]], ang: before.ang + (last.ang * 180) / Math.PI }];
   }
   /** The numbers Move shows: how far the curves have come, the drag under way, and what is typed to go further. */
   private moveTotals(): { dx: number; dy: number; rot: number } {

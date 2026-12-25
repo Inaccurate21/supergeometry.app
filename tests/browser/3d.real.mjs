@@ -333,6 +333,20 @@ await t.step("36.sketch.ring", "36: the ring dragged - the angle in the window c
   check(r.after["Kąt"] === as[as.length - 1], `the angle after: ${r.after["Kąt"]}`);
   return `angle: ${as.join(" → ")}`;
 });
+await t.step("36.sketch.undo", "36: Undo, twice, then Redo, twice - the numbers go back with the line and come again with it", async () => {
+  const now = await moveVals(SK);
+  const back = [];
+  for (const k of ["Control+z", "Control+z", "Control+y", "Control+y"]) {
+    await page.keyboard.press(k);
+    await sleep(500);
+    back.push(await moveVals(SK));
+  }
+  const say = JSON.stringify(back);
+  check(back[0]["Kąt"] === 0 && back[0]["Odległość X"] === now["Odległość X"] && back[0]["Odległość Y"] === now["Odległość Y"], `after one Undo (the turn): ${say}`);
+  check(back[1]["Odległość Y"] === 0 && back[1]["Odległość X"] === now["Odległość X"], `after two (the way up): ${say}`);
+  check(JSON.stringify(back[3]) === JSON.stringify(now), `done again: ${say}, before: ${JSON.stringify(now)}`);
+  return say;
+});
 await t.step("36.sketch.typing", "36: the box being typed in is not written over - and the number typed is where the line goes, in all", async () => {
   const before = await moveVals(SK);
   const box = page.locator(`${SK} .sk-move-row`).filter({ has: page.locator(".sk-move-label", { hasText: "Odległość X" }) }).locator("input");

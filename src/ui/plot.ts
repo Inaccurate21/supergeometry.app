@@ -6,7 +6,7 @@
  */
 import type { AppContext } from "../tools/tool";
 import { el } from "./ui";
-import { tr } from "../i18n";
+import { scaleWord, tr } from "../i18n";
 import { printPage } from "../bim/sheet";
 
 import { plotDefaults, plotSVG, PAPERS, SCALES, type Placement, type PlotSettings, type PlotSource } from "./plotLayout";
@@ -151,7 +151,7 @@ export async function openPlot(app: AppContext, src: PlotSource): Promise<void> 
       form.append(el("div", "plot-hint no-tr", `${f(a[0])}, ${f(a[1])} → ${f(b[0])}, ${f(b[1])}`));
     }
 
-    section("Scale");
+    section(scaleWord());
     row("Fit to paper", check(s.fit, (v) => set({ fit: v })));
     if (!s.fit) {
       const known = SCALES.find((x) => Math.abs(x[1] - s.scale) < 1e-9);
@@ -173,7 +173,7 @@ export async function openPlot(app: AppContext, src: PlotSource): Promise<void> 
         b.addEventListener("change", apply);
         own.append(a, el("span", "no-tr", " : "), b);
       }
-      row("Scale", scaleSel, own);
+      row(scaleWord(), scaleSel, own);
     }
     row("Scale lineweights", check(s.scaleLw, (v) => set({ scaleLw: v })));
 

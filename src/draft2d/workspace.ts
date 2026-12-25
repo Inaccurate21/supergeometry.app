@@ -8,11 +8,12 @@ import { isPoint } from "./askers";
 import { BUILTIN_FONTS, ownFonts, pickFontFile } from "./fonts";
 import type { AppContext } from "../tools/tool";
 import { el, type MenuRow, type ToolItem } from "../ui/ui";
+import { GUIDE_2D } from "./demos";
 import { closeRadial, openRadial, radialOpen } from "../ui/radial";
 import { settings } from "../settings";
 import { wheelRate } from "../view/input";
 import { icons, type IconName } from "../ui/icons";
-import { tr } from "../i18n";
+import { scaleWord, tr } from "../i18n";
 import { trPrompt } from "./prompt";
 import { add, angleOf, apply, boxOf, crossings, dist, distTo, ellipseAt, entCrossings, insertMap, mul, norm, perp, pieceNearest, piecesOf, polar, rotateAbout, snapsOf, sub, unit, type Snap, type SnapKind, type Piece } from "./geom";
 import { arc3, areaOf, pathLength } from "./ops";
@@ -67,9 +68,6 @@ const PALETTE: [string, string[]][] = [
   ["Inquiry", ["QMEASURE", "DIST", "MEASURERADIUS", "MEASUREANGLE", "MEASURELENGTH", "AREA", "ID", "LIST"]],
   ["Layers", ["LAYER", "LAYMCUR", "LAYMCH", "LAYOFF", "LAYFRZ", "LAYLCK", "LAYULK", "LAYISO", "LAYUNISO", "LAYON"]],
 ];
-
-/** Tools with a moving picture of their own in the video guide (shown with the pointer resting on the tool). */
-const GUIDE: Record<string, string> = { TRIM: "d2-trim", EXTEND: "d2-extend", OFFSET: "d2-offset" };
 
 /** The layer tools' own pictures: a stack of layers, and what each does to it. */
 const LAYER_ICONS: Record<string, string> = (() => {
@@ -161,6 +159,8 @@ interface Aids {
   ribbonTab?: string;
   /** Tools put on the Favourites panel (right click on a tool). */
   favs?: string[];
+  /** The wheel's tools as put on it by hand (unset: the favourites, else a set of the common ones). */
+  wheel?: string[];
   /** The ribbon as arranged by hand (unset: as it comes). */
   layout?: [string, [string, string[]][]][];
   /** The tools at the left as arranged by hand (unset: as they come). */
@@ -2476,7 +2476,7 @@ export function openDraft2D(app: AppContext): void {
     if (label) b.append(el("span", "d2-rlab", def.label));
     else b.append(el("span", "d2-tool-label", def.label));
     b.title = `${tr(def.label)} (${[def.name, ...def.aliases].join(", ")})\n${tr(def.hint)}`;
-    if (GUIDE[def.name] && !arranging) ((b.dataset.demo = GUIDE[def.name]), b.setAttribute("aria-label", def.label));
+    if (GUIDE_2D[def.name] && !arranging) ((b.dataset.demo = GUIDE_2D[def.name]), b.setAttribute("aria-label", def.label));
     if (slot) Object.assign(b.dataset, { where: slot.where, gi: String(slot.gi), ii: String(slot.ii), name: head.name });
     if (fam && !arranging) {
       const v = el("span", "d2-variant", "▾");
@@ -3640,7 +3640,7 @@ export function openDraft2D(app: AppContext): void {
         pBody.append(info("Block", e.block));
         numRow("X", e.p[0], (x) => ({ ...e, p: [x, e.p[1]] }));
         numRow("Y", e.p[1], (y) => ({ ...e, p: [e.p[0], y] }));
-        numRow("Scale", e.sx, (s) => (s ? { ...e, sx: s, sy: s } : null));
+        numRow(scaleWord(), e.sx, (s) => (s ? { ...e, sx: s, sy: s } : null));
         numRow("Rotation", e.rot * R, (a) => ({ ...e, rot: a / R }));
       } else if (e.t === "ellipse") {
         numRow("Major radius", e.rx, (r) => (r > 0 ? { ...e, rx: r } : null));
@@ -4163,13 +4163,29 @@ export function openDraft2D(app: AppContext): void {
   });
   function openWheel2D(): void {
     const names = aids.favs?.length ? aids.favs : WHEEL_2D;
-    const items = names.map((n) => findCommand(n)).filter((d): d is CommandDef => !!d).map(wheelItem);
     const extra: ToolItem[] = [
       { id: "d2-undo", label: "Undo", icon: "undo", run: () => void openThing("undo") },
       { id: "d2-fit", label: "Zoom to everything", short: "Fit", icon: "fit", run: () => zoomExtents() },
       { id: "d2-find", label: "Search", icon: "search", run: () => openFinder("") },
     ];
-    openRadial(lastAt[0], lastAt[1], items, undefined, extra);
+    // Edited as the 3D wheel is (✎, or a tool held): every 2D tool to add, by its group; Undo, Fit and Search among them.
+    const groups = [...new Set(COMMANDS.map((d) => d.group))];
+    const all: ToolItem[] = [...groups.map((g) => ({ id: `g2-${g}`, label: g, icon: "pointer" as const, children: COMMANDS.filter((d) => d.group === g).map(wheelItem) })), ...extra];
+    // (Those brought to the first screen from More before the wheel could be edited: still first.)
+    const rank = (path: string) => {
+      const k = settings.value.radialFront.indexOf(path.split("/").pop()!);
+      return k < 0 ? Infinity : k;
+    };
+    const comes = [...names.map((n) => findCommand(n)).filter((d): d is CommandDef => !!d).map((d) => `g2-${d.group}/d2-${d.name}`), ...extra.map((it) => it.id)]
+      .map((path, i) => ({ path, i, r: rank(path) }))
+      .sort((a, b) => (a.r === b.r ? a.i - b.i : a.r - b.r))
+      .map((x) => x.path);
+    const save = (paths: string[]) => {
+      // (Emptied: back to the set it comes with.)
+      aids = { ...aids, wheel: paths.length && paths.join() !== comes.join() ? paths : undefined };
+      saveAids();
+    };
+    openRadial(lastAt[0], lastAt[1], [], { paths: aids.wheel?.length ? aids.wheel : comes, all, save, defaults: () => comes });
   }
 
   // ---- Changes from anywhere (undo, another tab's paste...): drawn again.

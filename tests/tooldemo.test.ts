@@ -4,6 +4,8 @@
 import { readFileSync } from "node:fs";
 import { DEMOS, demoFor, showGuide, tryDemos } from "../src/ui/toolDemo";
 import { settings } from "../src/settings";
+import { GUIDE_2D } from "../src/draft2d/demos";
+import { findCommand } from "../src/draft2d/commands";
 
 let failed = 0;
 const check = (name: string, ok: boolean, more = "") => {
@@ -18,6 +20,22 @@ for (const [id, label, of] of [["drawing", "Create Drawing", "bimDrawings"], ["m
   check(`${label} shows the picture of ${of}`, !!d && d.demo === DEMOS[of]);
 }
 check("every scene runs, whole and for its words", !bad.length, bad.join("; "));
+{
+  // 2D design's tools: each with a picture is a tool there is, and every word under its picture is translated.
+  const ids = Object.entries(GUIDE_2D);
+  const lost = ids.filter(([name, id]) => findCommand(name)?.name !== name || !DEMOS[id]).map(([name]) => name);
+  check(`2D design's tools with a picture (${ids.length}) are its tools`, ids.length > 60 && !lost.length, lost.join(", "));
+  const pl = JSON.parse(readFileSync(new URL("../src/i18n/pl.json", import.meta.url), "utf8"));
+  const words = new Set<string>();
+  const face = () => {};
+  for (const [, id] of ids) for (let i = 0; i <= 200; i++) {
+    const s: any = { dry: true, caption: "", hand: null, face, path: face, line: face, text: face };
+    DEMOS[id](i / 200, s);
+    words.add(s.caption);
+  }
+  const bare = [...words].filter((w) => w && !(w in pl));
+  check(`their words (${words.size}) are in Polish`, words.size > 150 && !bare.length, bare.join(" | "));
+}
 const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
 check("the guide's window put away is not shown, in any layout", /\.tool-demo\[hidden\]\s*\{\s*display:\s*none\s*!important;/.test(css));
 {
@@ -42,5 +60,5 @@ check("the guide's window put away is not shown, in any layout", /\.tool-demo\[h
   for (const f of frames.splice(0)) f();
   check("the video guide switched off: the guide that was up goes", !!box && box.hidden);
 }
-console.log(failed ? `${failed} FAILED` : "all 7 passed");
+console.log(failed ? `${failed} FAILED` : "all 9 passed");
 process.exit(failed ? 1 : 0);

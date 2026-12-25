@@ -275,7 +275,7 @@ await item(291, "2D › Modyfikuj › Przesuń › Wyrównaj", () => t2("ALIGN",
 await item(292, "2D › Modyfikuj › Przesuń › Rozciągnij", () => t2("STRETCH", { setup: () => rect(10, 10, 50, 40), steps: [[40, 50], [60, 0], [30, 45], [50, 45]], want: "same", how: "a window round the right side, base point, where to" }));
 await item(293, "2D › Modyfikuj › Zmień › Przedłuż", () => t2("EXTEND", { setup: async () => { await line(10, 10, 40, 10); await line(60, -10, 60, 40); }, steps: [[38, 10]], want: "same", how: "near the line's end (the upright ahead)",
   test: async (e) => check(e.some((x) => num(x.d).some((v) => near(v, 60))), "not extended to 60") }));
-await item(294, "2D › Modyfikuj › Zmień › Odsuń na obie strony", () => t2("OFFSETBOTH", { setup: L1, steps: [type(5), [30, 10], key("Enter")], want: 2, how: "5 typed, the line, Enter" }));
+await item(294, "2D › Modyfikuj › Zmień › Odsuń na obie strony", () => t2("OFFSETBOTH", { setup: L1, steps: [[30, 10], key("Enter"), type(5, false), [30, 30]], want: 2, how: "the line, Enter, 5 typed over the distance, a click" }));
 await item(295, "2D › Modyfikuj › Zmień › Fazowanie", () => t2("CHAMFER", { setup: async () => { await line(10, 10, 50, 10); await line(50, 10, 50, 45); }, steps: [kw("Odl"), type(5), type(5), [30, 10], [50, 30]], how: "D 5 and 5, two lines at a corner" }));
 await item(296, "2D › Modyfikuj › Zmień › Wydłuż", () => t2("LENGTHEN", { setup: L1, steps: [kw("O ile|DE"), type(10), [48, 10]], want: "same", how: "by 10, the line's end" }));
 await item(297, "2D › Modyfikuj › Zmień › Przerwij", () => t2("BREAK", { setup: L1, steps: [[20, 10], [40, 10]], how: "where the gap starts and ends" }));

@@ -1069,7 +1069,7 @@ const INSERT: CommandDef = {
     let rot = (c.mem.insR as number) ?? 0;
     for (;;) {
       const p = await c.ask.point("Insertion point [Scale/Rotate] (Enter: done)", { keywords: ["Scale", "Rotate"], none: true, preview: (q) => [{ id: "_", ...c.like(), t: "insert", block: name, p: q, sx: s, sy: s, rot }] });
-      if (p === "Scale") s = c.mem.insS = await number(c, "Scale", s);
+      if (p === "Scale") s = c.mem.insS = await number(c, "Block scale", s);
       else if (p === "Rotate") rot = c.mem.insR = ((await number(c, "Rotation (degrees)", rot * R2D)) * Math.PI) / 180;
       else if (isPoint(p)) change(c, [], [{ id: entId(), ...c.like(), t: "insert", block: name, p, sx: s, sy: s, rot }]);
       else return;
@@ -1268,64 +1268,65 @@ const OFFSET: CommandDef = {
   group: "Modify",
   icon: "offset",
   hint: "Pick the lines (or have them picked before), Enter; the distance is in the box - type another or leave it; move to the side it goes and click. T: through a point, B: both sides",
-  run: async (c) => {
-    const can = (e: Ent2D) => OFFSETS.includes(e.t) && editable(c.d())(e);
-    let through = false;
-    let both = false;
-    // What is picked already is what is offset; else the lines are picked now (Enter ends the picking).
-    let os = c.preselected().filter(can);
-    for (;;) {
-      if (!os.length) {
-        os = await c.ask.select("Objects to offset (Enter: done)", { filter: can });
-        if (!os.length) return;
-      }
-      const picked = os;
-      // (The distance of the last time, or 5 the first time: there in the box to type over or leave.)
-      const last = (c.mem.offD as number) > 0 ? (c.mem.offD as number) : 5;
-      const made = (p: V2, v: number): Ent2D[] =>
-        picked.flatMap((e) => {
-          const dd = through ? distToEnt(e, p) : v;
-          if (!(dd > 0)) return [];
-          const one = offset(e, dd, p);
-          if (!one) return [];
-          if (!both) return [one];
-          // The other side too: from a point just past the object, the way from the pointer to it.
-          const foot = sidePoint(e, p);
-          const twin = dist(p, foot) > 1e-12 ? offset(e, dd, add(foot, mul(unit(sub(foot, p)), Math.max(1e-6, dd * 1e-3)))) : null;
-          return twin ? [one, twin] : [one];
-        });
-      const words = [through ? "Distance" : "Through", both ? "One side" : "Both sides"];
-      const r = await c.ask.side(`${through ? "Point the copy goes through" : "Side to offset to"}${both ? " (both sides)" : ""} [${words.join("/")}]`, {
-        label: "Distance",
-        def: last,
-        value: !through,
-        keywords: words,
-        preview: (p, v) => made(p, v).map((x) => ({ ...x, id: "_" })),
-      });
-      if (r === "Through" || r === "Distance") {
-        through = r === "Through";
-        continue;
-      }
-      if (r === "Both sides" || r === "One side") {
-        both = r === "Both sides";
-        continue;
-      }
-      if (!r || typeof r === "string") return;
-      if (!through) {
-        if (!(r.value > 0)) {
-          c.say("The distance must be more than 0");
-          continue;
-        }
-        c.mem.offD = r.value;
-      }
-      const out = made(r.p, r.value);
-      if (!out.length) c.say("That can't be offset so far");
-      else change(c, [], out);
-      // The tool stays on: the next lines, the same distance.
-      os = [];
-    }
-  },
+  run: (c) => runOffset(c, false),
 };
+/** Offset, and Offset both sides (the same, a copy on each side to start with). */
+export async function runOffset(c: Ctx, both: boolean): Promise<void> {
+  const can = (e: Ent2D) => OFFSETS.includes(e.t) && editable(c.d())(e);
+  let through = false;
+  // What is picked already is what is offset; else the lines are picked now (Enter ends the picking).
+  let os = c.preselected().filter(can);
+  for (;;) {
+    if (!os.length) {
+      os = await c.ask.select("Objects to offset (Enter: done)", { filter: can });
+      if (!os.length) return;
+    }
+    const picked = os;
+    // (The distance of the last time, or 5 the first time: there in the box to type over or leave.)
+    const last = (c.mem.offD as number) > 0 ? (c.mem.offD as number) : 5;
+    const made = (p: V2, v: number): Ent2D[] =>
+      picked.flatMap((e) => {
+        const dd = through ? distToEnt(e, p) : v;
+        if (!(dd > 0)) return [];
+        const one = offset(e, dd, p);
+        if (!one) return [];
+        if (!both) return [one];
+        // The other side too: from a point just past the object, the way from the pointer to it.
+        const foot = sidePoint(e, p);
+        const twin = dist(p, foot) > 1e-12 ? offset(e, dd, add(foot, mul(unit(sub(foot, p)), Math.max(1e-6, dd * 1e-3)))) : null;
+        return twin ? [one, twin] : [one];
+      });
+    const words = [through ? "Distance" : "Through", both ? "One side" : "Both sides"];
+    const r = await c.ask.side(`${through ? "Point the copy goes through" : "Side to offset to"}${both ? " (both sides)" : ""} [${words.join("/")}]`, {
+      label: "Distance",
+      def: last,
+      value: !through,
+      keywords: words,
+      preview: (p, v) => made(p, v).map((x) => ({ ...x, id: "_" })),
+    });
+    if (r === "Through" || r === "Distance") {
+      through = r === "Through";
+      continue;
+    }
+    if (r === "Both sides" || r === "One side") {
+      both = r === "Both sides";
+      continue;
+    }
+    if (!r || typeof r === "string") return;
+    if (!through) {
+      if (!(r.value > 0)) {
+        c.say("The distance must be more than 0");
+        continue;
+      }
+      c.mem.offD = r.value;
+    }
+    const out = made(r.p, r.value);
+    if (!out.length) c.say("That can't be offset so far");
+    else change(c, [], out);
+    // The tool stays on: the next lines, the same distance.
+    os = [];
+  }
+}
 /** The point of an object's path nearest q (what "the other side of it" is measured through). */
 const sidePoint = (e: Ent2D, q: V2): V2 => {
   if (e.t === "circle" || e.t === "arc") return add(e.c, mul(unit(dist(q, e.c) > 1e-12 ? sub(q, e.c) : [1, 0]), e.r));

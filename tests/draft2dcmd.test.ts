@@ -356,7 +356,7 @@ const base = emptyDraft();
   const { d: d16, said: s16 } = await run(gaps, "CLOSEGAPS", [["g1", "g2", "g3"], 0.5]);
   const [g1, g2] = ["g1", "g2"].map((id) => d16.ents.find((e) => e.id === id) as Ent2D & { t: "line" });
   check("CLOSEGAPS: the 0.2 gap met halfway, the 5 gap left", near(g1.b[0], 10.1) && near(g2.a[0], 10.1) && s16.includes("1 gaps closed"), s16);
-  const { d: d17 } = await run(ln, "OFFSETBOTH", [3, ["a"]]);
+  const { d: d17 } = await run(ln, "OFFSETBOTH", [["a"], { p: [4, 5], value: 3 }, []]);
   const ys2 = only(d17, "line").map((l) => l.a[1]).sort((a, b) => a - b);
   check("OFFSETBOTH: a copy 3 each side", JSON.stringify(ys2) === "[-3,0,3]", ys2);
   const { d: d18 } = await run(circles, "CENTERMARK", [["c1", "c2"]]);

@@ -5,9 +5,9 @@
  * gaps, offset to both sides, a line touching two circles, centre marks and centre lines.
  */
 import { add, angleOf, crossings, dist, dot, mul, norm, perp, pieceDir, pieceEnd, pieceLen, pieceNearest, pieceStart, piecesOf, polar, sub, sweepOf, TAU, unit, type Piece } from "./geom";
-import { circle3, offset, rectangle, slot } from "./ops";
+import { circle3, rectangle, slot } from "./ops";
 import { Cancel, change, number, objects, point } from "./askers";
-import type { CommandDef } from "./commands";
+import { runOffset, type CommandDef } from "./commands";
 import { entId, type Ent2D, type V2 } from "./types";
 import { conicPoint, formula } from "../sketch/equation";
 import { parsePointList, spiralPoints } from "../sketch/sketchExtras";
@@ -508,26 +508,8 @@ const OFFSETBOTH: CommandDef = {
   label: "Offset both sides",
   group: "Modify",
   icon: "offset",
-  hint: "Type the distance, then pick objects: a copy on each side",
-  run: async (c) => {
-    const d = await number(c, "Offset distance", (c.mem.offD as number) ?? 5);
-    if (!(d > 0)) return c.say("The distance must be more than 0");
-    c.mem.offD = d;
-    const os = await objects(c);
-    const made: Ent2D[] = [];
-    for (const e of os) {
-      const p = piecesOf(e)[0];
-      if (!p) continue;
-      const mid = pieceNearest(p, mul(add(pieceStart(p), pieceEnd(p)), 0.5));
-      const n = perp(pieceDir(p, mid.s));
-      for (const s of [1, -1]) {
-        const o = offset(e, d, add(mid.p, mul(n, s * d)));
-        if (o) made.push(o);
-      }
-    }
-    if (!made.length) return c.say("Nothing to offset");
-    change(c, [], made);
-  },
+  hint: "Pick the lines, Enter; the distance is in the box - type another or leave it, and click: a copy on each side",
+  run: (c) => runOffset(c, true),
 };
 
 const TANLINE: CommandDef = {

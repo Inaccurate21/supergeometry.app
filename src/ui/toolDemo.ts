@@ -315,7 +315,7 @@ function draw(g: CanvasRenderingContext2D, s: Scene, w: number, h: number, zoom:
 // step by step. What the tool then makes is what the scene shows - a whole body, every side of it - and the pointer
 // steps aside at the end so the result is seen.
 
-type Demo = (t: number, s: Scene) => void;
+export type Demo = (t: number, s: Scene) => void;
 
 /** The pointer, acting: it goes somewhere and taps, or presses and drags. Called in the order things happen. */
 class Hand {
@@ -2191,6 +2191,11 @@ const pad = (s: Scene) => {
   s.face(rect(-20, -15, 20, 15, 0.2), "#4d6ea8", { flat: true, alpha: 0.35, layer: -1 });
 };
 const p2 = (x: number, y: number): V => [x, y, Z];
+/** A flat drawing seen from straight above, as 2D design shows it: a place on its sheet (40 by 30, 0,0 in the middle). */
+const FLAT = 1.5;
+const flat = (x: number, y: number): V => add(mul(RIGHT, x * FLAT), mul(UP, y * FLAT));
+const flatAt = (p: V): V2 => [0, 1].map((i) => [0, 1, 2].reduce((n, k) => n + p[k] * (i ? UP : RIGHT)[k], 0) / FLAT) as V2;
+const flatPad = (s: Scene) => s.face([flat(-20, -13), flat(20, -13), flat(20, 13), flat(-20, 13)], "#4d6ea8", { flat: true, alpha: 0.35, layer: -1 });
 const arcPts = (c: V2, r: number, a0: number, a1: number, n = 20): V[] => Array.from({ length: n + 1 }, (_, i) => p2(c[0] + r * Math.cos(((a0 + ((a1 - a0) * i) / n) * Math.PI) / 180), c[1] + r * Math.sin(((a0 + ((a1 - a0) * i) / n) * Math.PI) / 180)));
 /** As much of a line of points as k (0 to 1) of the way along. */
 const part = (pts: V[], k: number): V[] => {
@@ -2725,67 +2730,67 @@ Object.assign(DEMOS, {
   // 2D design's Trim: nothing to choose first - the part under the pointer shows as it would go and a click cuts it;
   // a drag across several parts (the scissors) cuts them all.
   "d2-trim": (t: number, s: Scene) => {
-    pad(s);
+    flatPad(s);
     const h = new Hand(s, t);
     say(s, t, 0, "Point at a part: what would be cut shows red - nothing to choose first. A click cuts it.");
-    const cut = h.tap(0.08, 0.26, p2(4, -6));
+    const cut = h.tap(0.08, 0.26, flat(4, -6));
     say(s, t, 0.34, "Or drag across several parts: all of them are cut at once.");
-    const k = t > 0.36 ? h.drag(0.48, 0.7, p2(-12, 7), p2(12, 7)) : 0;
+    const k = t > 0.36 ? h.drag(0.48, 0.7, flat(-12, 7), flat(12, 7)) : 0;
     say(s, t, 0.78, "Shift: the line is run on instead. Enter or Esc puts the tool away.");
     h.away(0.8);
     const done = t >= 0.73;
-    ink(s, [p2(-15, 2), p2(15, 2)]);
-    ink(s, [p2(-15, -6), p2(0, -6)]);
-    ink(s, [p2(8, -6), p2(15, -6)]);
-    if (!cut) s.path([p2(0, -6), p2(8, -6)], t > 0.16 ? CUT : INK, t > 0.16, false, 2.6, 6);
+    ink(s, [flat(-15, 2), flat(15, 2)]);
+    ink(s, [flat(-15, -6), flat(0, -6)]);
+    ink(s, [flat(8, -6), flat(15, -6)]);
+    if (!cut) s.path([flat(0, -6), flat(8, -6)], t > 0.16 ? CUT : INK, t > 0.16, false, 2.6, 6);
     for (const x of [-8, 0, 8]) {
-      ink(s, [p2(x, -11), p2(x, 2)]);
+      ink(s, [flat(x, -11), flat(x, 2)]);
       const crossed = k > 0 && -12 + 24 * k > x;
-      if (!done) s.path([p2(x, 2), p2(x, 11)], crossed ? CUT : INK, crossed, false, crossed ? 2.6 : 2.2, 6);
+      if (!done) s.path([flat(x, 2), flat(x, 11)], crossed ? CUT : INK, crossed, false, crossed ? 2.6 : 2.2, 6);
     }
-    if (k > 0 && !done) s.path([p2(-12, 7), p2(-12 + 24 * k, 7)], PICK, true, false, 1.4, 7);
+    if (k > 0 && !done) s.path([flat(-12, 7), flat(-12 + 24 * k, 7)], PICK, true, false, 1.4, 7);
   },
   // 2D design's Extend: the run a line would add shows green under the pointer, a click adds it; a drag across
   // several lines runs them all on.
   "d2-extend": (t: number, s: Scene) => {
-    pad(s);
+    flatPad(s);
     const h = new Hand(s, t);
     say(s, t, 0, "Point at the end of a line: the run it would add shows green - nothing to choose first. A click adds it.");
-    const on = h.tap(0.08, 0.28, p2(-3, -6));
+    const on = h.tap(0.08, 0.28, flat(-3, -6));
     say(s, t, 0.36, "Or drag across several lines: each runs on to what it meets first.");
-    const k = t > 0.38 ? h.drag(0.5, 0.7, p2(-4, -2), p2(-4, 10)) : 0;
+    const k = t > 0.38 ? h.drag(0.5, 0.7, flat(-4, -2), flat(-4, 10)) : 0;
     say(s, t, 0.78, "Shift: the part is cut instead. Enter or Esc puts the tool away.");
     h.away(0.8);
     const done = t >= 0.73;
-    ink(s, [p2(10, -11), p2(10, 11)]);
-    ink(s, [p2(-15, -6), p2(-2, -6)]);
-    if (on) ink(s, [p2(-2, -6), p2(10, -6)]);
-    else if (t > 0.16) s.path([p2(-2, -6), p2(10, -6)], ADD, true, false, 2.6, 6);
+    ink(s, [flat(10, -11), flat(10, 11)]);
+    ink(s, [flat(-15, -6), flat(-2, -6)]);
+    if (on) ink(s, [flat(-2, -6), flat(10, -6)]);
+    else if (t > 0.16) s.path([flat(-2, -6), flat(10, -6)], ADD, true, false, 2.6, 6);
     for (const y of [2, 7]) {
-      ink(s, [p2(-15, y), p2(-2, y)]);
+      ink(s, [flat(-15, y), flat(-2, y)]);
       const crossed = k > 0 && -2 + 12 * k > y;
-      if (done) ink(s, [p2(-2, y), p2(10, y)]);
-      else if (crossed) s.path([p2(-2, y), p2(10, y)], ADD, true, false, 2.6, 6);
+      if (done) ink(s, [flat(-2, y), flat(10, y)]);
+      else if (crossed) s.path([flat(-2, y), flat(10, y)], ADD, true, false, 2.6, 6);
     }
-    if (k > 0 && !done) s.path([p2(-4, -2), p2(-4, -2 + 12 * k)], PICK, true, false, 1.4, 7);
+    if (k > 0 && !done) s.path([flat(-4, -2), flat(-4, -2 + 12 * k)], PICK, true, false, 1.4, 7);
   },
   // 2D design's Offset: the lines picked, the distance in a box by the pointer (typed over or left), the copy on the
   // pointer's side as it moves - a click puts it down.
   "d2-offset": (t: number, s: Scene) => {
-    pad(s);
+    flatPad(s);
     const h = new Hand(s, t);
     say(s, t, 0, "Pick the lines (or have them picked before), then Enter.");
-    const on = h.tap(0.08, 0.24, p2(-4, -3));
+    const on = h.tap(0.08, 0.24, flat(-4, -3));
     say(s, t, 0.3, "The distance is in the box by the pointer - type another, or leave it. The copy follows the pointer's side.");
-    const put = on && h.tap(0.46, 0.66, p2(3, 7));
+    const put = on && h.tap(0.46, 0.66, flat(3, 7));
     say(s, t, 0.74, "A click puts it down. The tool stays on: the next lines, the same distance.");
     h.away(0.8);
-    ink(s, [p2(-13, -3), p2(13, -3)], on && !put ? PICK : INK);
+    ink(s, [flat(-13, -3), flat(13, -3)], on && !put ? PICK : INK);
     // (Which side the pointer is on, once it has left the line.)
-    const up = h.pos[1] > -2;
-    if (put) ink(s, [p2(-13, 2), p2(13, 2)]);
-    else if (on && t > 0.5 && up) s.path([p2(-13, 2), p2(13, 2)], ADD, true, false, 2.2, 6);
-    if (on && !put && t > 0.3) s.text([h.pos[0] + 4.5, h.pos[1] - 2.5, Z], "5 mm", "#93c5fd");
+    const up = flatAt(h.pos)[1] > -2;
+    if (put) ink(s, [flat(-13, 2), flat(13, 2)]);
+    else if (on && t > 0.5 && up) s.path([flat(-13, 2), flat(13, 2)], ADD, true, false, 2.2, 6);
+    if (on && !put && t > 0.3) s.text(flat(flatAt(h.pos)[0] + 7, flatAt(h.pos)[1] - 3.5), "5 mm", "#93c5fd");
   },
   "sk-extend": (t: number, s: Scene) => {
     pad(s);
@@ -4731,6 +4736,49 @@ export function drawDemo(id: string, t: number, canvas: HTMLCanvasElement, zoom 
   d.demo(t, s);
   draw(canvas.getContext("2d")!, s, canvas.width, canvas.height, zoom);
   return s.caption;
+}
+
+/** What a scene on a flat sheet is drawn with (2D design's own scenes: draft2d/demos.ts). */
+export type Drawn = { ink: (pts: V2[], color?: string, closed?: boolean, dash?: boolean) => void; fill: (pts: V2[], color: string, over?: number) => void; spot: (p: V2) => void; text: (at: V2, words: string) => void; add: string; cut: string; pick: string; at: V2 };
+/** A step of such a scene: a tap at a place, or (no place) Enter or something typed; the words under the picture. */
+export type FlatStep = { at?: V2; key?: string; say: string };
+/**
+ * A scene on a flat sheet: its steps one after another, then what they make (`k` from 0 to 1) with the last words.
+ * `show` draws the sheet once `n` steps are done; `d.at` is where the pointer is, for what follows it.
+ */
+export function flatDemo(steps: FlatStep[], end: string, show: (d: Drawn, n: number, k: number) => void): Demo {
+  return (t, s) => {
+    flatPad(s);
+    const h = new Hand(s, t);
+    const each = 0.68 / steps.length;
+    let n = 0;
+    let key = "";
+    steps.forEach((st, i) => {
+      const a = 0.03 + i * each;
+      say(s, t, a, st.say);
+      if (st.at ? h.tap(a + each * 0.15, a + each * 0.75, flat(...st.at)) : t >= a + each * 0.6) n = i + 1;
+      if (st.key && t >= a && t < a + each) key = st.key;
+    });
+    say(s, t, 0.74, end);
+    h.away(0.78);
+    const at = flatAt(h.pos);
+    // (By the pointer; nothing pointed at yet: over the bottom of the sheet.)
+    if (key) s.text(at[1] < -13 ? flat(0, -10.5) : flat(at[0] + 3 + key.length * 0.8, at[1] - 3.8), key, "#93c5fd");
+    show(
+      {
+        ink: (pts, color = INK, closed = false, dash = false) => (dash ? s.path(pts.map((q) => flat(...q)), color, true, closed, 1.8, 6) : ink(s, pts.map((q) => flat(...q)), color, closed)),
+        fill: (pts, color, over = 0) => s.face(pts.map((q) => flat(...q)), color, { flat: true, layer: over, edge: false }),
+        spot: (p) => spot(s, flat(...p)),
+        text: (q, words) => s.text(flat(...q), words, "#93c5fd"),
+        add: ADD,
+        cut: CUT,
+        pick: PICK,
+        at,
+      },
+      n,
+      span(t, 0.03 + (steps.length - 0.25) * each, 0.86),
+    );
+  };
 }
 
 // ------------------------------------------------------------------ the window
