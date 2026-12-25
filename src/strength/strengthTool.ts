@@ -40,6 +40,8 @@ export class StrengthTool implements Tool {
   private level = "";
   private fine: FineMesh | null = null;
   private card: HTMLElement | null = null;
+  /** The load put on and taken off over and over (the part bending with it). */
+  private anim = 0;
   /** The mesh the faces are numbers of: made again, they are picked again. */
   private mesh: BodyMesh | null = null;
 
@@ -112,7 +114,20 @@ export class StrengthTool implements Tool {
     this.again();
   }
 
+  private animate(on: boolean): void {
+    if (this.anim) cancelAnimationFrame(this.anim);
+    this.anim = 0;
+    if (!on) return void this.app.view.paintBend(1);
+    const t0 = performance.now();
+    const step = (now: number) => {
+      this.app.view.paintBend((1 - Math.cos(((now - t0) / 2400) * 2 * Math.PI)) / 2);
+      this.anim = requestAnimationFrame(step);
+    };
+    this.anim = requestAnimationFrame(step);
+  }
+
   private stop(): void {
+    this.animate(false);
     window.clearTimeout(this.timer);
     this.worker?.terminate();
     this.worker = null;
@@ -203,6 +218,7 @@ export class StrengthTool implements Tool {
         { type: "choice", label: "Plastic", list: true, options: PLASTICS.map(({ id, name }) => ({ id, label: name })), value: last.plastic, onChange: (id) => ((last.plastic = id), this.again()) },
         { type: "toggle", label: "Load stays on", value: last.stays, onChange: (v: boolean) => ((last.stays = v), this.result ? this.draw() : this.show()) },
         { type: "toggle", label: "Solid (100% infill)", value: last.solid, onChange: (v: boolean) => ((last.solid = v), this.again()) },
+        ...(this.result ? [{ type: "toggle" as const, label: "Animate the load", value: this.anim !== 0, onChange: (v: boolean) => (this.animate(v), this.show()) }] : []),
       ],
       onOk: () => this.app.setTool(null),
     } as Parameters<typeof ui.showPanel>[0]);

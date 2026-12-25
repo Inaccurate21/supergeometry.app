@@ -300,4 +300,25 @@ const tau = 0.8, nu = (tau - 0.5) / 3, UL = 0.02;
   check(`fan from blades set flat: ${flat.flow.toFixed(4)} m³/h - next to nothing`, Math.abs(flat.flow) < 0.1 * a.flow);
 }
 
+// Walls far thinner than a cube (26.12, an owner's sheet-metal box with 0.5 mm walls): a square duct 100 × 100 mm,
+// 400 long, its walls 0.5 mm, on a grid of 32 cubes along it (12.5 mm a cube). No cube's middle is in a wall, so the
+// air would get out between them; every cube a wall passes through is taken as wall instead: the air goes from end
+// to end, as much out as in. A duct with walls thicker than a cube stays as it was (not taken as thin).
+{
+  const tube = squareTube(400, 100, 0.5);
+  const ops: Opening[] = [
+    { tris: square(0, 0, 101), normal: [-1, 0, 0], role: "in" },
+    { tris: square(400, 0, 101), normal: [1, 0, 0], role: "out" },
+  ];
+  const g = boxGrid(tube.flatMap((m) => m.positions), 32);
+  const r = solveDuct(g, tube, ops, { speed: 2, steps: 1500 });
+  const [i, o] = r.openings;
+  check(`thin-walled duct (0.5 mm walls, ${g.h.toFixed(1)} mm cubes): worked out, its walls taken as a cube thick (${r.thin})`, r.thin === true);
+  check(`… in ${i.flow.toFixed(1)} m³/h, out ${(-o.flow).toFixed(1)} m³/h: as much out as in (within 3%), the air in at 2 m/s (${i.speed.toFixed(2)})`, i.flow > 0 && Math.abs(-o.flow / i.flow - 1) < 0.03 && Math.abs(i.speed - 2) < 0.2);
+  const thick = squareTube(400, 100, 30);
+  const g2 = boxGrid(thick.flatMap((m) => m.positions), 32);
+  const r2 = solveDuct(g2, thick, [{ tris: square(0, 0, 160), normal: [-1, 0, 0], role: "in" }, { tris: square(400, 0, 160), normal: [1, 0, 0], role: "out" }], { speed: 2, steps: 300 });
+  check(`… a duct with 30 mm walls on the same grid: not taken as thin (${r2.thin})`, !r2.thin);
+}
+
 done();

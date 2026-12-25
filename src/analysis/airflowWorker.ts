@@ -1,5 +1,5 @@
 // The airflow off the page's thread (airflow.ts, duct.ts): seconds to a minute or two on a fine grid.
-import { realTau, solveFlow, solveNested, streamlines, tunnelFor, voxelize, wallLinks, windFrame, frontalWidth, type FlowDir, type FlowResult, type Grid, type Vec3 } from "./airflow";
+import { realTau, solidOf, solveFlow, solveNested, streamlines, tunnelFor, wallLinks, windFrame, frontalWidth, type FlowDir, type FlowResult, type Grid, type Vec3 } from "./airflow";
 import { boxGrid, solveDuct, type DuctResult, type Fan, type Opening } from "./duct";
 
 type MeshIn = { positions: Float32Array; indices: Uint32Array };
@@ -69,13 +69,13 @@ self.onmessage = (e: MessageEvent<AirflowJob | DuctJob>) => {
       return;
     }
     const grid = tunnelFor(all, job.dir, job.n, windFrame(job.dir, job.pitch ?? 0, job.yaw ?? 0));
-    const solid = voxelize(grid, job.meshes);
+    const { solid, thin } = solidOf(grid, job.meshes);
     if (!solid.some((v) => v)) throw new Error("the bodies are too thin for this grid: no cube is inside them");
     const width = frontalWidth(grid.dims, solid);
     const reReal = job.speed ? (job.speed * width * grid.h * 1e-3) / 1.5e-5 : undefined;
     const tau0 = job.real && job.speed ? realTau(job.speed, width * grid.h, width) : undefined;
     // The walls where the surface is (not on the cubes' steps).
-    const walls = wallLinks(grid, job.meshes, (i) => solid[i] === 1, (i) => solid[i] === 0);
+    const walls = thin ? undefined : wallLinks(grid, job.meshes, (i) => solid[i] === 1, (i) => solid[i] === 0);
     // (Real air: the law of the wall where the air stays on the surface - friction as a coarse grid cannot give it; the
     // plain bounce drags several times too hard - and the plain bounce in the bubbles where it comes off.)
     const coarse = solveFlow({ dims: grid.dims, solid, walls, tau0, regular: job.real, wallStress: !!job.real, attachedOnly: !!job.real, progress: job.finer ? (f) => progress(f * 0.4) : progress });

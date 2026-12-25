@@ -618,7 +618,7 @@ export class Viewport {
   private anaMat: ReturnType<typeof analysisMaterial> | null = null;
 
   /** A body coloured by a value at each of its points (0 blue to 1 red) and drawn bent, `larger` times as far (Strength). */
-  private painted: { body: string; own: BufferGeometry } | null = null;
+  private painted: { body: string; own: BufferGeometry; base?: Float32Array; moved?: Float32Array; larger?: number } | null = null;
   paint(p: { body: string; mesh: { positions: Float32Array; normals: Float32Array; indices: Uint32Array }; values: Float32Array; moved: Float32Array; larger: number } | null): void {
     const was = this.painted && this.bodies.get(this.painted.body);
     if (was) {
@@ -634,10 +634,23 @@ export class Viewport {
       g.setAttribute("normal", new BufferAttribute(p.mesh.normals, 3));
       g.setAttribute("curv", new BufferAttribute(p.values, 1));
       g.setIndex(new BufferAttribute(p.mesh.indices, 1));
-      this.painted = { body: p.body, own: b.mesh.geometry };
+      this.painted = { body: p.body, own: b.mesh.geometry, base: p.mesh.positions, moved: p.moved, larger: p.larger };
       b.mesh.geometry = g;
     }
     this.applyAnalysis();
+    this.dirty = true;
+  }
+
+  /** The painted body bent by a share of its movement (0…1: an animation of the load going on and off). */
+  paintBend(share: number): void {
+    const p = this.painted;
+    const b = p && this.bodies.get(p.body);
+    if (!p || !b || !p.base || !p.moved) return;
+    const a = b.mesh.geometry.getAttribute("position") as BufferAttribute;
+    const arr = a.array as Float32Array;
+    const k = (p.larger ?? 1) * share;
+    for (let i = 0; i < arr.length; i++) arr[i] = p.base[i] + p.moved[i] * k;
+    a.needsUpdate = true;
     this.dirty = true;
   }
 

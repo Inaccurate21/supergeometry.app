@@ -3,6 +3,8 @@
 // not too stiffly). Faces held fixed, forces on others; the displacements found by conjugate gradients, the stress
 // of each cube from them (von Mises). Units: mm, N, MPa.
 
+import { shellOf, solveShell } from "./feaShell";
+
 export type Vec3 = [number, number, number];
 
 export interface Material {
@@ -48,6 +50,8 @@ export interface FeaInput {
   maxIterations?: number;
   /** Told every so many iterations: how far (0…1). */
   progress?(f: number): void;
+  /** The body's face of each triangle: with it, thin walls are solved as shells (feaShell.ts). */
+  faces?: ArrayLike<number>;
 }
 
 export interface FeaResult {
@@ -73,6 +77,8 @@ export interface FeaResult {
   converged: boolean;
   /** Cells not joined to anything held (left out). */
   loose: number;
+  /** Thin walls solved as shells (no bricks): the result on the body's own corners. */
+  shell?: { thickness: number; triangles: number; vertexU: Float32Array; vertexVm: Float32Array };
 }
 
 // ------------------------------------------------------------------ the element
@@ -279,6 +285,19 @@ export function solveFea(input: FeaInput): FeaResult {
   if (!(vol > 0)) throw new Error("The body is not a closed solid");
   const want = Math.max(200, input.cells ?? 12000);
   const h0 = Math.cbrt(vol / want);
+  // Walls under two bricks thick (a shelled box, sheet metal): as shells.
+  if (input.faces) {
+    const part = shellOf(input, input.faces, 2 * h0);
+    if (part) {
+      const r = solveShell(input, input.faces, part);
+      return {
+        h: [1, 1, 1], origin: [0, 0, 0], dims: [0, 0, 0], cell: new Int32Array(0), u: new Float64Array(0), vm: new Float32Array(0),
+        maxStress: r.maxStress, stress99: r.stress99, maxDisplacement: r.maxDisplacement, safety: r.safety,
+        cells: r.triangles, fixedNodes: r.fixedNodes, loadNodes: r.loadNodes, iterations: r.iterations, converged: r.converged, loose: r.loose,
+        shell: { thickness: r.thickness, triangles: r.triangles, vertexU: r.vertexU, vertexVm: r.vertexVm },
+      };
+    }
+  }
   // (Bricks a little longer or shorter each way, so the grid spans the body exactly: a block's sides fall on the
   // grid, and a 10 mm bar is 10 mm across in bricks, not a brick more.)
   const dims: [number, number, number] = [0, 1, 2].map((k) => Math.max(1, Math.round((hi[k] - lo[k]) / h0))) as [number, number, number];

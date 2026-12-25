@@ -109,6 +109,72 @@ export function tunnelFor(positions: ArrayLike<number>, dir: FlowDir, n: number,
  * Which cubes are inside the bodies: a ray along the grid's x through each row of cube centres, inside between
  * crossings of the surface (closed meshes).
  */
+/**
+ * The cubes a surface passes through (each triangle against each cube near it, the cube's closed box a hair bigger:
+ * separating axes), but not triangles `skip` says (by their middle and normal).
+ */
+export function surfaceCells(g: Grid, meshes: { positions: ArrayLike<number>; indices: ArrayLike<number> }[], skip?: (c: Vec3, n: Vec3) => boolean): Uint8Array {
+  const [nx, ny, nz] = g.dims;
+  const out = new Uint8Array(nx * ny * nz);
+  const e = 0.5 + 1e-4;
+  for (const m of meshes) {
+    const P = m.positions, I = m.indices;
+    for (let t = 0; t + 2 < I.length; t += 3) {
+      const w = [I[t], I[t + 1], I[t + 2]].map((k) => [P[3 * k], P[3 * k + 1], P[3 * k + 2]] as Vec3);
+      const u: Vec3 = [w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2]];
+      const v: Vec3 = [w[2][0] - w[0][0], w[2][1] - w[0][1], w[2][2] - w[0][2]];
+      const nn: Vec3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      const L = Math.hypot(nn[0], nn[1], nn[2]);
+      if (L < 1e-12) continue;
+      if (skip) {
+        const c: Vec3 = [(w[0][0] + w[1][0] + w[2][0]) / 3, (w[0][1] + w[1][1] + w[2][1]) / 3, (w[0][2] + w[1][2] + w[2][2]) / 3];
+        if (skip(c, [nn[0] / L, nn[1] / L, nn[2] / L])) continue;
+      }
+      const q = w.map((p) => toGrid(g, p));
+      const lo = [0, 1, 2].map((k) => Math.max(0, Math.floor(Math.min(q[0][k], q[1][k], q[2][k]) - 1e-4)));
+      const hi = [0, 1, 2].map((k, j) => Math.min([nx, ny, nz][j] - 1, Math.floor(Math.max(q[0][k], q[1][k], q[2][k]) + 1e-4)));
+      const f = [0, 1, 2].map((k) => [q[(k + 1) % 3][0] - q[k][0], q[(k + 1) % 3][1] - q[k][1], q[(k + 1) % 3][2] - q[k][2]]);
+      const n = [(f[0][1] * f[1][2] - f[0][2] * f[1][1]), (f[0][2] * f[1][0] - f[0][0] * f[1][2]), (f[0][0] * f[1][1] - f[0][1] * f[1][0])];
+      // The axes: the box's three, the triangle's normal, the nine edge × box-axis crosses.
+      const axes: number[][] = [n];
+      for (const d of f) axes.push([0, -d[2], d[1]], [d[2], 0, -d[0]], [-d[1], d[0], 0]);
+      for (let z = lo[2]; z <= hi[2]; z++)
+        for (let y = lo[1]; y <= hi[1]; y++)
+          for (let x = lo[0]; x <= hi[0]; x++) {
+            const c = [x + 0.5, y + 0.5, z + 0.5];
+            let hit = true;
+            for (const a of axes) {
+              const r = e * (Math.abs(a[0]) + Math.abs(a[1]) + Math.abs(a[2]));
+              if (r < 1e-12) continue;
+              let mn = Infinity, mx = -Infinity;
+              for (const p of q) {
+                const s = a[0] * (p[0] - c[0]) + a[1] * (p[1] - c[1]) + a[2] * (p[2] - c[2]);
+                ((mn = Math.min(mn, s)), (mx = Math.max(mx, s)));
+              }
+              if (mn > r || mx < -r) { hit = false; break; }
+            }
+            if (hit) out[x + nx * (y + ny * z)] = 1;
+          }
+    }
+  }
+  return out;
+}
+
+/**
+ * The bodies' cubes, walls thinner than a cube kept (a shelled box, sheet metal: no cube's middle in them, so the
+ * cubes by their middles leave them out, or let the air through them): with every cube a surface passes through
+ * when those are many more (four times) than the cubes inside. `thin`: so taken.
+ */
+export function solidOf(g: Grid, meshes: { positions: ArrayLike<number>; indices: ArrayLike<number> }[]): { solid: Uint8Array; thin: boolean } {
+  const solid = voxelize(g, meshes);
+  const wall = surfaceCells(g, meshes);
+  let s = 0, w = 0;
+  for (let i = 0; i < solid.length; i++) ((s += solid[i]), (w += wall[i] && !solid[i] ? 1 : 0));
+  if (w <= 4 * s) return { solid, thin: false };
+  for (let i = 0; i < solid.length; i++) if (wall[i]) solid[i] = 1;
+  return { solid, thin: true };
+}
+
 export function voxelize(g: Grid, meshes: { positions: ArrayLike<number>; indices: ArrayLike<number> }[]): Uint8Array {
   const [nx, ny, nz] = g.dims;
   const solid = new Uint8Array(nx * ny * nz);
@@ -1114,7 +1180,7 @@ export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: num
   const grid: Grid = { dims, h, origin, frame: cg.frame };
   const [nx, ny, nz] = dims;
   const N = nx * ny * nz;
-  const solid = voxelize(grid, meshes);
+  const { solid, thin } = solidOf(grid, meshes);
   const kind = new Uint8Array(N);
   const inU = new Float32Array(3 * N);
   // (The inlet's pressure floats - taken from the cube behind it - so the pressure waves of the start leave by it.)
@@ -1146,7 +1212,7 @@ export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: num
   const law = opt.wallLaw ? opt.wallLaw * factor : 0;
   // (The law of the wall at the walls alone - see FlowOptions.wallStress - where the air stays on them, as in the tunnel.)
   const stress = !law && !!opt.wallStress;
-  const walls = law || stress ? undefined : wallLinks(grid, meshes, (i) => kind[i] === SOLID, (i) => kind[i] === AIRC);
+  const walls = law || stress || thin ? undefined : wallLinks(grid, meshes, (i) => kind[i] === SOLID, (i) => kind[i] === AIRC);
   const steps = Math.round((2 * nx) / U0);
   const out = solveLattice({ dims, kind, inU, inRho, steps, tail: 0.25, tau0, walls, regular: opt.regular, progress: opt.progress, ...(law ? { wallDist: wallDistances(dims, kind), mix2: mixingLengths(dims, kind, law) } : {}), ...(stress ? { wallDist: wallDistances(dims, kind), attachedAlong: [1, 0, 0] as Vec3 } : {}) });
   // Frontal area and coefficients as the tunnel gives them (fine cubes).

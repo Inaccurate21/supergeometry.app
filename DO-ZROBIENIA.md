@@ -666,7 +666,18 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
       (prawdziwy ~1,05 w otwartym powietrzu, więcej przy 11% zasłonięcia tunelu). Kula Re 13 000: 1,06 zamiast 1,11.
       Gęstsza siatka przy bryłach też z prawem ściany: sześcian 1,57 zamiast 1,89 (siatka 24).
       Zostaje: przy siatce 40 i gęstszej przy bryłach wynik skacze (1,02 przy 1,22 bez prawa) – na grubych
-      siatkach to wciąż szacunek.
+      siatkach to wciąż szacunek. (26.12 sprawdzone, sześcian n=40, prawdziwe powietrze: zgrubna siatka 1,278;
+      gęstsza z prawem ściany 1,017; gęstsza z prawem i ściankami tam, gdzie powierzchnia – 0,975; gęstsza bez
+      prawa 1,212. Ścianki „tam, gdzie powierzchnia” nie są lekarstwem – skok bierze się z prawa ściany na
+      drobniejszej siatce; zostaje jako szacunek, opisany w oknie.)
+    - [x] cienkie ścianki (26.12, model właściciela: skrzynka z powłoką 0,5 mm, pół metra): przepływ „Przez część”
+      kończył się „powietrze ucieka inną drogą” (żadna kostka siatki ~25 mm nie miała środka w ściance), a opływ
+      „bryły za cienkie dla tej siatki”. Teraz każda kostka, przez którą przechodzi ścianka, jest ścianką (otwory
+      wybrane zostają otwarte); w oknie uwaga, że przejścia są do kostki węższe. Testy: duct.test (kanał 0,5 mm
+      na siatce 12,5 mm – tyle samo wylatuje, ile wlatuje), thinair.test, thinwalls.real nr 4.
+    - [x] animacje (26.12): „Płynące linie” – po liniach prądu biegną jaśniejsze impulsy z prędkością powietrza
+      (zagęszczają się, gdzie zwalnia); dym barwiony prędkością jak linie. Analiza naprężeń i Wytrzymałość:
+      „Animuj obciążenie” – bryła ugina się i wraca, kolory rosną z obciążeniem.
     - Cd sześcianu przy prawdziwym powietrzu 1,67 na siatce 8 sześcianików na bryłę (prawdziwy ~1,05 w otwartej
       przestrzeni, tu 11% tunelu zasłonięte) – na grubej siatce to nadal szacunek.
     - [x] **wirujące łopatki wentylatora – zrobione 25.12**: pole „obroty łopatek” (i kierunek). Łopatki oprócz pchania
@@ -686,7 +697,9 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 - [x] Zagnij ponownie (L78): wynik jako bryła dokładna – zrobione 23.12 (etap 23: płyta cięta wzdłuż linii pasa gięcia,
   potem zamieniana na bryłę z prawdziwych ścian – płaskie części to płaszczyzny, każde gięcie dwa walce; gdy się nie
   uda – siatka z komunikatem; testy tests/refoldexact.test.ts, production17.real nr 3). Pełne odgięcie/zagięcie części
-  blaszanej na drzewie cech – później.
+  blaszanej na drzewie cech – później. (26.12: do decyzji właściciela, jak ma wyglądać w historii – para kroków
+  „Rozegnij” i „Zagnij” z cięciami pomiędzy, czy jeden krok z cięciami w rozwinięciu; obecnie: Rozwinięcie › Do
+  szkicu, cięcia w szkicu, Zagnij ponownie – bryła dokładna, ale niepowiązana z bryłą wyjściową.)
 - Profile rowkowe (L116): kształt rowka uproszczony (36 punktów dla 2020), wymiary zewnętrzne i rozstaw rowków
   zgodne z serią; nie odwzorowuje konkretnego producenta. [x] Siłowniki ISO 6432 (mini, Ø8–25) – dodane 23.12
   (etap 23: wybór Normy w Siłowniku pneumatycznym; okrągła rura, gwintowany czop z przodu, tłoczysko; tłoczysko, jego
@@ -814,11 +827,13 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   ścieżka nie ma testu: nie udało się tu zbudować takiej bryły). Przy okazji poprawione w czytniku: bryła z wnęką
   wchodziła jako pełna (wnęka była drugą bryłą), ściana bez pętli (cała kula, torus) dawała ciało bez objętości.
 - XT: pliki sprzed wersji 13 (ok. 2000 r., bez opisu schematu w pliku) – komunikat; postać tekstowa: pola użytkownika
-  czytane przy każdym węźle (tak czyta się do końca prawdziwy plik z nimi).
+  czytane przy każdym węźle (tak czyta się do końca prawdziwy plik z nimi). (26.12: bez prawdziwego pliku sprzed v13
+  na wolnej licencji nie da się odtworzyć ich wbudowanego schematu – czeka na próbkę.)
 - .prt (NX) / .par / .psm (Solid Edge) / JT / .shapr: szukamy danych XT w środku (wprost, w strumieniach plików
   złożonych, spakowanych zlib, w .zip) – sprawdzone tylko na naszych plikach próbnych; prawdziwe pliki tych programów
   mogą trzymać bryły inaczej (np. w partycjach z deltami, w SQLite podzielone na strony) – wtedy komunikat. Bez
-  historii, złożeń i kolorów z tych programów.
+  historii, złożeń i kolorów z tych programów. (26.12: dalej czeka na prawdziwe pliki – bez nich każda zmiana byłaby
+  zgadywaniem formatu.)
 - .ipt/.iam i .sldprt/.sldasm: bez historii (same bryły i rozmieszczenie); części złożenia trzeba dać w .zip razem
   ze złożeniem; komponenty „wirtualne” (zapisane w złożeniu) pominięte z komunikatem.
 - [x] Bloki/komponenty wstawione z nierównym rozciągnięciem (inna skala w każdą stronę, także ukośnie i ze
@@ -838,3 +853,14 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   rzuca własnego cienia (work18.real nr 6, tests/trace2.test.ts) – zrobione 23.12. Punkt zamknięty.
 - Kursy (L129): karta prowadzi i sprawdza wynik, ale nie blokuje innych stuknięć (jak samouczek ze śrubą) – celowo.
 - Testy w Node: dodana zależność deweloperska wabt (Apache-2.0) do budowania przykładowego modułu .wat → .wasm.
+
+## Analiza naprężeń – cienkie ścianki (26.12)
+- [x] Ścianki cieńsze niż dwie kostki (powłoka, blacha, cienka rura) liczone jako powłoka z trójkątów płytowych
+  (rozciąganie + zginanie cienkiej płyty), a nie z kostek – wcześniej skrzynka 0,5 mm kończyła się „Przytrzymaj co
+  najmniej jedną ścianę” (żadna kostka nie trafiała w ściankę). Sprawdzone: wspornik 100 × 20 × 0,5 – ugięcie 2% od
+  teorii belki, naprężenie przy utwierdzeniu 4%, rozciąganie 2%; skrzynka 400 × 600 × 250 rozwiązana w sekundę;
+  model właściciela (~7 tys. trójkątów) ok. 50 s. Testy feashell.test, thinwalls.real nr 2–3.
+- Zostaje: część mieszana (grube i cienkie miejsca naraz) idzie dalej kostkami; powłoka bierze jedną stronę ścianki
+  (środek ścianki o pół grubości obok – przy 0,5 mm bez znaczenia); obciążenia jako siła rozłożona po węzłach.
+- [x] Wstaw › Projekt przyjmuje pliki „….super.json” (tak zapisuje telefon) – wcześniej „aplikacja nie czyta tego
+  rodzaju pliku” (thinwalls.real nr 1).

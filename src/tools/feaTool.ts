@@ -30,6 +30,13 @@ const MESHES = [
   { id: "30000", label: "Fine (slower)" },
 ];
 
+/** The body's face of each triangle of its mesh. */
+export function faceOfTris(b: Pick<BodyMesh, "indices" | "faceGroups">): Int32Array {
+  const out = new Int32Array(b.indices.length / 3).fill(-1);
+  for (const g of b.faceGroups) out.fill(g.face, g.start / 3, (g.start + g.count) / 3);
+  return out;
+}
+
 /** The triangles of some faces of a body's mesh (9 numbers each), their area and area-weighted normal per face. */
 export function faceTris(b: Pick<BodyMesh, "positions" | "indices" | "faceGroups">, faces: number[]): { tris: number[]; area: number; normal: Vec3 }[] {
   return faces.map((face) => {
@@ -82,6 +89,10 @@ export class FeaTool implements Tool {
   private exaggerate = 1;
   private worker: Worker | null = null;
   private progress: number | null = null;
+  /** How much of the load is shown (the animation runs it 0 → 1 → 0). */
+  private phase = 1;
+  private anim: number | null = null;
+  private cache: { r: FeaResult; showing: string; u: Float32Array; v: Float32Array; k: number; top: number } | null = null;
 
   constructor(
     private app: AppContext,
@@ -134,9 +145,10 @@ export class FeaTool implements Tool {
       items.push(
         { type: "choice", label: "Show", options: [{ id: "stress", label: "Stress" }, { id: "displacement", label: "Displacement" }], value: this.showing, onChange: (v) => ((this.showing = v as "stress"), this.draw(), this.show()) },
         { type: "slider", label: "Bend shown ×", value: this.exaggerate, min: 0, max: 5, step: 0.1, show: (v) => (v ? `×${v.toFixed(1)}` : "off"), onInput: (v) => ((this.exaggerate = v), this.draw()) },
+        { type: "button", label: this.anim !== null ? "Stop the animation" : "Animate the load", icon: "play", onClick: () => this.toggleAnimation() },
         // The force changing over time: the stress at every moment, from this one solve (it is linear).
         { type: "button", label: "Load over time…", icon: "play", onClick: () => void this.loadOverTime() },
-        { type: "button", label: "Clear the result", icon: "trash", onClick: () => ((this.result = null), this.app.view.setResultMesh(null), this.app.view.setGhost(false), this.show()) },
+        { type: "button", label: "Clear the result", icon: "trash", onClick: () => (this.stopAnimation(), (this.result = null), this.app.view.setResultMesh(null), this.app.view.setGhost(false), this.show()) },
       );
       const safe = r.safety;
       // (Each line put together from pieces translated on their own: the numbers in them change.)
@@ -144,7 +156,7 @@ export class FeaTool implements Tool {
         `${tr("Von Mises stress: up to")} ${r.maxStress.toFixed(1)} MPa (${r.stress99.toFixed(1)} MPa ${tr("without the sharpest corners")})`,
         `${tr("Moves up to")} ${r.maxDisplacement < 0.01 ? r.maxDisplacement.toExponential(2) : r.maxDisplacement.toFixed(3)} mm`,
         `${tr("Safety factor")} ${Number.isFinite(safe) ? safe.toFixed(2) : "∞"} (${tr("yield")} ${mat.yield} MPa)${safe < 1 ? ` - ${tr("it yields!")}` : safe < 1.5 ? ` - ${tr("little margin")}` : ""}`,
-        `${this.showing === "stress" ? `${tr("Blue 0 → red")} ${r.stress99.toFixed(1)} MPa` : `${tr("Blue 0 → red")} ${r.maxDisplacement.toPrecision(3)} mm`} · ${r.cells} ${tr("bricks")}${r.converged ? "" : ` · ${tr("not fully converged")}`}${r.loose ? ` · ${r.loose} ${tr("loose bricks left out")}` : ""}`,
+        `${this.showing === "stress" ? `${tr("Blue 0 → red")} ${r.stress99.toFixed(1)} MPa` : `${tr("Blue 0 → red")} ${r.maxDisplacement.toPrecision(3)} mm`} · ${r.shell ? `${tr("thin walls as shells")} ${r.shell.thickness.toFixed(2)} mm, ${r.cells} ${tr("triangles")}` : `${r.cells} ${tr("bricks")}`}${r.converged ? "" : ` · ${tr("not fully converged")}`}${r.loose ? ` · ${r.loose} ${tr("loose bricks left out")}` : ""}`,
       ];
       this.app.ui.setHint(lines.join("\n"));
       // (The hint line shows only warnings now: the numbers in a window of their own.)
@@ -195,6 +207,7 @@ export class FeaTool implements Tool {
       loads: loadsOf(b, this.loaded, this.force, this.dir),
       material: mat,
       cells: Number(this.cells),
+      faces: faceOfTris(b),
     };
     this.worker?.terminate();
     const w = new Worker(new URL("../analysis/feaWorker.ts", import.meta.url), { type: "module" });
@@ -213,6 +226,7 @@ export class FeaTool implements Tool {
       this.progress = null;
       if (e.data.error) this.app.ui.toast(`Could not solve: ${e.data.error}`, "error");
       if (e.data.result) {
+        this.stopAnimation();
         this.result = e.data.result;
         this.draw();
       }
@@ -228,33 +242,78 @@ export class FeaTool implements Tool {
   }
 
   /** The body's surface coloured by the result, and bent (exaggerated so it shows). */
-  private draw(): void {
+  /** Per corner of the body its displacement and the value shown (worked out once per result and choice). */
+  private perCorner(): { u: Float32Array; v: Float32Array; k: number; top: number } | null {
     const r = this.result;
     const b = this.mesh();
-    if (!r || !b) return;
+    if (!r || !b) return null;
+    if (this.cache && this.cache.r === r && this.cache.showing === this.showing) return this.cache;
+    const pos = b.positions;
+    const n = pos.length / 3;
+    const u = new Float32Array(pos.length), v = new Float32Array(n);
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) ((lo[c] = Math.min(lo[c], pos[i * 3 + c])), (hi[c] = Math.max(hi[c], pos[i * 3 + c])));
+    const size = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+    for (let i = 0; i < n; i++) {
+      const p: Vec3 = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
+      const d: Vec3 = r.shell ? [r.shell.vertexU[i * 3], r.shell.vertexU[i * 3 + 1], r.shell.vertexU[i * 3 + 2]] : displacementAt(r, p);
+      u.set(d, i * 3);
+      if (this.showing === "stress") {
+        if (r.shell) v[i] = r.shell.vertexVm[i];
+        else {
+          const cell = cellNear(r, p);
+          v[i] = cell >= 0 ? r.vm[cell] : 0;
+        }
+      } else v[i] = Math.hypot(...d);
+    }
+    // The largest movement drawn as a tenth of the body (× the slider), however small it really is.
+    const k = r.maxDisplacement > 0 ? (size * 0.1) / r.maxDisplacement : 0;
+    const top = this.showing === "stress" ? r.stress99 || 1 : r.maxDisplacement || 1;
+    this.cache = { r, showing: this.showing, u, v, k, top };
+    return this.cache;
+  }
+
+  /** The body's surface coloured by the result, and bent (exaggerated so it shows); `phase`: how much of the load. */
+  private draw(): void {
+    const c = this.perCorner();
+    const b = this.mesh();
+    if (!c || !b) return;
     const pos = b.positions;
     const n = pos.length / 3;
     const out = new Float32Array(pos.length);
     const colors = new Float32Array(pos.length);
-    let size = 0;
-    for (let k = 0; k < 3; k++) size = Math.max(size, r.dims[k] * r.h[k]);
-    // The largest movement drawn as a tenth of the body (× the slider), however small it really is.
-    const k = r.maxDisplacement > 0 ? ((size * 0.1) / r.maxDisplacement) * this.exaggerate : 0;
-    const top = this.showing === "stress" ? r.stress99 || 1 : r.maxDisplacement || 1;
+    const k = c.k * this.exaggerate * this.phase;
     for (let i = 0; i < n; i++) {
-      const p: Vec3 = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
-      const u = displacementAt(r, p);
-      for (let c = 0; c < 3; c++) out[i * 3 + c] = p[c] + u[c] * k;
-      let v = 0;
-      if (this.showing === "stress") {
-        const cell = cellNear(r, p);
-        v = cell >= 0 ? r.vm[cell] : 0;
-      } else v = Math.hypot(...u);
-      const col = heat(v / top);
-      colors.set(col, i * 3);
+      for (let q = 0; q < 3; q++) out[i * 3 + q] = pos[i * 3 + q] + c.u[i * 3 + q] * k;
+      colors.set(heat((c.v[i] * this.phase) / c.top), i * 3);
     }
     this.app.view.setGhost(true);
     this.app.view.setResultMesh({ positions: out, indices: b.indices, colors });
+  }
+
+  /** The load put on and taken off, over and over (the body bending and its colours with it). */
+  private toggleAnimation(): void {
+    if (this.anim !== null) {
+      cancelAnimationFrame(this.anim);
+      this.anim = null;
+      this.phase = 1;
+      this.draw();
+      return this.show();
+    }
+    const t0 = performance.now();
+    const step = (now: number) => {
+      this.phase = (1 - Math.cos(((now - t0) / 2400) * 2 * Math.PI)) / 2;
+      this.draw();
+      this.anim = requestAnimationFrame(step);
+    };
+    this.anim = requestAnimationFrame(step);
+    this.show();
+  }
+
+  private stopAnimation(): void {
+    if (this.anim !== null) cancelAnimationFrame(this.anim);
+    this.anim = null;
+    this.phase = 1;
   }
 
   key(e: KeyboardEvent): boolean {
@@ -264,6 +323,7 @@ export class FeaTool implements Tool {
   }
 
   exit(): void {
+    this.stopAnimation();
     this.worker?.terminate();
     this.worker = null;
     this.app.light(null);

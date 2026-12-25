@@ -136,9 +136,10 @@ export function sayRounds(app: AppContext, id: string, name: string, before = -1
 export async function insertFile(app: AppContext, chosen?: File): Promise<void> {
   // (Kinds read by installed add-on importers too.)
   const more = chosen ? "" : await importerExts();
-  const file = chosen ?? await pickFile(`${PICK},.super,.tessel` + (more ? `,${more}` : ""));
+  const file = chosen ?? await pickFile(`${PICK},.super,.tessel,.json` + (more ? `,${more}` : ""));
   if (!file) return;
-  const ext = file.name.split(".").pop()!.toLowerCase();
+  // (A project a phone saved as "….super.json" is a project.)
+  const ext = /\.super\.json$/i.test(file.name) ? "super" : file.name.split(".").pop()!.toLowerCase();
   // A kind an add-on pack reads: its importer (a module in a worker) makes it a file the app reads, inserted as that.
   const addon = await importerFor(ext);
   if (addon) {
@@ -1090,10 +1091,10 @@ function toBase64(bytes: Uint8Array): string {
  * After the Inpw Pro fork's (1npw/supergeometry.app) import into the project library.
  */
 export async function importAsProject(app: AppContext, chosen?: File): Promise<ProjectDoc | null> {
-  const file = chosen ?? (await pickFile(`${PICK},.super,.tessel`));
+  const file = chosen ?? (await pickFile(`${PICK},.super,.tessel,.json`));
   if (!file) return null;
-  const name = file.name.replace(/\.[^.]+$/, "");
-  const ext = file.name.split(".").pop()?.toLowerCase();
+  const name = file.name.replace(/\.super\.json$/i, "").replace(/\.[^.]+$/, "");
+  const ext = /\.super\.json$/i.test(file.name) ? "super" : file.name.split(".").pop()?.toLowerCase();
   if (ext === "super" || ext === "tessel") return { ...parseProject(await file.text()), name };
   const doc = emptyDoc();
   doc.name = name;

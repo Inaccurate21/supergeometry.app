@@ -5,7 +5,7 @@
 // opening, the flow in m³/h, the pressure drop from the inlets to the outlets, where the air goes fastest (where it is
 // choked), and for a fan the point it runs at on its curve. Plain functions: tests/duct.test.ts runs them.
 
-import { AIRC, INLET, OPEN, SOLID, TAU0, U0, AIR, realTau, solveLattice, wallDistances, mixingLengths, toWorld, traceLines, voxelize, wallLinks, type Grid, type Vec3 } from "./airflow";
+import { AIRC, INLET, OPEN, SOLID, TAU0, U0, AIR, realTau, solveLattice, wallDistances, mixingLengths, surfaceCells, toWorld, traceLines, voxelize, wallLinks, type Grid, type Vec3 } from "./airflow";
 
 type Meshes = { positions: ArrayLike<number>; indices: ArrayLike<number> }[];
 
@@ -128,6 +128,8 @@ export function fanOnFace(o: Pick<Opening, "tris" | "normal">): { center: Vec3; 
 
 export interface DuctSetup {
   grid: Grid;
+  /** Walls thinner than a cube taken as a cube thick (see ductSetup). */
+  thin?: boolean;
   kind: Uint8Array;
   inU: Float32Array;
   inRho: Int32Array;
@@ -148,15 +150,24 @@ const N6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
  * The cubes: solid, the air inside the part, the openings' lids (air let in or out) and the air outside shut off. Throws
  * when the air gets out another way (an opening not picked) or there is no room inside.
  */
-export function ductSetup(grid: Grid, meshes: Meshes, openings: Opening[], fan?: Fan, ulat = U0): DuctSetup {
+export function ductSetup(grid: Grid, meshes: Meshes, openings: Opening[], fan?: Fan, ulat = U0, thin = false): DuctSetup {
   if (!fan && !openings.some((o) => o.role === "in")) throw new Error("pick an inlet (or put in a fan)");
   if (!fan && !openings.some((o) => o.role !== "in")) throw new Error("pick an outlet: where the air leaves");
   const [nx, ny, nz] = grid.dims;
   const N = nx * ny * nz;
   const solid = voxelize(grid, meshes);
+  const planes = openings.map(facePlane);
+  // (Walls thinner than a cube - a sheet-metal box, a thin pipe -: every cube a wall passes through is wall, but not
+  // the openings' own faces.)
+  if (thin) {
+    const wall = surfaceCells(grid, meshes, (c, n) => planes.some((f) => {
+      const d: Vec3 = [c[0] - f.c[0], c[1] - f.c[1], c[2] - f.c[2]];
+      return Math.abs(dot(d, f.n)) < 1e-3 * grid.h && Math.abs(dot(n, f.n)) > 0.99 && f.inside(dot(d, f.t), dot(d, f.b));
+    }));
+    for (let i = 0; i < N; i++) if (wall[i]) solid[i] = 1;
+  }
   // Lid cubes: the air just outside each opening's face, inside its outline.
   const lidOf = new Int16Array(N).fill(-1);
-  const planes = openings.map(facePlane);
   for (let z = 0; z < nz; z++)
     for (let y = 0; y < ny; y++)
       for (let x = 0; x < nx; x++) {
@@ -329,8 +340,11 @@ export function ductSetup(grid: Grid, meshes: Meshes, openings: Opening[], fan?:
     // In grid terms (identity frame: as it is).
     out.fanDir = ax;
   }
+  if (thin) out.thin = true;
   return out;
 }
+
+export { surfaceCells };
 
 export interface DuctOptions {
   /** Air let in through the inlets: a speed (m/s) or a flow (m³/h) shared over them. */
@@ -376,12 +390,22 @@ export interface DuctResult {
   across: number;
   steps: number;
   lines: { pts: Vec3[]; speed: number[] }[];
+  /** Walls thinner than a cube were taken as a cube thick (the passages up to a cube narrower). */
+  thin?: boolean;
 }
 
 /** The air through the part. */
 export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOptions): DuctResult {
   const ul = opt.ulat ?? U0;
-  const set = ductSetup(grid, meshes, openings, opt.fan, ul);
+  // (Walls thinner than a cube let the air out between the cubes' middles: then again with every cube a wall passes
+  // through taken as wall.)
+  let set: DuctSetup;
+  try {
+    set = ductSetup(grid, meshes, openings, opt.fan, ul);
+  } catch (e) {
+    if (!(e instanceof Error) || !/gets out another way|no room for the air|no air behind it/.test(e.message)) throw e;
+    set = ductSetup(grid, meshes, openings, opt.fan, ul, true);
+  }
   const [nx, ny, nz] = grid.dims;
   const N = nx * ny * nz;
   const h = grid.h;
@@ -427,7 +451,7 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
   const smooth = opt.smooth ?? true;
   // Real air: the law of the wall (the wall's drag from the law; the cubes' plain bounce only pushes back across it).
   const law = !!opt.real && (opt.wallLaw ?? true);
-  const walls = smooth && !law ? wallLinks(grid, meshes, (i) => kind[i] === SOLID, (i) => kind[i] === AIRC) : undefined;
+  const walls = smooth && !law && !set.thin ? wallLinks(grid, meshes, (i) => kind[i] === SOLID, (i) => kind[i] === AIRC) : undefined;
   // Steps: the air through the part's length a few times, stopping early once the flow through the outlets settles.
   const steps = opt.steps ?? Math.round((6 * (nx + ny + nz)) / ul);
   const measure = set.openings.filter((o) => o.role !== "in");
@@ -554,8 +578,10 @@ export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: 
     reReal,
     steps: out.steps,
     lines,
+    ...(set.thin ? { thin: true } : {}),
   };
 }
+
 
 // (The lattice's directions, for the settling measure.)
 const CXs = [0, 1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0];
