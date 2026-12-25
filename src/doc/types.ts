@@ -620,6 +620,8 @@ export interface ShellFeature extends FeatureBase {
   other?: { faces: FaceRef[]; thickness: number };
   /** The wall stands outside the body: what the body was is the hollow (missing: inside it). */
   outside?: boolean;
+  /** Walls on both sides of what the body was: `thickness` inside it and this much outside. */
+  outer?: number;
 }
 
 /** Move/rotate/scale/mirror/pattern bodies. With `copy`, the originals stay. */
@@ -674,7 +676,8 @@ export interface TransformFeature extends FeatureBase {
     | { kind: "linear"; dir: Vec3; spacing: number; count: number; ref?: { kind: "sketchLine"; sketch: string; entity: string; rev?: boolean } }
     | { kind: "circular"; axis: AxisRef; count: number; angle: number }
     /** A pattern from a list (a CSV): a copy moved by each offset (X, Y, Z from where the body is). */
-    | { kind: "points"; offsets: Vec3[] };
+    /** `turns`: each copy turned too before it is moved, about a point (one along a path, facing as the path goes). */
+    | { kind: "points"; offsets: Vec3[]; turns?: { about: Vec3; axis: Vec3; angle: number }[] };
 }
 
 export interface SplitFeature extends FeatureBase {
@@ -1001,6 +1004,8 @@ export interface ReplaceFaceFeature extends FeatureBase {
   plane: PlaneDef;
   /** Follow this face when it moves (else `plane` is used as is). */
   target?: FaceRef;
+  /** `target` is a curved face: the face takes its shape, the body carried up to it or cut back to it. */
+  curved?: boolean;
 }
 
 /**

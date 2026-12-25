@@ -1145,9 +1145,10 @@ export async function query(features: Feature[], kind: string, args: unknown): P
       // {spots: [{at, normal}]}: the face of the bodies the steps built that each spot is on, facing that way (an
       // .f3d file's steps name faces by a point on them - see io/f3dSteps.ts): as a face is picked, null where none
       // is or more than one is.
+      // (`made`: the step that made the face, for a pattern of faces.)
       const oc = getOC();
       return ((a.spots as { at: Vec3; normal: Vec3 }[]) ?? []).map(({ at, normal }) => {
-        const hits: FaceRef[] = [];
+        const hits: (FaceRef & { made?: string })[] = [];
         // (Flat faces in the spot's plane facing its way, if none is at the spot: the file's point of a ring-shaped
         // face can be its middle, off the face - a lamp's shade's rim. Taken only where it is the one.)
         const inPlane: FaceRef[] = [];
@@ -1155,7 +1156,8 @@ export async function query(features: Feature[], kind: string, args: unknown): P
         try {
           for (const [id, body] of ctx.bodies) {
             if (!(body as { faces?: Face[] }).faces) continue;
-            for (const face of (body as Shape3D).faces) {
+            const madeBy = faceSteps(body as Shape3D);
+            for (const [k, face] of (body as Shape3D).faces.entries()) {
               const fi = faceInfoKept(face);
               let n: Vec3;
               try {
@@ -1167,7 +1169,7 @@ export async function query(features: Feature[], kind: string, args: unknown): P
               if (face.geomType === "PLANE" && dot(fi.normal, normal) > 0.999 && Math.abs(dot(sub(at, fi.center), fi.normal)) < 1e-3) inPlane.push({ body: id, center: fi.center, normal: fi.normal, area: fi.area });
               const ds = new oc.BRepExtrema_DistShapeShape(v.wrapped, face.wrapped);
               try {
-                if (ds.IsDone() && ds.Value() < 1e-3) hits.push({ body: id, center: fi.center, normal: fi.normal, area: fi.area });
+                if (ds.IsDone() && ds.Value() < 1e-3) hits.push({ body: id, center: fi.center, normal: fi.normal, area: fi.area, ...(madeBy?.[k] ? { made: madeBy[k] } : {}) });
               } finally {
                 ds.delete();
               }
@@ -4433,6 +4435,17 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         faces = [];
         editNotes.push("Every face of the body was picked, so there's no opening: it's hollow inside, sealed. Pick fewer faces for an opening.");
       }
+      // Both sides: the wall inside the body and the one outside it, each as made alone, joined along what the body was.
+      if (f.outer !== undefined && !f.outside) {
+        if (!(f.outer > 1e-6)) throw new Error("The wall thickness must be more than 0");
+        const [inner, over] = [new Map(bodies), new Map(bodies)];
+        await apply({ ...f, outer: undefined, outside: true, thickness: f.outer }, { ...ctx, bodies: over, freeforms: new Map(ctx.freeforms) });
+        await apply({ ...f, outer: undefined }, { ...ctx, bodies: inner });
+        shellSources.set(f.id, wallSources(body));
+        bodies.set(f.body, checkedBoolean("fuse", need(inner, f.body), need(over, f.body)));
+        ctx.freeforms.delete(f.body);
+        return;
+      }
       // The wall outside: grown out of the faces kept, their corners met sharp, and what the body was left hollow.
       if (f.outside) {
         const t = Math.abs(f.thickness);
@@ -5231,6 +5244,10 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
     case "replaceFace": {
       const body = need(bodies, f.face.body);
       const face = resolveFace(body, f.face);
+      if (f.curved && f.target) {
+        bodies.set(f.face.body, staysClosed(body, replaceFaceCurved(body, face, resolveFace(need(bodies, f.target.body), f.target))));
+        return;
+      }
       // Follow the target face if it's still there; else the plane as saved.
       let plane = f.plane;
       if (f.target) {
@@ -8116,6 +8133,12 @@ function affineFrom(f: (p: Vec3) => Vec3): Affine {
   return [0, 1, 2].flatMap((r) => [cols[0][r], cols[1][r], cols[2][r], o[r]]);
 }
 
+/** Where copy `k` of a pattern from a list goes: turned, if it is, then moved. */
+function pointsPlace(op: Extract<Extract<Feature, { type: "transform" }>["op"], { kind: "points" }>, k: number): Affine {
+  const r = op.turns?.[k];
+  return affineFrom((p) => add(r ? rotateAbout(p, r.about, r.axis, r.angle) : p, op.offsets[k]));
+}
+
 /** The affine map of a move/scale/mirror step (null for patterns). */
 function opAffine(op: Extract<Feature, { type: "transform" }>["op"]): Affine | null {
   const fromPoints = affineFrom;
@@ -9197,6 +9220,30 @@ function faceToward(body: Shape3D, e: Edge, pts: Vec3[], toward: Vec3, not?: Fac
     if (!best || d > best.d) best = { face: fc, d };
   }
   return best?.face;
+}
+
+/**
+ * A flat face replaced by a curved one: the face carried out along its own neighbours to past the curved face (its
+ * surface carried on past its edges), and what is on the far side of that surface cut off.
+ */
+function replaceFaceCurved(body: Shape3D, face: Face, target: Face): Shape3D {
+  if (face.geomType !== "PLANE") throw new Error("Only a flat face can take the shape of a curved one");
+  const was = planeOf(face);
+  const n = norm(was.normal);
+  const size = sizeOf(body);
+  const [lo, hi] = target.boundingBox.bounds as [Vec3, Vec3];
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((c) => [c & 1 ? hi[0] : lo[0], c & 2 ? hi[1] : lo[1], c & 4 ? hi[2] : lo[2]] as Vec3);
+  const up = Math.max(0, ...corners.map((c) => dot(sub(c, was.origin), n))) + size * 0.05;
+  const top = add(was.origin, scale(n, up));
+  const tall = replaceFacePlane(body, face, { origin: top, normal: n, xDir: was.xDir });
+  const pieces = splitAll(tall, [], [carriedOn(target, 2 * (size + sizeOf(tall)))]);
+  const above = pieces.filter((p) => p.faces.some((g) => g.geomType === "PLANE" && Math.abs(Math.abs(dot(norm(g.normalAt().toTuple() as Vec3), n)) - 1) < 1e-9 && Math.abs(dot(sub(g.center.toTuple() as Vec3, top), n)) < 1e-6 * size));
+  if (pieces.length < 2 || !above.length || above.length === pieces.length) throw new Error("The curved face doesn't reach right across this one: pick a face that covers it all");
+  const rest = pieces.filter((p) => !above.includes(p));
+  if (rest.length === 1) return rest[0];
+  let out = tall;
+  for (const p of above) out = checkedBoolean("cut", out, p);
+  return out;
 }
 
 /** How far a point is from a face. */
@@ -13658,7 +13705,7 @@ function featureRepeat(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): vo
   } else if (op.kind === "points") {
     // A pattern from a list: the features again at each offset (an .f3d file's grid of them - see io/f3dSteps.ts).
     patternCount(op.offsets.length + 1);
-    for (const o of op.offsets) maps.push(affineFrom((p) => add(p, o)));
+    op.offsets.forEach((_, k) => maps.push(pointsPlace(op, k)));
   } else if (op.kind === "circular") {
     patternCount(op.count);
     if (Math.abs(op.angle) < 1e-9) throw new Error("The angle is zero: the copies would all sit in one place");
@@ -13899,7 +13946,10 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
       case "points":
         if (!op.offsets.length) throw new Error("The list has no points");
         patternCount(op.offsets.length + 1);
-        for (const d of op.offsets) results.push(body.clone().translate(d));
+        op.offsets.forEach((d, k) => {
+          const r = op.turns?.[k];
+          results.push((r && Math.abs(r.angle) > 1e-9 ? (body.clone().rotate(r.angle, r.about, r.axis) as Shape3D) : body.clone()).translate(d));
+        });
         break;
     }
     };
@@ -13909,7 +13959,7 @@ function transform(f: Extract<Feature, { type: "transform" }>, ctx: Ctx): void {
     const rigid = (k: number): Affine | null => {
       if (op.kind === "move" || op.kind === "mirror") return opAffine(op);
       if (op.kind === "linear") return affineFrom((p) => add(p, scale(norm(op.dir), op.spacing * (k + 1))));
-      if (op.kind === "points") return affineFrom((p) => add(p, op.offsets[k]));
+      if (op.kind === "points") return pointsPlace(op, k);
       if (op.kind === "circular") {
         const ax = resolveAxis(op.axis, ctx);
         const full = Math.abs(Math.abs(op.angle) - 360) < 1e-6;

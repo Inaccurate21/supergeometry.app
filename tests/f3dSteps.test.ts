@@ -151,8 +151,9 @@ if (!("refused" in lo)) {
   const frustum = (30 / 3) * (1600 + 400 + Math.sqrt(1600 * 400));
   check("…built: the frustum of a pyramid (h/3 (A + a + √Aa))", h.length === 1 && Math.abs((h[0].volume ?? 0) - frustum) < 0.01, JSON.stringify(h.map((b) => b.volume)));
 }
-const mirrored = await makeF3dSteps(makeF3dSketches([square], parameters).sketches, [tl2[0], { index: 5, name: "Move2", objectType: "MoveFeature", detail: { transform: [[-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], inputEntities: [{ kind: "body", _f3d: { producer: 2 } }] } }], parameters, newId, facesAt);
-check("a move that mirrors: refused, said so", "refused" in mirrored && /mirror/.test(mirrored.refused), JSON.stringify(mirrored));
+const mirrored = await makeF3dSteps(makeF3dSketches([square], parameters).sketches, [tl2[0], { index: 5, name: "Move2", objectType: "MoveFeature", detail: { transform: [[-1, 0, 0, 0], [0, 2, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], inputEntities: [{ kind: "body", _f3d: { producer: 2 } }] } }], parameters, newId, facesAt);
+// (A mirror alone, and an even scale, come in since 25.12: see f3dMore.)
+check("a move that stretches one way: refused, said so", "refused" in mirrored && /stretch/.test(mirrored.refused), JSON.stringify(mirrored));
 
 // Part 3: an extrusion's taper, second side, offset start and thin wall; split, remove, combine; patterns, mirror.
 // (Which way the file's taper leans and which side its thin wall's "Side1" is are taken as our draft out and inside;

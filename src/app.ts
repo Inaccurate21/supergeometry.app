@@ -2837,6 +2837,8 @@ export class App implements AppContext {
           { id: "replace", label: "Replace Face", icon: "replaceFace", run: wait("Replace Face", ["face"], () => {
             const s = this.selection[0];
             const ref = s?.kind === "face" ? faceRefOf(this, s) : null;
+            // (A round face can be what it is replaced with, not the one replaced: said at once, not after the next tap.)
+            if (ref && s?.kind === "face" && !this.view.body(s.body)?.faces[s.face]?.plane) return this.ui.toast("Replace Face moves a flat face - tap that one first, then the face it should follow", "error");
             if (ref) this.setTool(new ReplaceFaceOp(this, ref));
           }) },
         ],

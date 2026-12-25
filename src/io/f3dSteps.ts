@@ -94,6 +94,11 @@ for (const t of ["Joint", "JointFeature", "JointOrigin", "JointOriginFeature", "
 const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
+const norm3 = (v: number[]): Vec3 => {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
+
 /** A turn (3×3, rows) as an axis through the origin and degrees about it; null for none. */
 export function rotationOf(R: number[][]): { axis: Vec3; angle: number } | null {
   const c = Math.max(-1, Math.min(1, (R[0][0] + R[1][1] + R[2][2] - 1) / 2));
@@ -163,8 +168,11 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
     if (!facesAt || !refs.length || refs.some((r) => r.kind !== "face" || r.point_on_face?.length !== 3 || r.normal_at_point?.length !== 3)) return null;
     const sofar = [...out].sort((a, b) => a.at - b.at).map((o) => o.f);
     const got = await facesAt(sofar, refs.map((r) => ({ at: r.point_on_face!.map((v) => v * CM) as Vec3, normal: r.normal_at_point as Vec3 })));
-    return got.every((g) => g) ? (got as FaceRef[]) : null;
+    if (!got.every((g) => g)) return null;
+    return (got as (FaceRef & { made?: string })[]).map(({ made, ...face }) => (made && madeBy.set(face, made), face));
   };
+  // (Which of our steps made each of those faces.)
+  const madeBy = new Map<FaceRef, string>();
   const sofarSteps = () => [...out].sort((a, b) => a.at - b.at).map((o) => o.f);
   // The faces steps name, by the body each is on.
   const byBody = (faces: FaceRef[]) => {
@@ -770,20 +778,38 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
       if (moved.some((b) => !b)) return { refused: `${name}: which body it is on` };
       const R = [0, 1, 2].map((i) => [0, 1, 2].map((j) => m[i][j]));
       const t = [0, 1, 2].map((i) => m[i][3] * CM) as Vec3;
-      // (A turn only - no mirror, no scale: a move.)
       const det = R[0][0] * (R[1][1] * R[2][2] - R[1][2] * R[2][1]) - R[0][1] * (R[1][0] * R[2][2] - R[1][2] * R[2][0]) + R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]);
-      if (Math.abs(det - 1) > 1e-6) return { refused: `${name}: a mirror or a scale` };
-      const turn = rotationOf(R);
-      out.push({ at: st.index ?? Infinity, f: { id: newId("transform"), name, type: "transform", bodies: moved.map((b) => b!.id), copy: false, op: { kind: "move", translate: t, ...(turn ? { rotate: { origin: [0, 0, 0] as Vec3, axis: turn.axis, angle: turn.angle } } : {}) } } as Feature });
+      // Turned, mirrored and scaled evenly, a step for each there is, in turn: mirrored, scaled, then turned and moved.
+      const s = Math.cbrt(Math.abs(det));
+      const Q = R.map((row) => row.map((v) => v / s));
+      const square = [0, 1, 2].every((i) => [0, 1, 2].every((j) => Math.abs(dot(Q.map((row) => row[i]), Q.map((row) => row[j])) - (i === j ? 1 : 0)) < 1e-6));
+      if (!(s > 1e-9) || !square) return { refused: `${name}: a stretch` };
+      const ops: Extract<Feature, { type: "transform" }>["op"][] = [];
+      let left: Vec3 = t;
+      let turned = Q;
+      if (det < 0) {
+        // (A mirror alone: in its own plane. With a turn: in the plane XY, the turn then the rest of it.)
+        const pure = Math.abs(Q[0][0] + Q[1][1] + Q[2][2] - 1) < 1e-6 && [[0, 1], [0, 2], [1, 2]].every(([i, j]) => Math.abs(Q[i][j] - Q[j][i]) < 1e-6);
+        const k = [0, 1, 2].reduce((a, b) => (Q[b][b] < Q[a][a] ? b : a), 0);
+        const n = pure ? norm3([0, 1, 2].map((i) => ((i === k ? 1 : 0) - Q[i][k]) / 2)) : ([0, 0, 1] as Vec3);
+        const by = pure && Math.abs(s - 1) < 1e-9 ? dot(t, n) : 0;
+        ops.push({ kind: "mirror", plane: { origin: n.map((v) => (v * by) / 2) as Vec3, normal: n, xDir: norm3(Math.abs(n[0]) < 0.9 ? cross([1, 0, 0], n) : cross([0, 1, 0], n)) } });
+        left = t.map((v, i) => v - n[i] * by) as Vec3;
+        turned = pure ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] : Q.map((row) => [row[0], row[1], -row[2]]);
+      }
+      if (Math.abs(s - 1) > 1e-9) ops.push({ kind: "scale", center: [0, 0, 0], factor: s });
+      const turn = rotationOf(turned);
+      if (turn || Math.hypot(...left) > 1e-9 || !ops.length) ops.push({ kind: "move", translate: left, ...(turn ? { rotate: { origin: [0, 0, 0] as Vec3, axis: turn.axis, angle: turn.angle } } : {}) });
+      ops.forEach((op, i) => out.push({ at: (st.index ?? Infinity) + i / 1000, f: { id: newId("transform"), name: ops.length > 1 ? `${name} ${i + 1}` : name, type: "transform", bodies: moved.map((b) => b!.id), copy: false, op } as Feature }));
       for (const b of moved) b!.box = movedBox(b!.box, (p) => [0, 1, 2].map((i) => R[i][0] * p[0] + R[i][1] * p[1] + R[i][2] * p[2] + t[i]));
       continue;
     }
     if (type === "ShellFeature") {
-      // (A wall outside the body, or inside it; one on both sides, not ours.)
+      // (A wall outside the body, inside it, or on both sides of it.)
       const thickOf = (v: unknown) => Number((v as F3dParam | undefined)?.value ?? 0) * CM;
       const outside = Math.abs(thickOf(d.outsideThickness)) > 1e-9;
-      if (outside && Math.abs(thickOf(d.insideThickness)) > 1e-9) return { refused: `${name}: a wall on both sides` };
-      const p = param(outside ? d.outsideThickness : d.insideThickness);
+      const both = outside && Math.abs(thickOf(d.insideThickness)) > 1e-9;
+      const p = param(outside && !both ? d.outsideThickness : d.insideThickness);
       const thickness = thickOf(p);
       if (!(thickness > 0)) return { refused: `${name}: its thickness` };
       const refs = (d.inputEntities as (F3dFaceRef & F3dBodyRef)[] | undefined) ?? [];
@@ -799,7 +825,7 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
       if (!body) return { refused: `${name}: which body it is on` };
       const expr = formulaOf(p, known);
       if (expr) exprs.push(expr);
-      out.push({ at: st.index ?? Infinity, f: { id: newId("shell"), name, type: "shell", body, faces, thickness, ...(outside ? { outside } : {}), ...(expr ? { exprs: { thickness: expr } } : {}) } as Feature });
+      out.push({ at: st.index ?? Infinity, f: { id: newId("shell"), name, type: "shell", body, faces, thickness, ...(both ? { outer: thickOf(d.outsideThickness) } : outside ? { outside } : {}), ...(expr ? { exprs: { thickness: expr } } : {}) } as Feature });
       continue;
     }
     if (type === "SweepFeature") {
@@ -892,9 +918,12 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
       // (A countersink's cone, as wide across as the file has it: 90° unless said.)
       const sink = (Number((d.countersinkAngle as F3dParam | undefined)?.value ?? Math.PI / 2) * 180) / Math.PI;
       if (head === "countersink" && !(sink > 1 && sink < 179)) return { refused: `${name}: its head` };
-      // (A thread drawn in it is only drawn; one modelled is not ours.)
-      const ti = (d.threadInfo ?? (d.thread as { threadInfo?: unknown } | undefined)?.threadInfo) as { threadPitch?: number; threadDesignation?: string } | undefined;
-      if ((d.thread as { isModeled?: boolean } | undefined)?.isModeled) return { refused: `${name}: a modelled thread` };
+      // (Its thread: named by newer files on the hole itself. One drawn is the hole's own; one modelled a step after it.)
+      const th = d.thread as { threadInfo?: unknown; isModeled?: boolean; isFullLength?: boolean; isRightHanded?: boolean; threadLength?: F3dParam; threadOffset?: F3dParam } | undefined;
+      const ti = (d.tappedHoleInfo ?? d.threadInfo ?? th?.threadInfo) as { threadPitch?: number; threadDesignation?: string; isRightHanded?: boolean; isTapered?: boolean } | undefined;
+      const tapped = (!!d.isTapped || d.holeTapType === "TappedHoleTapType") && !!ti?.threadPitch;
+      const modelled = tapped && !!th?.isModeled;
+      if (modelled && ti?.isTapered) return { refused: `${name}: a taper thread` };
       const at = pos.map((v) => v * CM) as Vec3;
       const l = Math.hypot(dir[0], dir[1], dir[2]);
       const into = dir.map((v) => v / l);
@@ -939,9 +968,25 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
           ...(head === "countersink" && Math.abs(sink - 90) > 1e-6 ? { sinkAngle: sink } : {}),
           ...(from ? { from, ...(Object.keys(fromExprs).length ? { exprs: fromExprs } : {}) } : {}),
           ...(!through && tip > 1e-6 ? { tipAngle: tip } : {}),
-          ...(d.isTapped && ti?.threadPitch ? { fit: "tap", thread: { name: ti.threadDesignation ?? "", pitch: ti.threadPitch * CM } } : {}),
+          ...(tapped && !modelled ? { fit: "tap", thread: { name: ti!.threadDesignation ?? "", pitch: ti!.threadPitch! * CM } } : {}),
         } as Feature,
       });
+      if (modelled) {
+        // Cut into the hole's wall: the wall found just below its head, the thread from the mouth in.
+        const past = head === "counterbore" ? headDepth : head === "countersink" ? (headDiameter - diameter) / 2 / Math.tan((sink * Math.PI) / 360) : 0;
+        const inside = past + Math.min(diameter, through ? diameter : depth - past) * 0.2;
+        const side = norm3(Math.abs(into[0]) < 0.9 ? cross([1, 0, 0], into) : cross([0, 1, 0], into));
+        const wall = (await facesOf([{ kind: "face", point_on_face: at.map((v, k) => (v + into[k] * inside + (side[k] * diameter) / 2) / CM), normal_at_point: side.map((v) => -v) }]))?.[0];
+        if (!wall) return { refused: `${name}: the face it is on` };
+        const long = Number(th?.threadLength?.value ?? NaN) * CM;
+        const off = Number(th?.threadOffset?.value ?? 0) * CM;
+        const lead = into.find((v) => Math.abs(v) > 1e-6) ?? 1;
+        const left = th?.isRightHanded === false || ti?.isRightHanded === false;
+        out.push({
+          at: (st.index ?? Infinity) + 0.001,
+          f: { id: newId("thread"), name: `${name} (thread)`, type: "thread", face: wall, pitch: ti!.threadPitch! * CM, ...(left ? { left } : {}), ...(ti!.threadDesignation ? { spec: ti!.threadDesignation } : {}), ...(th?.isFullLength === false && long > 0 ? { length: long, ...(off > 0 ? { offset: off } : {}), from: lead > 0 ? "low" : "high" } : {}) } as Feature,
+        });
+      }
       continue;
     }
     if (type === "ThreadFeature") {
@@ -1045,6 +1090,13 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
         // (On the body one of them names, else on any there is.)
         const named = out.map((o) => o.f).filter((f) => feats!.includes(f.id)).map((f) => (f as { target?: string; body?: string; face?: FaceRef }).target ?? (f as { body?: string }).body ?? (f as { face?: FaceRef }).face?.body).find((b) => bodies.some((x) => x.id === b));
         on = [named ?? bodies[bodies.length > 1 ? pick(bodies.length) : 0].id];
+      } else if (kind === "FacesPatternType" && inputs.every((r) => r.kind === "face")) {
+        // Faces: the steps that made them, again.
+        const fs = await facesOf(inputs as F3dFaceRef[]);
+        const made = fs?.map((f) => madeBy.get(f));
+        if (!fs || new Set(fs.map((f) => f.body)).size !== 1 || made!.some((m) => !m || !out.some((o) => o.f.id === m))) return { refused: `${name}: Faces` };
+        feats = [...new Set(made as string[])];
+        on = [fs[0].body];
       } else return { refused: `${name}: ${kind.replace(/PatternType$/, "")}` };
       let op: Extract<Feature, { type: "transform" }>["op"];
       let turnsOf: { axis: AxisRef; turns: number[] } | undefined;
@@ -1076,9 +1128,8 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
           turnsOf = { axis, turns };
         }
       } else if (type === "PathPatternFeature") {
-        // Copies put along a path of a sketch, each turned as the first is (turned along it, not ours): from the path's
-        // point nearest the first, as far along it each time.
-        if (d.isOrientationAlongPath || d.isSymmetric) return { refused: `${name}: turned along the path` };
+        // Copies put along a path of a sketch: from the path's point nearest what they copy (where the file says that
+        // is; else the path's start), as far along it each time - each turned as the first is, or turning with the path.
         const path = pathOf(d.path);
         const count = Math.round(Number((d.quantity as F3dParam | undefined)?.value ?? NaN));
         const dist = Number((d.distance as F3dParam | undefined)?.value ?? NaN) * CM;
@@ -1087,27 +1138,52 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
         const pathSk = [...byIndex.values()].find((b) => b.id === path.sketch)!.sketch;
         const run = pathPoints(pathSk, path.entities);
         if (!run) return { refused: `${name}: its path` };
-        const step = d.patternDistanceType === "ExtentPatternDistanceType" ? dist / (count - 1) : dist;
         const pts = !!d.isFlipDirection !== !!pick(2) ? [...run].reverse() : run;
-        const spot = (s: number): Vec3 | null => {
-          let left = s;
-          for (let i = 1; i < pts.length; i++) {
-            const l = Math.hypot(...pts[i].map((v, k) => v - pts[i - 1][k]));
-            if (left <= l + 1e-6) return pts[i].map((v, k) => pts[i - 1][k] + ((v - pts[i - 1][k]) * Math.min(left, l)) / (l || 1)) as Vec3;
-            left -= l;
-          }
-          return null;
+        const far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        const sums = [0];
+        for (let i = 1; i < pts.length; i++) sums.push(sums[i - 1] + far(pts[i], pts[i - 1]));
+        const whole = sums[sums.length - 1];
+        const ring = far(pts[0], pts[pts.length - 1]) < 1e-4;
+        const spot = (at: number): { p: Vec3; way: Vec3 } | null => {
+          const q = ring ? ((at % whole) + whole) % whole : at;
+          // (A path right to its end: its points make it a hair shorter than its curves are.)
+          if (q < -1e-5 * whole || q > whole * (1 + 1e-5)) return null;
+          let i = 1;
+          while (i < pts.length - 1 && sums[i] < q - 1e-9) i++;
+          const l = sums[i] - sums[i - 1] || 1;
+          const k = Math.max(0, Math.min(1, (q - sums[i - 1]) / l));
+          return { p: pts[i].map((v, n) => pts[i - 1][n] + (v - pts[i - 1][n]) * k) as Vec3, way: pts[i].map((v, n) => (v - pts[i - 1][n]) / l) as Vec3 };
         };
+        const centre = (d._f3d_objects_center as number[] | undefined)?.map((v) => v * CM);
+        let from = 0;
+        if (centre?.length === 3) {
+          let best = Infinity;
+          for (let i = 1; i < pts.length; i++) {
+            const v = pts[i].map((x, n) => x - pts[i - 1][n]);
+            const l = sums[i] - sums[i - 1];
+            const k = l > 0 ? Math.max(0, Math.min(1, dot(centre.map((x, n) => x - pts[i - 1][n]), v) / (l * l))) : 0;
+            const off = far(centre, pts[i - 1].map((x, n) => x + v[n] * k));
+            if (off < best - 1e-9) (best = off), (from = sums[i - 1] + l * k);
+          }
+        }
+        const step = Math.abs(d.patternDistanceType === "ExtentPatternDistanceType" ? dist / (ring && Math.abs(Math.abs(dist) - whole) < 1e-3 * whole ? count : count - 1) : dist);
+        // (Both ways from the first, as a circular pattern is.)
+        const ahead = d.isSymmetric ? count - 1 - Math.floor(count / 2) : count - 1;
+        const up = pathSk.plane.normal;
+        const first = spot(from)!;
         const offsets: Vec3[] = [];
+        const turns: { about: Vec3; axis: Vec3; angle: number }[] = [];
         for (let i = 1; i < count; i++) {
           if (skipped.includes(i)) continue;
-          const q = spot(Math.abs(step) * i);
+          const q = spot(from + step * (i <= ahead ? i : ahead - i));
           if (!q) return { refused: `${name}: its path` };
-          offsets.push(q.map((v, k) => v - pts[0][k]) as Vec3);
+          offsets.push(q.p.map((v, k) => v - first.p[k]) as Vec3);
+          turns.push({ about: first.p, axis: up, angle: d.isOrientationAlongPath ? (Math.atan2(dot(cross(first.way, q.way), up), dot(first.way, q.way)) * 180) / Math.PI : 0 });
         }
         if (!offsets.length) return { refused: `${name}: how many` };
-        op = { kind: "points", offsets };
-        maps = offsets.map((o) => (p: number[]) => p.map((x, i) => x + o[i]));
+        const turning = turns.some((t) => Math.abs(t.angle) > 1e-9);
+        op = { kind: "points", offsets, ...(turning ? { turns } : {}) };
+        maps = offsets.map((o, k) => (p: number[]) => turnAbout(p, turns[k].about, turns[k].axis, turns[k].angle).map((x, i) => x + o[i]));
       } else {
         // Each way: its direction, how many, how far apart (the whole way, or between each), both sides or one.
         const way = (dirKey: string, qKey: string, distKey: string, symKey: string) => {
@@ -1302,7 +1378,7 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
       const def = (d.draftDefinition ?? {}) as { angle?: F3dParam; angleOne?: F3dParam; angleTwo?: F3dParam; _type?: string };
       const deg = (v: unknown) => (Number((v as F3dParam | undefined)?.value ?? NaN) * 180) / Math.PI;
       const angle = deg(def.angle ?? def.angleOne);
-      const from = await flatOf(d.plane as Parameters<typeof flatOf>[0]);
+      const from = await flatOf((d.plane ?? d._f3d_pull_plane) as Parameters<typeof flatOf>[0]);
       if (!from) return { refused: `${name}: its plane` };
       // Leaned both ways from the plane; or from a flat parting tool, square to the same pull.
       const other = deg(d._f3d_angle_two ?? def.angleTwo);
@@ -1377,6 +1453,16 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
       const goals = (d.targetFaces as Parameters<typeof flatOf>[0][] | undefined) ?? [];
       if (!faces) return { refused: `${name}: the faces it moves` };
       const goal = goals.length === 1 ? await flatOf(goals[0]) : null;
+      const round = goal || goals.length !== 1 || goals[0]?.kind !== "face" ? undefined : (await facesOf([goals[0] as F3dFaceRef]))?.[0];
+      if (round) {
+        faces.forEach((face, i) => {
+          out.push({ at: at + i / 1000, f: { id: newId("replaceFace"), name: faces.length > 1 ? `${name} ${i + 1}` : name, type: "replaceFace", face, plane: { origin: round.center, normal: face.normal, xDir: norm3(Math.abs(face.normal[0]) < 0.9 ? cross([1, 0, 0], face.normal) : cross([0, 1, 0], face.normal)) }, target: round, curved: true } as Feature });
+          const b = bodies.find((x) => x.id === face.body);
+          const to = bodies.find((x) => x.id === round.body);
+          if (b && to) b.box = b.box.map((v, k) => (k < 3 ? Math.min(v, to.box[k]) : Math.max(v, to.box[k])));
+        });
+        continue;
+      }
       if (!goal) return { refused: `${name}: what it goes up to` };
       faces.forEach((face, i) => {
         out.push({ at: at + i / 1000, f: { id: newId("replaceFace"), name: faces.length > 1 ? `${name} ${i + 1}` : name, type: "replaceFace", face, plane: goal.plane, ...(goal.face ? { target: goal.face } : {}) } as Feature });
@@ -1396,12 +1482,25 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
     }
     if (type === "EmbossFeature") {
       // On a flat face along its sketch, where it was drawn: its shapes from the face out (or, a depth below 0, into it).
-      if (["horizontalDistance", "verticalDistance", "rotationAngle"].some((k) => Math.abs(Number((d[k] as F3dParam | undefined)?.value ?? 0)) > 1e-9)) return { refused: `${name}: moved on its face` };
+      const [across, along, spin] = ["horizontalDistance", "verticalDistance", "rotationAngle"].map((k) => Number((d[k] as F3dParam | undefined)?.value ?? 0));
+      const shifted = Math.abs(across) + Math.abs(along) + Math.abs(spin) > 1e-9;
+      if (d._f3d_text_profiles) return { refused: `${name}: a text (in the file's own font)` };
       const onto = (d.inputFaces as Parameters<typeof flatOf>[0][] | undefined) ?? [];
       const flat = onto.length === 1 ? await flatOf(onto[0]) : null;
-      if (!flat?.face) return { refused: `${name}: the face it is on` };
       const shapes = shapesOf(d, name);
       if ("refused" in shapes) return shapes;
+      if (!flat && onto.length === 1 && onto[0]?.kind === "face" && !shifted) {
+        // A round face: the shapes wrapped round it, raised or sunk.
+        const face = (await facesOf([onto[0] as F3dFaceRef]))?.[0];
+        const height = size(param(d.depth));
+        if (!face) return { refused: `${name}: the face it is on` };
+        if (!(Math.abs(height) > 1e-9)) return { refused: `${name}: its depth` };
+        out.push({ at, f: { id: newId("wrap"), name, type: "wrap", source: { kind: "profile", sketch: shapes.sk.id, regions: shapes.regions }, face, height } as Feature });
+        const b = bodies.find((x) => x.id === face.body);
+        if (b && height > 0) b.box = grow(b.box, height);
+        continue;
+      }
+      if (!flat?.face) return { refused: `${name}: the face it is on` };
       const pl = shapes.sk.sketch.plane;
       const facing = dot(pl.normal, flat.plane.normal);
       if (Math.abs(Math.abs(facing) - 1) > 1e-6) return { refused: `${name}: a face across its sketch` };
@@ -1410,7 +1509,22 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
       if (!(Math.abs(depth) > 1e-9)) return { refused: `${name}: its depth` };
       const start = dot(flat.plane.origin.map((v, k) => v - pl.origin[k]), pl.normal);
       const id = newId("extrude");
-      out.push({ at, f: { id, name, type: "extrude", source: { kind: "profile", sketch: shapes.sk.id, regions: shapes.regions }, distance: depth * Math.sign(facing), mode: depth > 0 ? "join" : "cut", target: flat.face.body, ...(Math.abs(start) > 1e-9 ? { start } : {}) } as Feature });
+      const source = { kind: "profile", sketch: shapes.sk.id, regions: shapes.regions };
+      if (shifted) {
+        // Moved on its face, along its sketch's X and Y and turned (about its middle, or the sketch's origin): made on
+        // its own, put there, then added to the body or cut from it.
+        const [us, vs] = [0, 1].map((k) => shapes.outline.map((q) => q[k]));
+        const mid = pick(2) ? [0, 0] : [(Math.min(...us) + Math.max(...us)) / 2, (Math.min(...vs) + Math.max(...vs)) / 2];
+        const y = cross(pl.normal, pl.xDir);
+        const about = onPlane(pl, mid as [number, number]);
+        out.push({ at, f: { id, name, type: "extrude", source, distance: depth * Math.sign(facing), mode: "new", ...(Math.abs(start) > 1e-9 ? { start } : {}) } as Feature });
+        out.push({ at: at + 0.001, f: { id: newId("transform"), name: `${name} (move)`, type: "transform", bodies: [id], copy: false, op: { kind: "move", translate: pl.xDir.map((v, k) => v * across * CM + y[k] * along * CM) as Vec3, ...(Math.abs(spin) > 1e-9 ? { rotate: { origin: about, axis: pl.normal, angle: (spin * 180) / Math.PI } } : {}) } } as Feature });
+        out.push({ at: at + 0.002, f: { id: newId("boolean"), name: `${name} (join)`, type: "boolean", op: depth > 0 ? "union" : "subtract", target: flat.face.body, tools: [id] } as Feature });
+        const b = bodies.find((x) => x.id === flat.face!.body);
+        if (b && depth > 0) b.box = grow(b.box, depth);
+        continue;
+      }
+      out.push({ at, f: { id, name, type: "extrude", source, distance: depth * Math.sign(facing), mode: depth > 0 ? "join" : "cut", target: flat.face.body, ...(Math.abs(start) > 1e-9 ? { start } : {}) } as Feature });
       const b = bodies.find((x) => x.id === flat.face!.body);
       if (b && depth > 0) b.box = grow(b.box, depth);
       continue;

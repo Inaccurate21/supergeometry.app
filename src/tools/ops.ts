@@ -1858,7 +1858,24 @@ export class ShellOp extends FeatureOp<ShellFeature> {
 
   protected items(): PanelItem[] {
     const items = [this.num("Thickness", "thickness", "length", { min: 0.0001, onInput: (v) => this.setThickness(v), inBox: true })];
-    if (this.feature.other?.faces.length) items.push(this.num("Their thickness", "other.thickness", "length", { min: 0.0001 }));
+    // (Which side of what the body was: its size outside kept, its size inside, or some of each.)
+    const f = this.feature;
+    const side = f.outer !== undefined ? "both" : f.outside ? "outside" : "inside";
+    items.push({
+      type: "choice",
+      label: "Walls",
+      options: [{ id: "inside", label: "Inside the body" }, { id: "outside", label: "Outside it" }, { id: "both", label: "On both sides" }],
+      value: side,
+      onChange: (v) => {
+        f.outside = v === "outside" ? true : undefined;
+        f.outer = v === "both" ? f.outer ?? f.thickness : undefined;
+        if (v !== "inside") f.other = undefined;
+        this.render();
+        this.update();
+      },
+    });
+    if (f.outer !== undefined) items.push(this.num("Outside", "outer", "length", { min: 0.0001 }));
+    if (f.other?.faces.length) items.push(this.num("Their thickness", "other.thickness", "length", { min: 0.0001 }));
     return items;
   }
 
@@ -3934,17 +3951,37 @@ export class ReplaceFaceOp extends FeatureOp<ReplaceFaceFeature> {
   constructor(app: AppContext, face: FaceRef, existing?: ReplaceFaceFeature) {
     super(app, { ...app.store.newIdentity("replaceFace"), type: "replaceFace", face, plane: { origin: face.center, normal: face.normal, xDir: xDirFor(face.normal) } }, existing);
     let picked = !!existing;
+    let round: Sel | null = null;
+    const flat = planeSlot(app, "Replace with", () => (picked ? this.feature.plane : null), (pl, target) => {
+      picked = true;
+      round = null;
+      this.feature.plane = pl;
+      this.feature.target = target;
+      this.feature.curved = undefined;
+    });
+    // (A curved face too: this one then takes its shape.)
     this.slots = [
-      planeSlot(app, "Replace with", () => (picked ? this.feature.plane : null), (pl, target) => {
-        picked = true;
-        this.feature.plane = pl;
-        this.feature.target = target;
-      }),
+      {
+        ...flat,
+        describe: () => (this.feature.curved ? "Curved face" : flat.describe()),
+        shows: () => (round ? [round] : (flat.shows?.() ?? [])),
+        accept: (hit) => {
+          const info = hit.kind === "face" ? app.view.body(hit.body)?.faces[hit.face] : undefined;
+          const ref = hit.kind === "face" && info && !info.plane ? faceRefOf(app, hit) : null;
+          if (!ref || hit.kind !== "face") return flat.accept(hit);
+          picked = true;
+          round = { kind: "face", body: hit.body, face: hit.face };
+          this.feature.plane = { origin: ref.center, normal: this.feature.face.normal, xDir: xDirFor(this.feature.face.normal) };
+          this.feature.target = ref;
+          this.feature.curved = true;
+          return true;
+        },
+      },
     ];
   }
 
   protected hint(): string {
-    return "Tap the face or plane this face should move onto.";
+    return "Tap the face or plane this face should move onto - or a curved face whose shape it should take.";
   }
 
   protected items(): PanelItem[] {

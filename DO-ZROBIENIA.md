@@ -485,7 +485,15 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
     każdego: Obrót → „Rozszerza się o”, Rura → „Przekrój” (i obrót przekroju), Pochylenie → „W obie strony od płaszczyzny”.
     Czego plik nie mówi (w którą stronę stożek, bok czy wysokość trójkąta), dobierane jest tak, by zgadzała się bryła.
     Testy: f3dMore 56/56, revflare 6/6, draftpipe 12/12 (objętości liczone ręcznie; bez prawdziwego pliku z tymi krokami).
-  - [ ] Dalej wchodzą jako dokładne bryły, bez kroku: pochylenie z krzywą linią podziału; zamiana na ścianę niepłaską; wytłoczenie na krzywej ścianie, przesunięte i z tekstu; szyk po ścieżce obracany razem z nią; szyk ścian; lustro i skala jako przesunięcie; modelowany gwint w otworze; ściana skorupy w obie strony; kroki siatek i blachy; komponent użyty kilka razy.
+  - [x] Część 9 (25.12): **zamiana ściany na krzywą, wytłoczenie na walcu lub stożku i przesunięte/obrócone na ścianie, szyk po
+    ścieżce obracany razem z nią (także po zamkniętej i w obie strony), szyk ścian, lustro i skala zapisane jako przesunięcie,
+    gwint modelowany w otworze, skorupa w obie strony**. Dla każdego w programie: Skorupa → „Ścianki” (wewnątrz / na zewnątrz /
+    po obu stronach), Zastąp ścianę → można wskazać ścianę krzywą. Przy okazji: gwintowane otwory z nowszych plików wchodziły jako
+    gładkie (czytnik podaje gwint pod inną nazwą, niż czekaliśmy) – teraz jako otwory z gwintem. Testy: f3dMore 72/72,
+    f3dSteps 53/53, przeglądarka shellreplace 3/3, coilpipedraft 4/4. Dane kroków opisane ręcznie, bez prawdziwych plików.
+  - [ ] Dalej wchodzą jako dokładne bryły, bez kroku: pochylenie z krzywą linią podziału; wytłoczenie i wyciągnięcie tekstu
+    (plik używa swojej czcionki – kształt liter nie byłby ten sam); skala w jedną stronę zapisana jako przesunięcie; gwint
+    stożkowy; kroki siatek i blachy; komponent użyty kilka razy (czeka na plik z takim krokiem).
 - [x] **P3** .f3d – etap 3: oś czasu jako nasze cechy, bryła z pliku jako zapas tam, gdzie krok się nie da odtworzyć (części 1–4 zrobione 22.12; dalsze drobniejsze kroki – część 5 wyżej).
 - [ ] **P4** Własny dodatek do Fusiona (dla mających Fusiona): masowy eksport biblioteki z chmury i osi czasu do naszego formatu.
 - [x] **P5** Wiele stołów drukarki zapisanych w projekcie, pakowanie 0/45/90°, kolory → sloty filamentu w 3MF (etap 1, 22.12 – opis w „Wdrożone” niżej).

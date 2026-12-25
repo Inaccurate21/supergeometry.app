@@ -179,6 +179,60 @@ await built("split by another body's shape", [base, circle(2, 0, 0, 1, -1)], [bl
   await built("holes round a disc, one place of six left out: five holes", [circle(0, 0, 0, 5), circle(2, 3, 0, 0.5, 1)], [extrude(1, 0, ["c0"], "NewBody", dist(1)), extrude(3, 2, ["c0"], "Cut", { extentOne: { _type: "ThroughAllExtentDefinition", isPositiveDirection: false } }), step(4, "CircularPatternFeature", { axis: { kind: "construction_axis", origin: "Z" }, inputEntities: [{ kind: "feature", timeline_index: 3 }], patternEntityType: "FeaturesPatternType", quantity: V(6), suppressedElementsIds: [3] })], [Math.PI * 2500 * 10 - 5 * Math.PI * 25 * 10]);
   await built("five along a line, 20 mm apart", [rect(0, 0, 0, 1, 1), rect(2, 0, 0, 10, 1)], [extrude(1, 0, RECT, "NewBody", dist(1)), step(3, "PathPatternFeature", { inputEntities: [body(1)], patternEntityType: "BodiesPatternType", quantity: V(5), distance: V(2), patternDistanceType: "SpacingPatternDistanceType", path: [{ entity: { kind: "sketch_entity", sketch_timeline_index: 2, id: "l0" } }] })], [1000, 1000, 1000, 1000, 1000]);
 }
+{
+  // ---- moves that mirror and scale; copies turning with their path; patterns of faces; both walls of a shell;
+  // a face made to follow a curved one; an emboss on a round face, and one moved on its face; threads in holes
+  const move = (m: number[][]) => step(2, "MoveFeature", { transform: [...m, [0, 0, 0, 1]], inputEntities: [body(1)] });
+  await built("a move that mirrors: across the plane x = 5", [base], [block, move([[-1, 0, 0, 1], [0, 1, 0, 0], [0, 0, 1, 0]])], [B], [], [-30, 0, 0, 10, 30, 20]);
+  await built("…across x = 0 and slid along y", [base], [block, move([[-1, 0, 0, 0], [0, 1, 0, 2], [0, 0, 1, 0]])], [B], [], [-40, 20, 0, 0, 50, 20]);
+  await built("…turned as well: x and y swapped, z over", [base], [block, move([[0, 1, 0, 0], [0, 0, 1, 0], [-1, 0, 0, 0]].map((r, i) => (i === 2 ? r.map((v) => -v) : r)).map((r, i) => (i === 1 ? r.map((v) => -v) : r)))], [B], [], [0, -20, 0, 30, 0, 40]);
+  await built("a move twice as big, turned a quarter", [base], [block, move([[0, -2, 0, 0], [2, 0, 0, 0], [0, 0, 2, 1]])], [8 * B], [], [-60, 0, 10, 0, 80, 50]);
+  // Copies of a 10 x 10 x 10 cube round a quarter of a circle r 50 mm, turning with it: they stay 50 mm out.
+  const arc = { name: "Sketch2", index: 2, model_frame: at(0), points: [pt("c", 0, 0, ["a0"]), pt("p0", 5, 0, ["a0"]), pt("p1", 0, 5, ["a0"])], curves: [{ id: "a0", type: "SketchArc", centerSketchPoint: "c", startSketchPoint: "p0", endSketchPoint: "p1", geometry: { center: [0, 0, 0], normal: [0, 0, 1], referenceVector: [1, 0, 0], radius: 5, startAngle: 0, endAngle: Math.PI / 2 } }] } as unknown as F3dSketchJson;
+  const along = (more: Record<string, unknown>) => step(3, "PathPatternFeature", { inputEntities: [body(1)], patternEntityType: "BodiesPatternType", quantity: V(4), distance: V((5 * Math.PI) / 2), patternDistanceType: "ExtentPatternDistanceType", path: [{ entity: { kind: "sketch_entity", sketch_timeline_index: 2, id: "a0" } }], ...more });
+  for (const turning of [true, false]) {
+    const cube = rect(0, 4.5, -0.5, 5.5, 0.5);
+    let ok = "";
+    for (const guess of [[0], [1]]) {
+      const r = await make([cube, arc], [extrude(1, 0, RECT, "NewBody", dist(1)), along({ isOrientationAlongPath: turning, _f3d_objects_center: [5, 0, 0.5] })], guess);
+      if ("refused" in r) continue;
+      const h = await bodyHealth(r.steps);
+      ok = JSON.stringify(h.map((b) => { const [lo, hi] = b.box as unknown as number[][]; return [Math.round(b.volume!), ...[0, 1].flatMap((k) => [Math.round((lo[k] + hi[k]) * 5) / 10, Math.round((hi[k] - lo[k]) * 10) / 10])]; }).sort((a, b) => a[3] - b[3]));
+      break;
+    }
+    const w = (a: number) => (turning ? Math.round(10 * (Math.cos(a) + Math.sin(a)) * 10) / 10 : 10);
+    const want = [0, 30, 60, 90].map((g) => (g * Math.PI) / 180).map((a) => [1000, Math.round(500 * Math.cos(a)) / 10, w(a), Math.round(500 * Math.sin(a)) / 10, w(a)]);
+    check(`four cubes round a quarter circle, ${turning ? "turning with it" : "all facing one way"}`, ok === JSON.stringify(want), ok);
+  }
+  const holeIn = (more: Record<string, unknown> = {}) => step(2, "HoleFeature", { position: [1, 1, 2], direction: [0, 0, -1], holeType: "SimpleHoleType", holeDiameter: V(0.5), extentDefinition: { _type: "AllExtentDefinition" }, ...more });
+  const wallOf = face([1.25, 1, 1], [-1, 0, 0]);
+  await built("a pattern of a hole's face: three holes", [base], [block, holeIn(), step(3, "RectangularPatternFeature", { inputEntities: [wallOf], patternEntityType: "FacesPatternType", directionOne: [1, 0, 0], quantityOne: V(3), distanceOne: V(1), patternDistanceType: "SpacingPatternDistanceType" })], [B - 3 * Math.PI * 6.25 * 20]);
+  await built("a shell with walls both sides: 1 mm in, 2 mm out, the top open", [base], [block, step(2, "ShellFeature", { inputEntities: [face([1, 1, 2], [0, 0, 1])], insideThickness: V(0.1), outsideThickness: V(0.2) })], [44 * 34 * 22 - 38 * 28 * 19], [], [-2, -2, -2, 42, 32, 20]);
+  await built("…with none open", [base], [block, step(2, "ShellFeature", { inputEntities: [body(1)], insideThickness: V(0.1), outsideThickness: V(0.2) })], [44 * 34 * 24 - 38 * 28 * 18]);
+  // The block's top made to follow a cylinder r 40 lying over it along y, its axis at x 20, z 0: a barrel's back.
+  const over = { name: "Sketch2", index: 2, model_frame: { sketch_to_model: [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]] }, points: [pt("p0", 2, 0, ["c0"])], curves: [{ id: "c0", type: "SketchCircle", centerSketchPoint: "p0", radius: 4 }] } as unknown as F3dSketchJson;
+  const roller = { ...extrude(3, 2, ["c0"], "NewBody", dist(1)), _f3d: { extrude: { direction: 1, direction_vector: [0, -1, 0] } } } as F3dStepJson;
+  const seg = 40 * Math.sqrt(1600 - 400) / 2 + 800 * 2 * Math.asin(0.5);
+  await built("a face made to follow a round one: the block's top a barrel's back", [base, over], [block, roller, step(4, "ReplaceFaceFeature", { sourceFaces: [face([1, 1, 2], [0, 0, 1])], targetFaces: [{ ...face([2, -0.5, 4], [0, 0, 1]), geometry: { type: "Cylinder" } }] })], [seg * 30, Math.PI * 1600 * 10]);
+  // A 10 x 6 mm patch wrapped round a post r 15, 1 mm up: (10/15)/2 (16² - 15²) x 6.
+  const front = { name: "Sketch2", index: 2, model_frame: { sketch_to_model: [[1, 0, 0, 0], [0, 0, -1, -2], [0, 1, 0, 0], [0, 0, 0, 1]] }, points: [pt("p0", -0.5, 1, ["l0", "l3"]), pt("p1", 0.5, 1, ["l0", "l1"]), pt("p2", 0.5, 1.6, ["l1", "l2"]), pt("p3", -0.5, 1.6, ["l2", "l3"])], curves: [["l0", "p0", "p1"], ["l1", "p1", "p2"], ["l2", "p2", "p3"], ["l3", "p3", "p0"]].map(([id, a, b]) => ({ id, type: "SketchLine", startSketchPoint: a, endSketchPoint: b })) } as unknown as F3dSketchJson;
+  const emboss = (index: number, sketch: number, onto: unknown, more: Record<string, unknown>) => step(index, "EmbossFeature", { profile: [{ kind: "profile", sketch_timeline_index: sketch }], _f3d_profile_loops: [{ loops: [{ outer: true, curves: RECT.map((id) => ({ id })) }] }], inputFaces: [onto], ...more });
+  for (const h of [1, -1])
+    await built(`an emboss ${h > 0 ? "raised on" : "sunk into"} a round post`, [circle(0, 0, 0, 1.5), front], [extrude(1, 0, ["c0"], "NewBody", dist(3)), emboss(3, 2, { ...face([0, -1.5, 1.3], [0, -1, 0]), geometry: { type: "Cylinder" } }, { depth: V(0.1 * h) })], [Math.PI * 225 * 30 + ((h * (10 / 15)) / 2) * Math.abs((15 + h) ** 2 - 225) * 6]);
+  await built("an emboss moved 5 mm along and turned a quarter on its face", [base, rect(2, 1, 1, 2, 1.5, 2)], [block, emboss(3, 2, face([0.5, 0.5, 2], [0, 0, 1]), { depth: V(0.1), horizontalDistance: V(0.5), rotationAngle: V(Math.PI / 2) })], [B + 50], [], [0, 0, 0, 40, 30, 21]);
+  // Threads in holes, as newer files name them: drawn, the hole's own; modelled, cut into its wall.
+  const tap = (modelled: boolean, more: Record<string, unknown> = {}) => holeIn({ holeDiameter: V(0.68), holeTapType: "TappedHoleTapType", tappedHoleInfo: { threadPitch: 0.125, threadDesignation: "M8x1.25" }, thread: { _type: "ThreadFeature", isModeled: modelled, isFullLength: true, ...more } });
+  const drawn = await make([base], [block, tap(false)]);
+  const hole = "refused" in drawn ? null : (drawn.steps.find((s) => s.type === "hole") as { fit?: string; thread?: { name: string; pitch: number } });
+  check("a tapped hole, its thread drawn: a tap hole M8x1.25", hole?.fit === "tap" && hole.thread?.name === "M8x1.25" && hole.thread.pitch === 1.25, JSON.stringify(hole));
+  for (const [what, more, turns] of [["all through", {}, 16], ["8 mm from the mouth", { isFullLength: false, threadLength: V(0.8) }, 6.4]] as const) {
+    const r = await make([base], [block, tap(true, more)]);
+    const h = "refused" in r ? [] : await bodyHealth(r.steps);
+    const cut = B - Math.PI * 3.4 ** 2 * 20 - (h[0]?.volume ?? NaN);
+    // (An ISO groove is some 0.5 P² 0.54 deep-and-wide, once round per turn: about 10 mm³ a turn here.)
+    check(`…modelled, ${what}: grooves cut in the wall`, h.length === 1 && !("refused" in r) && r.steps.some((s) => s.type === "thread" && !(s as { cosmetic?: boolean }).cosmetic) && cut > turns * 5 && cut < turns * 15, JSON.stringify("refused" in r ? r : { cut, turns }));
+  }
+}
 await built("letters' plate: an emboss 1 mm out of the top, its sketch on the floor", [base, rect(2, 1, 1, 2, 2)], [block, step(3, "EmbossFeature", { profile: [{ kind: "profile", sketch_timeline_index: 2 }], _f3d_profile_loops: [{ loops: [{ outer: true, curves: RECT.map((id) => ({ id })) }] }], inputFaces: [face([0.5, 0.5, 2], [0, 0, 1])], depth: V(0.1) })], [B + 100]);
 await built("a hole down to a plane 8 mm up", [base], [step(1, "ConstructionPlane", { geometry: { type: "Plane", origin: [0, 0, 0.8], normal: [0, 0, 1], uDirection: [1, 0, 0] } }), { ...block, index: 2 }, step(3, "HoleFeature", { position: [2, 1.5, 2], direction: [0, 0, -1], holeDiameter: V(1), extentDefinition: { _type: "OneSideToExtentDefinition", toEntity: { kind: "construction_plane", timeline_index: 1 } } })], [B - Math.PI * 25 * 12]);
 
