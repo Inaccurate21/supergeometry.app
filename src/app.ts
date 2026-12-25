@@ -49,6 +49,7 @@ import { dimRefusals, dimVariables, PinLayer } from "./tools/annotate";
 import { asPinned, found, gonePin, marked, MeasureTool, remeasured } from "./tools/measure";
 import { BimTool } from "./bim/bimTool";
 import { StrengthTool } from "./strength/strengthTool";
+import { AirflowTool } from "./tools/airflowTool";
 import { openSheet } from "./bim/sheet";
 import { openDrawing } from "./bim/drawing";
 import { modeSwitch, openDrawingFile, showDrawing, toggleDraft2D } from "./draft2d/workspace";
@@ -3049,6 +3050,8 @@ export class App implements AppContext {
           },
           // How a part bends under a load, and where it is loaded most.
           { id: "strength", label: "Strength", icon: "strength", sub: "how a part bends under a load", beta: true, run: () => this.setTool(new StrengthTool(this)) },
+          // Moving air round the bodies picked (none picked: all those shown) - also under a body's own menu.
+          { id: "airflowM", label: "Airflow", icon: "measure", sub: "a wind tunnel, air through a part, a fan", beta: true, run: () => this.openAirflow() },
           {
             // The project as a building information model: real materials, and
             // from them the technical sheet and the drawings.
@@ -4245,6 +4248,14 @@ export class App implements AppContext {
   }
 
   /** More → Scripts: steps made by a few lines of code, added together. */
+  /** Airflow round the bodies picked, or all those shown when none is (from More). */
+  openAirflow(): void {
+    const picked = bodiesOf(this.selection);
+    const bodies = picked.length ? picked : this.view.bodyList.filter((b) => !this.view.isHidden(b.id)).map((b) => b.id);
+    if (!bodies.length) return void this.ui.toast("Make a body first");
+    this.setTool(new AirflowTool(this, bodies));
+  }
+
   scripts(): void {
     openScripts({
       ui: this.ui,
