@@ -446,7 +446,8 @@ await item(93, "Konstrukcja › Oś › Walec / stożek", async () => {
 });
 await item(94, "Konstrukcja › Oś › Od punktu do punktu", async () => tapTool(["Konstrukcja", "Oś", "Od punktu do punktu"], [EDGE, UPRIGHT]));
 await item(95, "Konstrukcja › Oś › Przecięcie 2 płaszczyzn", async () => tapTool(["Konstrukcja", "Oś", "2 płaszczyzny"], [TOP, FRONT]));
-await item(96, "Konstrukcja › Punkt", async () => tapTool(["Konstrukcja", "Punkt"], [TOP]));
+// (Punkt became a list of its kinds - Wzdłuż, Środek, 3 płaszczyzny…; the plain point is its first.)
+await item(96, "Konstrukcja › Punkt", async () => tapTool(["Konstrukcja", "Punkt", "Punkt"], [TOP]));
 
 // ============================================================================ 97-100: freeform shapes
 for (const [i, name] of ["Prostopadłościan", "Kula", "Walec", "Torus"].entries()) {
