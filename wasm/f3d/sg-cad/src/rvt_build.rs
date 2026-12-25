@@ -785,7 +785,7 @@ pub fn slab(b: &Building, s: &Slab) -> Option<Mesh> {
 /// riser below) and risers (standing on the tread below, or reaching down behind it), as one outline. Spiral runs and
 /// runs whose riser lines are not parallel lines: left out, said.
 pub fn stair_run(b: &Building, r: &bld::StairRun, type_id: Option<i64>, base: f64, notes: &mut Vec<String>) -> Option<Mesh> {
-    if r.spiral { notes.push(format!("stair run {}: a spiral run is left out", r.id)); return None; }
+    if r.spiral { return spiral_run(b, r, type_id, base, notes); }
     let (Some(Curve::Line { start: s0, end: s1 }), Some(Curve::Line { start: e0, end: e1 })) = (r.start.clone(), r.end.clone()) else {
         notes.push(format!("stair run {}: its riser lines are not straight - left out", r.id));
         return None;
@@ -801,19 +801,27 @@ pub fn stair_run(b: &Building, r: &bld::StairRun, type_id: Option<i64>, base: f6
         notes.push(format!("stair run {}: its riser lines are not square to its run - left out", r.id));
         return None;
     }
-    let n = r.risers as usize;
-    let rise = r.top - r.bottom;
-    if n < 2 || rise <= 1e-9 { notes.push(format!("stair run {}: no risers to build", r.id)); return None; }
     let length = dot(run, run).sqrt();
-    let h = rise / n as f64;
-    let mut depths: Vec<f64> = if r.treads.len() == n - 1 && (r.treads.iter().sum::<f64>() - length).abs() < 1e-6 { r.treads.clone() } else { vec![length / (n - 1) as f64; n - 1] };
-    if depths.iter().any(|t| *t <= 1e-9) { depths = vec![length / (n - 1) as f64; n - 1]; }
-    let mut s = vec![0.0];
-    for t in &depths { s.push(s.last().unwrap() + t); }
+    let shapes = run_shapes(b, r, type_id, length, true, notes)?;
     // (The profile plane: x along the run from the start riser line, y up from the run's bottom; extruded across from
     // the start line's start.)
     let origin = [s0[0], s0[1], base + r.bottom];
-    let up = [0.0, 0.0, 1.0];
+    let m = prism(&shapes, origin, d, [0.0, 0.0, 1.0], a, 0.0, width);
+    (!m.1.is_empty()).then(|| outward(m))
+}
+
+/// A run's side outline (feet): x along the run from its start riser line (`length` to its end riser line), y up from
+/// its bottom - its steps as [`stair_run`] tells. The treads' depths from the file only when `file_treads` (and they
+/// add up), else equal. Else why not.
+fn run_shapes(b: &Building, r: &bld::StairRun, type_id: Option<i64>, length: f64, file_treads: bool, notes: &mut Vec<String>) -> Option<Vec<Vec<Vec<[f64; 2]>>>> {
+    let n = r.risers as usize;
+    let rise = r.top - r.bottom;
+    if n < 2 || rise <= 1e-9 { notes.push(format!("stair run {}: no risers to build", r.id)); return None; }
+    let h = rise / n as f64;
+    let mut depths: Vec<f64> = if file_treads && r.treads.len() == n - 1 && (r.treads.iter().sum::<f64>() - length).abs() < 1e-6 { r.treads.clone() } else { vec![length / (n - 1) as f64; n - 1] };
+    if depths.iter().any(|t| *t <= 1e-9) { depths = vec![length / (n - 1) as f64; n - 1]; }
+    let mut s = vec![0.0];
+    for t in &depths { s.push(s.last().unwrap() + t); }
     let parts = type_id.and_then(|t| b.stair_parts.get(&t)).copied().unwrap_or_default();
     let (monolithic, depth) = type_id.and_then(|t| b.run_types.get(&t)).copied().unwrap_or((parts.monolithic, 0.0));
     let mut shapes: Vec<Vec<Vec<[f64; 2]>>> = Vec::new();
@@ -856,8 +864,137 @@ pub fn stair_run(b: &Building, r: &bld::StairRun, type_id: Option<i64>, base: f6
         let rects: Vec<Vec<[f64; 2]>> = shapes.iter().map(|x| x[0].clone()).collect();
         shapes = rects.overlay(&Vec::<Vec<[f64; 2]>>::new(), OverlayRule::Subject, FillRule::NonZero);
     }
-    let m = prism(&shapes, origin, d, up, a, 0.0, width);
-    (!m.1.is_empty()).then(|| outward(m))
+    Some(shapes)
+}
+
+/// A spiral run from its parameters (feet in, mm out): its layout's centre, inner and outer radii and riser lines (in
+/// plan; each riser at the angle of its line's middle). Its side outline as a straight run's (see [`stair_run`]),
+/// measured along its middle line (halfway between its radii: x the angle turned × that radius), bent round its centre
+/// - each point at its angle, between the radii, its height kept; the curved faces in pieces of at most 5°. Treads
+/// equal (the file's depths are along the straight); the risers' angles from the file when there is one per riser,
+/// else equal between the first and the last. Else why not.
+fn spiral_run(b: &Building, r: &bld::StairRun, type_id: Option<i64>, base: f64, notes: &mut Vec<String>) -> Option<Mesh> {
+    let Some(lay) = &r.layout else { notes.push(format!("stair run {}: a spiral run whose layout did not read - left out", r.id)); return None; };
+    let n = r.risers as usize;
+    if lay.risers.len() < 2 { notes.push(format!("stair run {}: a spiral run without its riser lines - left out", r.id)); return None; }
+    let [cx, cy, _] = lay.center;
+    let angle = |c: &Curve| { let m = c.at(0.5); (m[1] - cy).atan2(m[0] - cx) };
+    let mut th: Vec<f64> = vec![angle(&lay.risers[0])];
+    for c in &lay.risers[1..] {
+        let mut d = angle(c) - th.last().unwrap();
+        while d > std::f64::consts::PI { d -= std::f64::consts::TAU; }
+        while d <= -std::f64::consts::PI { d += std::f64::consts::TAU; }
+        th.push(th.last().unwrap() + d);
+    }
+    let turn = th.last().unwrap() - th[0];
+    if turn.abs() < 1e-6 || th.windows(2).any(|w| (w[1] - w[0]) * turn <= 0.0) { notes.push(format!("stair run {}: a spiral run whose risers do not turn one way - left out", r.id)); return None; }
+    if lay.risers.len() != n { notes.push(format!("stair run {}: {} riser lines for {} risers - spaced equally", r.id, lay.risers.len(), n)); }
+    let (r_in, r_out) = (lay.radii[0].min(lay.radii[1]).max(1e-3), lay.radii[0].max(lay.radii[1]));
+    if r_out - r_in <= 1e-9 { notes.push(format!("stair run {}: a spiral run of no width - left out", r.id)); return None; }
+    let rw = (r_in + r_out) / 2.0;
+    let sgn = turn.signum();
+    let length = turn.abs() * rw;
+    let shapes = run_shapes(b, r, type_id, length, false, notes)?;
+    let (t0, z0) = (th[0], base + r.bottom);
+    let at = |x: f64, v: f64, rad: f64| { let t = t0 + sgn * x / rw; [cx + rad * t.cos(), cy + rad * t.sin(), z0 + v] };
+    let m = bend_outline(&shapes, &at, (5f64).to_radians() * rw, [r_in, r_out], |x| { let t = t0 + sgn * x / rw; ([t.cos(), t.sin(), 0.0], [-sgn * t.sin(), sgn * t.cos(), 0.0]) });
+    let Some(m) = m else { notes.push(format!("stair run {}: its outline could not be bent round - left out", r.id)); return None; };
+    let mut m = orient(m);
+    for p in &mut m.0 { for c in p.iter_mut() { *c *= FOOT_MM; } }
+    Some(m)
+}
+
+/// An outline in its plane (x along, v up) made solid between two "radii" through `at(x, v, radius)` - one closed mesh
+/// however `at` bends it. The outline is cut into slabs at its corners' x and at most `step` apart; each slab's pieces
+/// (trapezoids between the edges crossing it) faced at both radii and joined to their neighbours' through every point
+/// either has on the line between them, so the mesh closes without cracks. `frame(x)` gives the outward of the outer
+/// radius and the direction of growing x there (to face each triangle out).
+fn bend_outline(shapes: &[Vec<Vec<[f64; 2]>>], at: &dyn Fn(f64, f64, f64) -> P3, step: f64, radii: [f64; 2], frame: impl Fn(f64) -> (P3, P3)) -> Option<Mesh> {
+    let eps = 1e-9;
+    let mut edges: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    let mut xs: Vec<f64> = Vec::new();
+    for sh in shapes { for ring in sh { for i in 0..ring.len() {
+        let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+        xs.push(p[0]);
+        if (p[0] - q[0]).abs() > eps { edges.push(if p[0] < q[0] { (p, q) } else { (q, p) }); }
+    } } }
+    if edges.is_empty() { return None; }
+    xs.sort_by(f64::total_cmp);
+    let (lo, hi) = (xs[0], *xs.last().unwrap());
+    let mut k = (lo / step).ceil();
+    while k * step < hi { xs.push(k * step); k += 1.0; }
+    xs.sort_by(f64::total_cmp);
+    xs.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
+    let v_at = |e: &([f64; 2], [f64; 2]), x: f64| e.0[1] + (e.1[1] - e.0[1]) * (x - e.0[0]) / (e.1[0] - e.0[0]);
+    // Each slab's trapezoids: [bottom left, bottom right, top left, top right].
+    let mut traps: Vec<Vec<[f64; 4]>> = Vec::new();
+    for w in xs.windows(2) {
+        let (xa, xb) = (w[0], w[1]);
+        let mid = (xa + xb) / 2.0;
+        let mut cross: Vec<&([f64; 2], [f64; 2])> = edges.iter().filter(|e| e.0[0] <= xa + 1e-7 && e.1[0] >= xb - 1e-7).collect();
+        if cross.len() % 2 == 1 { return None; }
+        cross.sort_by(|a, b| v_at(a, mid).total_cmp(&v_at(b, mid)));
+        traps.push(cross.chunks(2).map(|c| [v_at(c[0], xa), v_at(c[0], xb), v_at(c[1], xa), v_at(c[1], xb)]).collect());
+    }
+    let lines = xs.len();
+    let mut pts: Vec<Vec<f64>> = vec![Vec::new(); lines];
+    for (i, ts) in traps.iter().enumerate() { for t in ts { pts[i].extend([t[0], t[2]]); pts[i + 1].extend([t[1], t[3]]); } }
+    for p in &mut pts { p.sort_by(f64::total_cmp); p.dedup_by(|a, b| (*a - *b).abs() < 1e-7); }
+    let mut verts: Vec<P3> = Vec::new();
+    let mut ids: std::collections::HashMap<(usize, usize, usize), u32> = std::collections::HashMap::new();
+    let mut id = |i: usize, j: usize, s: usize, verts: &mut Vec<P3>| -> u32 {
+        *ids.entry((i, j, s)).or_insert_with(|| { verts.push(at(xs[i], pts[i][j], radii[s])); (verts.len() - 1) as u32 })
+    };
+    let mut tri: Vec<[u32; 3]> = Vec::new();
+    let face = |t: [u32; 3], out: P3, verts: &Vec<P3>, tri: &mut Vec<[u32; 3]>| {
+        let (a, b, c) = (verts[t[0] as usize], verts[t[1] as usize], verts[t[2] as usize]);
+        let n = cross(sub(b, a), sub(c, a));
+        if dot(n, n) < 1e-24 { return; }
+        tri.push(if dot(n, out) >= 0.0 { t } else { [t[0], t[2], t[1]] });
+    };
+    let wall = |n2: [f64; 2], x: f64| { let (_, t) = frame(x); [t[0] * n2[0], t[1] * n2[0], n2[1]] };
+    for (i, ts) in traps.iter().enumerate() {
+        let (xa, xb) = (xs[i], xs[i + 1]);
+        for t in ts {
+            let left: Vec<usize> = (0..pts[i].len()).filter(|&j| pts[i][j] >= t[0] - 1e-7 && pts[i][j] <= t[2] + 1e-7).collect();
+            let right: Vec<usize> = (0..pts[i + 1].len()).filter(|&j| pts[i + 1][j] >= t[1] - 1e-7 && pts[i + 1][j] <= t[3] + 1e-7).collect();
+            let (rad, _) = frame((xa + xb) / 2.0);
+            for s in 0..2 {
+                let out = if s == 1 { rad } else { [-rad[0], -rad[1], -rad[2]] };
+                let (mut a, mut c) = (0, 0);
+                while a + 1 < left.len() || c + 1 < right.len() {
+                    let up_left = c + 1 >= right.len() || (a + 1 < left.len() && pts[i][left[a + 1]] <= pts[i + 1][right[c + 1]]);
+                    let (p, q) = (id(i, left[a], s, &mut verts), id(i + 1, right[c], s, &mut verts));
+                    let r3 = if up_left { a += 1; id(i, left[a], s, &mut verts) } else { c += 1; id(i + 1, right[c], s, &mut verts) };
+                    face([p, q, r3], out, &verts, &mut tri);
+                }
+            }
+            // (Its bottom and top, from one radius to the other: four triangles round the middle of the warped face - one
+            // diagonal alone would sit a whole first order off it where the face climbs.)
+            for (l, r, n2) in [(left[0], right[0], [t[1] - t[0], -(xb - xa)]), (*left.last().unwrap(), *right.last().unwrap(), [-(t[3] - t[2]), xb - xa])] {
+                let q = [id(i, l, 0, &mut verts), id(i, l, 1, &mut verts), id(i + 1, r, 1, &mut verts), id(i + 1, r, 0, &mut verts)];
+                let out = wall(n2, (xa + xb) / 2.0);
+                verts.push(at((xa + xb) / 2.0, (pts[i][l] + pts[i + 1][r]) / 2.0, (radii[0] + radii[1]) / 2.0));
+                let c = (verts.len() - 1) as u32;
+                for k in 0..4 { face([q[k], q[(k + 1) % 4], c], out, &verts, &mut tri); }
+            }
+        }
+    }
+    // The upright walls on the lines between slabs: where only one side has a trapezoid.
+    for i in 0..lines {
+        for j in 0..pts[i].len().saturating_sub(1) {
+            let (v0, v1) = (pts[i][j], pts[i][j + 1]);
+            let covers = |ts: Option<&Vec<[f64; 4]>>, side: usize| ts.is_some_and(|ts| ts.iter().any(|t| t[side] <= v0 + 1e-7 && t[side + 2] >= v1 - 1e-7));
+            let l = covers(if i > 0 { traps.get(i - 1) } else { None }, 1);
+            let r = covers(traps.get(i), 0);
+            if l == r { continue; }
+            let q = [id(i, j, 0, &mut verts), id(i, j, 1, &mut verts), id(i, j + 1, 1, &mut verts), id(i, j + 1, 0, &mut verts)];
+            let out = wall(if l { [1.0, 0.0] } else { [-1.0, 0.0] }, xs[i]);
+            face([q[0], q[1], q[2]], out, &verts, &mut tri);
+            face([q[0], q[2], q[3]], out, &verts, &mut tri);
+        }
+    }
+    (!tri.is_empty()).then_some((verts, tri))
 }
 
 /// A stair landing from its parameters (feet in, mm out): its boundary from its top (from `base`, its level's) down its

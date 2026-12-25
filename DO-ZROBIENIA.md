@@ -768,7 +768,15 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   przeglądarka rvt20 5/5, cad19 50/50. Przyjęte bez prawdziwej próbki: która strona ścieżki jest „lewa” dla krawędzi
   stropu i co lustrzy jej odwrócenie. Powroty na końcach listew, połączenia listew ze sobą i cięcia innymi
   elementami – jeszcze nie (końce proste, z komunikatem).
-- Zostało: biegi spiralne i biegi o nierównoległych liniach podstopnic (komunikat), policzki/belki schodów, tralki
+- [x] 26.12: **biegi spiralne** bez zapisanej geometrii: środek, promienie wewnętrzny i zewnętrzny oraz linie
+  podstopnic z pliku (każda podstopnica pod kątem środka swojej linii; gdy linii jest inna liczba niż podstopnic – równo
+  między pierwszą a ostatnią, z komunikatem). Bok biegu jak w biegu prostym (stopnie, spód monolityczny albo stopnice
+  i podstopnice), mierzony wzdłuż linii środkowej (połowa między promieniami), zgięty wokół środka – powierzchnie
+  krzywe w kawałkach co ≤5°, wznoszące się ściany w czterech trójkątach wokół środka (sam przekątny trójkąt dawał 1%
+  za dużo). W curved.rvt: schody spiralne 180°, 7 podstopnic, promienie 1 i 4 ft – 18,0095 ft³ zgodnie z rachunkiem
+  co do 5e-5, siatka zamknięta. rvt20.test 63/63, przeglądarka rvt20 5/5, cad19 50/50. Przyjęte bez prawdziwej próbki:
+  spód monolityczny równoległy do linii noska na linii środkowej; stopnie równe (głębokości z pliku dotyczą prostej).
+- Zostało: biegi o nierównoległych liniach podstopnic (zabiegowe; komunikat), policzki/belki schodów, tralki
   i słupki balustrad (rodziny bez geometrii) i same rodziny (meble, drzwi, okna) bez geometrii w pliku – policzone jako „znane tylko jako
   prostopadłościan obrysu”.
 - Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.

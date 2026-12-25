@@ -810,6 +810,12 @@ pub mod building {
     pub const EDGE: i64 = 87;
     pub const EDGE_TYPE: i64 = 88;
     pub const PROFILE_E: i64 = 89;
+    /// (superGeometry) [`curved`]'s spiral stair (90) of the monolithic
+    /// stair type, its one run (91): about (170, 0), radii 1 and 4 ft, 7
+    /// risers from 0 to 4.2 ft, turning counter-clockwise from 0° to 180°
+    /// in 30° treads.
+    pub const STAIR_S: i64 = 90;
+    pub const RUN_S: i64 = 91;
     /// The house's element table's ids: the project's and its own.
     pub const HOUSE: [i64; 7] = [
         ROOF_TYPE,
@@ -884,6 +890,9 @@ pub mod building {
         edge_type: u16,
         slab_edge: u16,
         host_loop: u16,
+        spiral_cell: u16,
+        run_info: u16,
+        riser_info: u16,
     }
 
     /// A container of owned pointers.
@@ -1236,6 +1245,11 @@ pub mod building {
         );
         let stairs = w.class("StairsElement", Some(element), &[("m_typeId", eid())]);
         let tread_info = w.class("StairsTreadInfo", None, &[("m_actDepth", word(F64))]);
+        // (A spiral run's cell, its layout - centre and radii - and its riser lines, mitcad#340/#385.)
+        let spiral_cell = w.class("StairsSpiralRunCell", None, &[]);
+        let run_info = w.class("StairsRunInfo", None, &[("m_origin", array(F64, 3)), ("m_bndBox", object(envelope))]);
+        let riser_info = w.class("StairsRiserCurveInfo", None, &[("m_pRiserCurve", word(OWNED))]);
+        let crv_info = w.class("StairsCompatibleCurveInfo", None, &[("m_orderedRisers", word(POINTERS))]);
         let run = w.class(
             "StairsRun",
             Some(element),
@@ -1248,6 +1262,9 @@ pub mod building {
                 ("m_stairsTreadInfoArr", word(POINTERS)),
                 ("m_oStartRiser", word(OWNED)),
                 ("m_oEndRiser", word(OWNED)),
+                ("m_pSpiralCell", word(OWNED)),
+                ("m_stairsRunInfoArr", word(POINTERS)),
+                ("m_compatibleCrvInfo", object(crv_info)),
             ],
         );
         let landing = w.class(
@@ -1341,6 +1358,9 @@ pub mod building {
             edge_type,
             slab_edge,
             host_loop,
+            spiral_cell,
+            run_info,
+            riser_info,
             mullion_symbol,
             rect_profile,
             mullion_ref,
@@ -1567,12 +1587,44 @@ pub mod building {
         for _ in treads {
             b.pointer(t.tread_info);
         }
-        b.pointer(t.line).pointer(t.line);
+        b.pointer(t.line).pointer(t.line).null().u32(0).u32(0);
         for d in treads {
             b.f64s(&[*d]);
         }
         line_at(&mut b, start[0], start[1], bottom);
         line_at(&mut b, end[0], end[1], bottom);
+        b.out
+    }
+
+    /// (superGeometry) A spiral run of a stair: its centre, inner and
+    /// outer radii and its risers' angles (degrees; one line each, from
+    /// the inner radius to the outer, at its bottom).
+    fn spiral_run(t: &Tags, id: i64, stair: i64, bottom: f64, top: f64, center: [f64; 2], radii: [f64; 2], angles: &[f64]) -> Vec<u8> {
+        let ray = |a: f64| {
+            let (s, c) = a.to_radians().sin_cos();
+            ([center[0] + radii[0] * c, center[1] + radii[0] * s], [center[0] + radii[1] * c, center[1] + radii[1] * s])
+        };
+        let mut b = Bytes::new(8, t.run);
+        element(&mut b, t, false, id, LEVEL_GROUND);
+        b.id(stair).f64s(&[bottom, top]).u32(0).u32(angles.len() as u32);
+        b.u32(0);
+        b.pointer(t.line).pointer(t.line).pointer(t.spiral_cell).u32(1).pointer(t.run_info);
+        b.u32(angles.len() as u32);
+        for _ in angles {
+            b.pointer(t.riser_info);
+        }
+        let (s0, s1) = ray(angles[0]);
+        let (e0, e1) = ray(*angles.last().unwrap());
+        line_at(&mut b, s0, s1, bottom);
+        line_at(&mut b, e0, e1, bottom);
+        b.f64s(&[center[0], center[1], bottom]).f64s(&[radii[0], 0.0, radii[1], 0.0]);
+        for _ in angles {
+            b.pointer(t.line);
+        }
+        for a in angles {
+            let (p, q) = ray(*a);
+            line_at(&mut b, p, q, bottom);
+        }
         b.out
     }
 
@@ -2208,6 +2260,15 @@ pub mod building {
             declared.extend([PATH_R, PROFILE_R, RAIL_TYPE, RAIL]);
             declared.extend([PANEL_SYM, PANEL, MULLION_V_SYM, MULLION_V, MULLION_H_SYM, MULLION_H]);
             declared.extend([PROFILE_W, SWEEP_W, PROFILE_E, EDGE_TYPE, EDGE]);
+            declared.extend([STAIR_S, RUN_S]);
+            records.extend([
+                (STAIR_S, header(&t, -2_000_120, t.stairs, Some([166.0, -4.0, 0.0, 174.0, 4.0, 4.2])), stairs(&t, STAIR_S, STAIR_TYPE)),
+                (
+                    RUN_S,
+                    header(&t, -2_000_919, t.run, Some([166.0, -4.0, 0.0, 174.0, 4.0, 4.2])),
+                    spiral_run(&t, RUN_S, STAIR_S, 0.0, 4.2, [170.0, 0.0], [1.0, 4.0], &[0.0, 30.0, 60.0, 90.0, 120.0, 150.0, 180.0]),
+                ),
+            ]);
             let rect = |w: f64, h: f64| vec![vec![[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]];
             records.extend([
                 (PROFILE_W, header(&t, -2_000_181, t.profile_symbol, None), profile_type(&t, PROFILE_W, "Cornice 3 x 2", &rect(0.3, 0.2))),
