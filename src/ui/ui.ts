@@ -1597,6 +1597,8 @@ export class UI {
         let on = it.value;
         b.addEventListener("click", () => {
           on = !on;
+          // (The window's record of it too: the window drawn again from the same record shows it as it is now.)
+          it.value = on;
           b.classList.toggle("on", on);
           it.onChange(on);
         });
