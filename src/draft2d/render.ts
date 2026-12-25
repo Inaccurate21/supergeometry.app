@@ -175,9 +175,9 @@ function plinePath(e: { pts: V2[]; bulge?: number[]; closed?: boolean }): string
 }
 
 /** Text in a y-up drawing: put upright again where it stands. */
-function textSVG(p: V2, s: string, h: number, rot: number, anchor: "start" | "middle" | "end", fill: string, extra = "", font?: string): string {
+function textSVG(p: V2, s: string, h: number, rot: number, anchor: "start" | "middle" | "end", fill: string, extra = "", font?: string, wide = 1, lean = 0): string {
   const fam = `${font ? `'${esc(font.replace(/'/g, ""))}',` : ""}'osifont','ISOCPEUR','Arial Narrow',Arial,sans-serif`;
-  return `<text transform="translate(${f(p[0])} ${f(p[1])}) scale(1 -1) rotate(${f((-rot * 180) / Math.PI)})" font-size="${f(h)}" font-family="${fam}" text-anchor="${anchor}" fill="${fill}" stroke="none"${extra}>${esc(s)}</text>`;
+  return `<text transform="translate(${f(p[0])} ${f(p[1])}) scale(1 -1) rotate(${f((-rot * 180) / Math.PI)})${lean ? ` skewX(${f((-lean * 180) / Math.PI)})` : ""}${wide !== 1 ? ` scale(${f(wide)} 1)` : ""}" font-size="${f(h)}" font-family="${fam}" text-anchor="${anchor}" fill="${fill}" stroke="none"${extra}>${esc(s)}</text>`;
 }
 
 /** An arrowhead at p pointing along d. */
@@ -249,7 +249,7 @@ export function entSVG(e: Ent2D, d: Draft2D, look: Look, depth = 0, forceInk?: s
       const lines = textLines(e);
       const anchor = e.align === "center" ? "middle" : e.align === "right" ? "end" : "start";
       const extra = `${e.bold ? ' font-weight="bold"' : ""}${e.italic ? ' font-style="italic"' : ""}`;
-      return wrap(lines.map((s, i) => textSVG(add(e.p, polar([0, 0], -i * e.h * 1.6, (e.rot ?? 0) + Math.PI / 2)), s, e.h, e.rot ?? 0, anchor, ink, extra, e.font)).join(""));
+      return wrap(lines.map((s, i) => textSVG(add(e.p, polar([0, 0], -i * e.h * 1.6, (e.rot ?? 0) + Math.PI / 2)), s, e.h, e.rot ?? 0, anchor, ink, extra, e.font, e.wide, e.lean)).join(""));
     }
     case "dim": {
       const st = d.dim;
@@ -422,8 +422,11 @@ export function draftToDXF(d: Draft2D): string {
     if (sweepOf(p.a0, p.a1) >= TAU - 1e-9) return void (g(0, "CIRCLE"), common(e), g(10, p.c[0]), g(20, p.c[1]), g(30, 0), g(40, p.r));
     g(0, "ARC"), common(e), g(10, p.c[0]), g(20, p.c[1]), g(30, 0), g(40, p.r), g(50, (p.a0 * 180) / Math.PI), g(51, (p.a1 * 180) / Math.PI);
   };
-  const text = (e: Ent2D, p: V2, s: string, h: number, rot: number, align: number) => {
+  const text = (e: Ent2D, p: V2, s: string, h: number, rot: number, align: number, wide = 1, lean = 0) => {
     g(0, "TEXT"), common(e), g(10, p[0]), g(20, p[1]), g(30, 0), g(40, h), g(1, s), g(50, (rot * 180) / Math.PI);
+    if (wide !== 1) g(41, Math.abs(wide));
+    if (lean) g(51, (lean * 180) / Math.PI);
+    if (wide < 0) g(71, 2);
     if (align) g(72, align), g(11, p[0]), g(21, p[1]), g(31, 0);
   };
   const lw = (e: Ent2D, pts: V2[], bulge: number[] | undefined, closed: boolean, width?: number) => {
@@ -455,7 +458,7 @@ export function draftToDXF(d: Draft2D): string {
         g(0, e.ray ? "RAY" : "XLINE"), common(e), g(10, e.p[0]), g(20, e.p[1]), g(30, 0), g(11, unit(e.d)[0]), g(21, unit(e.d)[1]), g(31, 0);
         return;
       case "text":
-        textLines(e).forEach((s, i) => text(e, add(e.p, polar([0, 0], -i * e.h * 1.6, (e.rot ?? 0) + Math.PI / 2)), s, e.h, e.rot ?? 0, e.align === "center" ? 1 : e.align === "right" ? 2 : 0));
+        textLines(e).forEach((s, i) => text(e, add(e.p, polar([0, 0], -i * e.h * 1.6, (e.rot ?? 0) + Math.PI / 2)), s, e.h, e.rot ?? 0, e.align === "center" ? 1 : e.align === "right" ? 2 : 0, e.wide, e.lean));
         return;
       case "dim": {
         const dd = dimDrawn(e, d.dim);

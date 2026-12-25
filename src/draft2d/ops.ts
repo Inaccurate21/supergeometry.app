@@ -7,7 +7,7 @@ import { add, angleOf, arcBulge, plineRunStarts, bulgeArc, cloudPieces, cross, c
 import { entId, type Block2D, type DimStyle2D, type Ent2D, type V2 } from "./types";
 
 type Props = Pick<Ent2D, "layer" | "color" | "linetype" | "lineweight">;
-const propsOf = (e: Ent2D): Props => {
+export const propsOf = (e: Ent2D): Props => {
   const out: Props = { layer: e.layer };
   if (e.color) out.color = e.color;
   if (e.linetype) out.linetype = e.linetype;
@@ -752,12 +752,12 @@ export function explode(e: Ent2D, blocks: Record<string, Block2D> = {}, st?: Dim
       const out: Ent2D[] = d.lines.map(([a, b]) => ({ id: entId(), ...like, t: "line", a, b }));
       for (const a of d.arcs) out.push(P(a));
       for (const a of d.arrows) {
-        const k = st.arrow * (st.scale || 1);
+        const k = (e.arrow ?? st.arrow) * (st.scale || 1);
         const back = sub(a.p, mul(a.d, k));
         const w = mul(perp(a.d), k / 6);
         out.push({ id: entId(), ...like, t: "hatch", loops: [[a.p, add(back, w), sub(back, w)]], pattern: "solid", scale: 1, angle: 0 });
       }
-      out.push({ id: entId(), ...like, t: "text", p: d.text.p, text: d.text.s, h: d.text.h, rot: d.text.rot, align: "center" });
+      out.push({ id: entId(), ...like, t: "text", p: d.text.p, text: d.text.s, h: d.text.h, rot: d.text.rot, align: e.kind === "radius" || e.kind === "diameter" || e.kind === "ordinate" ? "left" : "center" });
       return out;
     }
     case "leader": {

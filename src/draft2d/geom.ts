@@ -179,7 +179,7 @@ export function textLines(e: { text: string; h: number; width?: number }): strin
 }
 
 /** A text's corners (its box, turned): bottom left, bottom right, top right, top left. */
-export function textBox(e: { p: V2; text: string; h: number; rot?: number; align?: "left" | "center" | "right"; width?: number }): V2[] {
+export function textBox(e: { p: V2; text: string; h: number; rot?: number; align?: "left" | "center" | "right"; width?: number; wide?: number; lean?: number }): V2[] {
   const lines = textLines(e);
   const w = e.width ?? Math.max(...lines.map((l) => textWidth(l, e.h)), e.h * 0.5);
   const H = e.h * (1 + (lines.length - 1) * 1.6);
@@ -187,7 +187,8 @@ export function textBox(e: { p: V2; text: string; h: number; rot?: number; align
   // (One line: its base on p; a paragraph: its top left at p.)
   const y0 = lines.length > 1 || e.width ? -H + e.h : 0;
   const m = compose(moveBy(e.p), rotateAbout([0, 0], e.rot ?? 0));
-  return [[x0, y0 - e.h * 0.25], [x0 + w, y0 - e.h * 0.25], [x0 + w, y0 + H], [x0, y0 + H]].map((q) => apply(m, q as V2));
+  const [wide, lean] = [e.wide ?? 1, Math.tan(e.lean ?? 0)];
+  return [[x0, y0 - e.h * 0.25], [x0 + w, y0 - e.h * 0.25], [x0 + w, y0 + H], [x0, y0 + H]].map(([x, y]) => apply(m, [x * wide + y * lean, y]));
 }
 
 /** A dimension drawn: its lines, arrowheads (tip and the way they point), and its text. */

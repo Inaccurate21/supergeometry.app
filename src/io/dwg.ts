@@ -4,8 +4,10 @@
 // with their arcs, arcs, circles, ellipses, splines, points, texts, dimensions, hatches, blocks and their inserts, on
 // the file's layers with their colours and linetypes, sized in mm. Read only: a drawing is saved as DXF.
 
-import { bulgeArc, cross, dist, sub, TAU, pieceAt, pieceLen, splinePoints } from "../draft2d/geom";
-import type { Block2D, Draft2D, Ent2D, HatchPattern, Layer2D, Linetype2D, V2 } from "../draft2d/types";
+import { boxOf, bulgeArc, cross, dist, piecesOf, sub, TAU, pieceAt, pieceLen, splinePoints, textBox, textLines } from "../draft2d/geom";
+import { explode, propsOf } from "../draft2d/ops";
+import { hatchSegments } from "../draft2d/render";
+import { emptyDraft, type Block2D, type Draft2D, type Ent2D, type HatchPattern, type Layer2D, type Linetype2D, type V2 } from "../draft2d/types";
 
 // ---------------------------------------------------------------- what the reader gives (only what is used of it)
 
@@ -259,6 +261,25 @@ const LEFT: Record<string, string> = {
 };
 
 /** Points enough to give an object's extent (a circle's or arc's box corners; a text's start). */
+/** An outline cut to where f is 0 or more (f straight: one side of a line). */
+function cutLoop(l: V2[], f: (p: V2) => number): V2[] {
+  const out: V2[] = [];
+  l.forEach((q, i) => {
+    const p = l[(i + l.length - 1) % l.length];
+    const [a, b] = [f(p), f(q)];
+    if (a >= 0 !== b >= 0) out.push([p[0] + ((q[0] - p[0]) * a) / (a - b), p[1] + ((q[1] - p[1]) * a) / (a - b)]);
+    if (b >= 0) out.push(q);
+  });
+  return out;
+}
+/** Points close along an arc (every 5 degrees or less), from its start to its end. */
+function along(p: { c: V2; r: number; a0: number; a1: number }): V2[] {
+  let sweep = p.a1 - p.a0;
+  while (sweep <= 1e-12) sweep += TAU;
+  const n = Math.max(2, Math.ceil((sweep / TAU) * 72));
+  return Array.from({ length: n + 1 }, (_, i): V2 => [p.c[0] + p.r * Math.cos(p.a0 + (sweep * i) / n), p.c[1] + p.r * Math.sin(p.a0 + (sweep * i) / n)]);
+}
+
 function entPoints(x: Ent2D): V2[] {
   switch (x.t) {
     case "line": return [x.a, x.b];
@@ -742,36 +763,65 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
   if (!Number.isFinite(right)) (right = 0), (low = 0);
   /**
    * A viewport's view of the drawing (looking straight down on it - a plan view; another is left a frame): the
-   * drawing's objects wholly in its window (a block put in by its insertion point), as a block whose base is the
-   * view's centre, with the scale and turn it is put in at to fill the frame. One cut by the window's edge is left
-   * out (said).
+   * drawing's objects in its window, those its edge cuts cut to it, as a block whose base is the view's centre, with
+   * the scale and turn it is put in at to fill the frame. (Pictures the edge cuts are left out, said.)
    */
+  const STYLE = emptyDraft().dim;
+  const propsOnly = (x: Ent2D): object => ({ id: x.id, ...propsOf(x) });
+  const corners = (b: [V2, V2] | null): V2[] => (b ? [b[0], [b[1][0], b[0][1]], b[1], [b[0][0], b[1][1]]] : []);
+  /** What an object is drawn of (a block's objects, a dimension's lines, arrows and text…). */
+  const taken = (x: Ent2D): Ent2D[] => {
+    const out = explode(x, blocks, STYLE) ?? [];
+    if (x.t === "leader") {
+      const J = x.pts[Math.max(0, x.pts.length - 2)];
+      for (const arm of x.more ?? []) [...arm, J].slice(1).forEach((b, i) => out.push({ ...propsOnly(x), t: "line", a: arm[i], b } as Ent2D));
+      const size = x.arrow ?? STYLE.arrow;
+      if (x.arrowKind !== "none" && x.pts.length > 1)
+        for (const [tip, next] of [[x.pts[0], x.pts[1]], ...(x.more ?? []).filter((m) => m.length).map((m) => [m[0], m[1] ?? J])]) {
+          const l = dist(tip, next) || 1;
+          const d: V2 = [((next[0] - tip[0]) / l) * size, ((next[1] - tip[1]) / l) * size];
+          const back: V2 = [tip[0] + d[0], tip[1] + d[1]], w: V2 = [-d[1] / 6, d[0] / 6];
+          out.push({ ...propsOnly(x), t: "hatch", loops: [[tip, [back[0] + w[0], back[1] + w[1]], [back[0] - w[0], back[1] - w[1]]]], pattern: "solid", scale: 1, angle: 0 } as Ent2D);
+        }
+    }
+    return out;
+  };
   const viewOf = (vp: DwgViewport, w: number, hh: number): { ents: Ent2D[]; at: V2; scale: number; rot: number } | null => {
     if ((vp.status ?? 1) <= 0) return null;
     const dir = vp.viewDirection;
     // Looking at the drawing from a slant (a side or isometric view): the drawing, flat, seen that way - each point
     // turned into the view's own frame (its x across, square to the drawing's up and the view's direction; its y up
-    // the view), lines staying lines, circles and ellipses becoming ellipses. From the side, edge on, or in
-    // perspective: a frame.
+    // the view), lines staying lines, circles and ellipses becoming ellipses, texts squeezed and leaning with it,
+    // hatches, dimensions and blocks as what they are drawn of. In perspective: what is nearer the eye than the point
+    // looked at larger, what is further smaller (that point itself at the view's own scale); what is behind the eye
+    // is not seen. From the side, edge on: a frame.
     let src = model;
-    if (dir && (Math.abs(dir.x ?? 0) > 1e-6 || Math.abs(dir.y ?? 0) > 1e-6)) {
+    const persp = (num(vp.statusBitFlags) & 1) !== 0;
+    const tilted = !!dir && (Math.abs(dir.x ?? 0) > 1e-6 || Math.abs(dir.y ?? 0) > 1e-6);
+    if (dir && (tilted || persp)) {
       const n = [num(dir.x), num(dir.y), num(dir.z)];
       const L = Math.hypot(n[0], n[1], n[2]);
-      if (!(L > 0) || Math.abs(n[2] / L) < 1e-6 || (num(vp.statusBitFlags) & 1) !== 0) {
-        leave("sheet views looking along the drawing or in perspective (their frames drawn)");
+      if (!(L > 0) || Math.abs(n[2] / L) < 1e-6) {
+        leave("sheet views looking along the drawing (their frames drawn)");
         return null;
       }
       const [nx, ny, nz] = n.map((v) => v / L);
-      // x of the view: Z × n; y: n × x.
+      // x of the view: Z × n (straight down: the drawing's own); y: n × x.
       const xl = Math.hypot(ny, nx);
-      const X = [-ny / xl, nx / xl, 0];
+      const X = tilted ? [-ny / xl, nx / xl, 0] : [1, 0, 0];
       const Y = [ny * X[2] - nz * X[1], nz * X[0] - nx * X[2], nx * X[1] - ny * X[0]];
       const tg = vp.targetPoint ?? {};
       const t3 = [num(tg.x) * k, num(tg.y) * k, num(tg.z) * k];
+      // (The eye: the view's direction long from the point looked at.) How far in front of it a point is, of that.
+      const eye = L * k;
+      const near = ([x, y]: V2) => (persp ? 1 - ((x - t3[0]) * nx + (y - t3[1]) * ny - t3[2] * nz) / eye : 1);
+      const LEAST = 0.02;
       // (The drawing is flat at z 0: a point (x, y) of it to the view.)
-      const P = ([x, y]: V2): V2 => [(x - t3[0]) * X[0] + (y - t3[1]) * X[1] - t3[2] * X[2], (x - t3[0]) * Y[0] + (y - t3[1]) * Y[1] - t3[2] * Y[2]];
+      const P = ([x, y]: V2): V2 => {
+        const w = near([x, y]);
+        return [((x - t3[0]) * X[0] + (y - t3[1]) * X[1] - t3[2] * X[2]) / w, ((x - t3[0]) * Y[0] + (y - t3[1]) * Y[1] - t3[2] * Y[2]) / w];
+      };
       const A = (v: V2): V2 => [v[0] * X[0] + v[1] * X[1], v[0] * Y[0] + v[1] * Y[1]];
-      const flip = X[0] * Y[1] - X[1] * Y[0] < 0;
       let skipped = 0;
       src = [];
       // An ellipse round c' through c' + a cos t + b sin t: its axes, and the shift of its parameter.
@@ -790,13 +840,93 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
         return ellipseFrom(c, u, v, back ? -(t0 - s) : t0 - s, t1 === null ? null : back ? -(t1 - s) : t1 - s, back, x);
       };
       const ellipseFrom = (c: V2, u: V2, v: V2, p0: number, p1: number | null, back: boolean, x: Ent2D): Ent2D => {
-        const like = structuredClone(x) as unknown as Record<string, unknown>;
-        for (const key of ["t", "pts", "bulge", "closed", "c", "r", "rx", "ry", "rot", "a0", "a1", "a", "b"]) delete like[key];
-        const e = { ...(like as object), t: "ellipse", c, rx: Math.hypot(...u), ry: Math.hypot(...v), rot: Math.atan2(u[1], u[0]) } as Ent2D & { a0?: number; a1?: number };
+        const e = { ...propsOnly(x), t: "ellipse", c, rx: Math.hypot(...u), ry: Math.hypot(...v), rot: Math.atan2(u[1], u[0]) } as Ent2D & { a0?: number; a1?: number };
         if (p1 !== null) [e.a0, e.a1] = back ? [p1, p0] : [p0, p1];
         return e;
       };
-      for (const x of model) {
+      // A path seen: its stretches in front of the eye, each a polyline.
+      const path = (pts: V2[], x: Ent2D) => {
+        let run: V2[] = [];
+        const flush = () => {
+          if (run.length === 2) src.push({ ...propsOnly(x), t: "line", a: run[0], b: run[1] } as Ent2D);
+          else if (run.length > 2) src.push({ ...propsOnly(x), t: "pline", pts: run } as Ent2D);
+          run = [];
+        };
+        pts.forEach((q, i) => {
+          const w = near(q);
+          if (i) {
+            const p = pts[i - 1], wp = near(p);
+            if (w >= LEAST !== wp >= LEAST) {
+              const t = (LEAST - wp) / (w - wp);
+              const cut: V2 = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+              run.push(P(cut));
+              if (w < LEAST) flush();
+            }
+          }
+          if (w >= LEAST) run.push(P(q));
+        });
+        flush();
+      };
+      const see = (x: Ent2D, deep = 0): void => {
+        if (x.t === "hatch") {
+          if (x.pattern === "solid") {
+            const loops = (persp ? x.loops.map((l) => cutLoop(l, (q) => near(q) - LEAST)) : x.loops).filter((l) => l.length > 2);
+            if (loops.length) src.push({ ...structuredClone(x), loops: loops.map((l) => l.map(P)) });
+            return;
+          }
+          // (Its lines as they are seen: a pattern's own angles and spaces are not those of the drawing any more. One
+          // far too dense for its place: coarser.)
+          let segs = hatchSegments(x.loops, x.pattern, x.scale, x.angle);
+          for (let c = 2; segs.length > 3000 && c < 1e4; c *= 2) segs = hatchSegments(x.loops, x.pattern, x.scale * c, x.angle);
+          for (const [a, b] of segs) path([a, b], x);
+          return;
+        }
+        if (x.t === "text") {
+          // Each of its lines: how the drawing's plane is seen where it stands (a step along the line, a step up it).
+          const h = x.h, rot = x.rot ?? 0;
+          textLines(x).forEach((s, i) => {
+            const p: V2 = [x.p[0] + i * h * 1.6 * Math.sin(rot), x.p[1] - i * h * 1.6 * Math.cos(rot)];
+            if (!s.trim() || near(p) < LEAST) return;
+            const d = persp ? h * 1e-3 : 1;
+            const at = P(p);
+            const step = (c: number, s: number): V2 => {
+              const q = P([p[0] + c * d, p[1] + s * d]);
+              return [(q[0] - at[0]) / d, (q[1] - at[1]) / d];
+            };
+            let U = step(Math.cos(rot), Math.sin(rot));
+            const V = step(-Math.sin(rot), Math.cos(rot));
+            // (Seen from under the drawing: mirrored.)
+            const back = cross(U, V) < 0;
+            if (back) U = [-U[0], -U[1]];
+            const u = Math.hypot(...U), high = cross(U, V) / u;
+            if (!(high > 1e-6) || !(u > 1e-6)) return;
+            const wide = ((back ? -1 : 1) * u * (x.wide ?? 1)) / high;
+            const lean = Math.atan2(U[0] * V[0] + U[1] * V[1], u * high);
+            const { width: _w, ...rest } = structuredClone(x);
+            void _w;
+            src.push({ ...rest, p: at, text: s, h: h * high, rot: Math.atan2(U[1], U[0]), ...(Math.abs(wide - 1) > 1e-9 ? { wide } : {}), ...(Math.abs(lean) > 1e-9 ? { lean } : {}) });
+          });
+          return;
+        }
+        if (x.t === "image") return void skipped++;
+        if (x.t === "xline") return path(piecesOf(x).flatMap((q) => (q.k === "l" ? [q.a, q.b] : [])), x);
+        if (x.t === "insert" || x.t === "dim" || x.t === "leader" || x.t === "table" || x.t === "cloud") {
+          if (deep < 9) for (const y of taken(x)) see(y, deep + 1);
+          return;
+        }
+        if (x.t === "point") {
+          if (near(x.p) >= LEAST) src.push({ ...structuredClone(x), p: P(x.p) });
+          return;
+        }
+        if (persp) {
+          // (Curves in perspective: through points close along them.)
+          const pts: V2[] = [];
+          for (const q of piecesOf(x)) {
+            const more = q.k === "l" ? [q.a, q.b] : along(q);
+            pts.push(...(pts.length && Math.hypot(pts[pts.length - 1][0] - more[0][0], pts[pts.length - 1][1] - more[0][1]) < 1e-9 ? more.slice(1) : more));
+          }
+          return path(pts, x);
+        }
         if (x.t === "line") src.push({ ...structuredClone(x), a: P(x.a), b: P(x.b) });
         else if (x.t === "pline") {
           const k2 = x.pts.length;
@@ -814,11 +944,10 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
           const [cs, sn] = [Math.cos(x.rot), Math.sin(x.rot)];
           const whole = x.a0 === undefined || x.a1 === undefined;
           src.push(ellipseOf(P(x.c), A([x.rx * cs, x.rx * sn]), A([-x.ry * sn, x.ry * cs]), x.a0 ?? 0, whole ? null : x.a1!, x));
-        } else if (x.t === "point") src.push({ ...structuredClone(x), p: P((x as { p: V2 }).p) } as Ent2D);
-        else skipped++;
-      }
-      void flip;
-      if (skipped) leave("texts, hatches, dimensions and blocks in a sheet's slanted view (left out of it)", skipped);
+        }
+      };
+      for (const x of model) see(x);
+      if (skipped) leave("pictures in a sheet's slanted view (left out of it)", skipped);
     }
     const vh = num(vp.viewHeight) * k;
     const dc = vp.displayCenter;
@@ -858,12 +987,36 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
       return [fromW([p[0] + d[0] * t0, p[1] + d[1] * t0]), fromW([p[0] + d[0] * t1, p[1] + d[1] * t1])];
     };
     const same = (a: V2, b: V2) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9;
-    for (const x of src) {
-      const pts = entPoints(x);
-      if (!pts.length) continue;
+    const pick = (x: Ent2D, deep = 0): void => {
+      if (x.t === "xline") {
+        const [q] = piecesOf(x);
+        const c = q.k === "l" ? clip(q.a, q.b) : null;
+        if (c) picked.push({ ...propsOnly(x), id: newId(), t: "line", a: c[0], b: c[1] } as Ent2D);
+        return;
+      }
+      // (What is more than its own points - a block, a text, a dimension: the box round all it draws.)
+      const box = x.t === "text" ? textBox(x) : x.t === "insert" || x.t === "dim" || x.t === "leader" || x.t === "table" || x.t === "cloud" ? corners(boxOf(x, blocks, STYLE)) : null;
+      const pts = box ?? entPoints(x);
+      if (!pts.length) return;
       const n = pts.filter(inside).length;
       if (n === pts.length) picked.push({ ...structuredClone(x), id: newId() });
-      else if (x.t === "line") {
+      else if (x.t === "text") {
+        // (Letters are not cut: a text over the window's edge is there when it starts in the window or its middle is.)
+        if (inside(x.p) || inside([(pts[0][0] + pts[2][0]) / 2, (pts[0][1] + pts[2][1]) / 2])) picked.push({ ...structuredClone(x), id: newId() });
+      } else if (x.t === "hatch") {
+        // Its outlines cut to the window, side by side (its pattern's lines stay where they were).
+        const loops = x.loops
+          .map((l) => {
+            let w = l.map(toW);
+            for (const f of [(q: V2) => halfW - q[0], (q: V2) => halfW + q[0], (q: V2) => halfH - q[1], (q: V2) => halfH + q[1]]) w = cutLoop(w, f);
+            return w.map(fromW);
+          })
+          .filter((l) => l.length > 2);
+        if (loops.length) picked.push({ ...structuredClone(x), id: newId(), loops });
+      } else if (x.t === "insert" || x.t === "dim" || x.t === "leader" || x.t === "table" || x.t === "cloud") {
+        // Cut by the window's edge: what it is drawn of, each piece of that by itself.
+        if (deep < 9) for (const y of taken(x)) pick(y, deep + 1);
+      } else if (x.t === "line") {
         const c = clip(x.a, x.b);
         if (c) picked.push({ ...structuredClone(x), id: newId(), a: c[0], b: c[1] });
       } else if (x.t === "pline" || x.t === "spline" || x.t === "ellipse") {
@@ -950,8 +1103,9 @@ export function drawingToDraft(db: DwgDb, newId: () => string): DrawingRead {
           else picked.push({ ...(rest as Omit<typeof rest, "a0" | "a1">), id: newId(), t: "arc", c: x.c, r: x.r, a0: s0, a1: s1 } as Ent2D);
         }
       } else if (n) cut++;
-    }
-    if (cut) leave("curves a sheet's view cuts through (left out of the view)", cut);
+    };
+    for (const x of src) pick(x);
+    if (cut) leave("pictures a sheet's view cuts through (left out of the view)", cut);
     return picked.length ? { ents: picked, at, scale, rot } : null;
   };
   let gap = 0;

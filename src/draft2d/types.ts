@@ -78,7 +78,7 @@ export type Ent2D =
   /** A construction line through p along d, endless both ways (a ray: one way). */
   | (Base2D & { t: "xline"; p: V2; d: V2; ray?: boolean })
   /** Text: one line, or a paragraph wrapped at `width` (mtext). */
-  | (Base2D & { t: "text"; p: V2; text: string; h: number; rot?: number; align?: "left" | "center" | "right"; width?: number; bold?: boolean; italic?: boolean; font?: string })
+  | (Base2D & { t: "text"; p: V2; text: string; h: number; rot?: number; /** Its width over what its height gives (unset: 1; under 0: mirrored), and its lean (radians, to the right) - a text seen from a slant. */ wide?: number; lean?: number; align?: "left" | "center" | "right"; width?: number; bold?: boolean; italic?: boolean; font?: string })
   /** A dimension: linear (h/v), aligned, angular (vertex c, arms to a and b), radius / diameter (centre c, a on the circle); its line through `at`. */
   | (Base2D & { t: "dim"; kind: "linear" | "aligned" | "angular" | "radius" | "diameter" | "arclen" | "ordinate"; a: V2; b: V2; c?: V2; at: V2; dir?: "h" | "v"; text?: string; h?: number; /** Its own arrows (unset: the dimension style's). */ arrow?: number; arrowKind?: DimStyle2D["arrowKind"]; font?: string })
   /** A leader: an arrow from pts[0] along its points, its text at the last. */

@@ -6,9 +6,9 @@
 // object, and a drawing of ours saved as DXF and read back.
 import { readFileSync } from "node:fs";
 import { withPictures, drawingToDraft, dwgVersion, indexColor, linetypeOf, looksLikeDwg, mergeDrawing, nurbsPoints, plainText, readDrawing, readSummary, type DwgDb, type DwgEnt } from "../src/io/dwg";
-import { draftToDXF, extents } from "../src/draft2d/render";
+import { draftToDXF, drawingBody, extents } from "../src/draft2d/render";
 import { emptyDraft, type Draft2D, type Ent2D, type V2 } from "../src/draft2d/types";
-import { piecesOf, pieceLen } from "../src/draft2d/geom";
+import { piecesOf, pieceLen, textBox } from "../src/draft2d/geom";
 
 let failed = 0;
 let passed = 0;
@@ -474,7 +474,7 @@ const kinds = (es: Ent2D[]) => {
   check("a circle the window's edges cut: its part in the window, as arcs ending on the edges", arcs.length >= 1 && arcs.every((a) => nearV(a.c, [17, 0]) && [a.a0, (a.a0 + a.a1) / 2, a.a1].every((t) => inWin([17 + 2 * Math.cos(t), 2 * Math.sin(t)]))) && arcs.some((a) => near(17 + 2 * Math.cos(a.a0), 17.5) || near(17 + 2 * Math.cos(a.a1), 17.5)) && !r.left["curves a sheet's view cuts through (left out of the view)"], { arcs, left: r.left });
   check("a turned view: put in turned as much", near(views[1].rot, Math.PI / 2), views[1]);
   // (Changed on purpose, 24.12: views at a slant are drawn now - only one looking along the drawing is a frame.)
-  check("a view from the side, edge on to the drawing: its frame only, said", r.left["sheet views looking along the drawing or in perspective (their frames drawn)"] === 1, r.left);
+  check("a view from the side, edge on to the drawing: its frame only, said", r.left["sheet views looking along the drawing (their frames drawn)"] === 1, r.left);
 }
 
 // A view at a slant (isometric: looking along (-1, 1, -1), from (1, -1, 1)): the flat drawing seen that way. The
@@ -513,7 +513,104 @@ const kinds = (es: Ent2D[]) => {
   const ends = arc ? [at(arc, arc.a0!), at(arc, arc.a1!)] : [];
   const mid = arc ? at(arc, (arc.a0! + (arc.a1! < arc.a0! ? arc.a1! + 2 * Math.PI : arc.a1!)) / 2) : [];
   check("…a quarter arc r 3: an ellipse's arc from (3, 0) seen to (0, 3) seen, through its middle (3/√2·(1, 1)/… seen)", !!arc && nearV(ends[0], [3 / s2, -3 / s6]) && nearV(ends[1], [3 / s2, 3 / s6]) && nearV(mid, [3, 0]), { arc, ends, mid });
-  check("…the text left out of the slanted view, said", r.left["texts, hatches, dimensions and blocks in a sheet's slanted view (left out of it)"] === 1, r.left);
+  // (Changed on purpose, 25.12: texts are drawn in a slanted view, squeezed and leaning as the drawing's plane is.)
+  // The drawing's x seen: (1/√2, -1/√6), long √(2/3); its y: (1/√2, 1/√6). So the text runs at -30°, its letters
+  // (area seen: 1/√3) 1/√3 ÷ √(2/3) = 1/√2 high, √(2/3) ÷ 1/√2 = 2/√3 wide for that, leaning by atan(1/√3) = 30°.
+  const tx = only(v, "text")[0] as any;
+  check("…the text on it: where it stands, at -30°, 1/√2 high, 2/√3 wide, leaning 30°", !!tx && nearV(tx.p, [2 / s2, 0]) && near(tx.rot, -Math.PI / 6) && near(tx.h, 1 / s2) && near(tx.wide, 2 / Math.sqrt(3)) && near(tx.lean, Math.PI / 6) && !Object.keys(r.left).length, { tx, left: r.left });
+  // The corners of its box: the drawing's box, seen.
+  const seen = ([x, y]: number[]) => [(x + y) / s2, (y - x) / s6];
+  const flat = textBox({ p: [1, 1], text: "A", h: 1 }), box = tx ? textBox(tx) : [];
+  check("…and its box: that of the text on the drawing, seen", box.length === 4 && box.every((q, i) => nearV(q, seen(flat[i]))), { box, want: flat.map(seen) });
+  const d = { ...emptyDraft(), ents: [tx] };
+  check("…drawn so on the screen, and written so to DXF (width factor 41, lean 51)", / skewX\(-30\) scale\(1\.1547\d* 1\)/.test(drawingBody(d, { lwScale: null, px: 1 } as any)) && /\n\s*41\n1\.15470?\d*\n\s*51\n30/.test(draftToDXF(d)), draftToDXF(d).match(/TEXT[\s\S]{0,260}/)?.[0]);
+}
+
+// What a view's edge cuts: hatches, dimensions, blocks, texts, endless lines.
+const sheetOf = (ents: any[], vp: Record<string, unknown>, more: any[] = []) => {
+  const r = drawingToDraft(
+    db(ents, {
+      tables: {
+        LAYER: { entries: [{ name: "0", colorIndex: 7, lineType: "Continuous", lineweight: 31, plotFlag: 1 }] },
+        BLOCK_RECORD: { entries: [{ name: "*Paper_Space", handle: "P1", entities: [E("VIEWPORT", { viewportCenter: P(100, 100), width: 100, height: 60, viewportId: 2, status: 1, displayCenter: P(0, 0), viewHeight: 60, viewDirection: P(0, 0, 1), ...vp })] }, ...more] },
+      },
+      objects: { LAYOUT: [{ layoutName: "Ark", paperSpaceTableId: "P1" }] },
+    }),
+    id,
+  );
+  const sheet = only(r.ents, "insert").find((i) => r.blocks[i.block]?.description === "Ark");
+  const view = sheet ? only(r.blocks[sheet.block].ents, "insert")[0] : undefined;
+  return { r, v: view ? r.blocks[view.block].ents : [] };
+};
+const hatch = (o: Record<string, unknown>, pts: number[][]) => E("HATCH", { boundaryPaths: [{ boundaryPathTypeFlag: 2, vertices: pts.map(([x, y]) => ({ x, y })), isClosed: true }], ...o });
+{
+  // (The window: 50 either way across, 30 up and down.)
+  const { r, v } = sheetOf(
+    [
+      hatch({ solidFill: 1, patternName: "SOLID" }, [[40, -10], [70, -10], [70, 10], [40, 10]]),
+      hatch({ solidFill: 0, patternName: "ANSI31", patternScale: 1 }, [[-200, 20], [200, 20], [200, 90], [-200, 90]]),
+      hatch({ solidFill: 1, patternName: "SOLID" }, [[60, -10], [70, -10], [70, 10], [60, 10]]),
+      E("DIMENSION", { dimensionType: 0, rotationAngle: 0, subDefinitionPoint1: P(-90, -20), subDefinitionPoint2: P(30, -20), definitionPoint: P(30, -25), measurement: 120, text: "" }),
+      E("INSERT", { name: "Prog", insertionPoint: P(-45, 0), xScale: 1, yScale: 1, rotation: 0 }),
+      E("INSERT", { name: "Prog", insertionPoint: P(-200, 0), xScale: 1, yScale: 1, rotation: 0 }),
+      E("TEXT", { text: "Bardzo długi podpis", startPoint: P(45, 5), textHeight: 2 }),
+      E("TEXT", { text: "Poza", startPoint: P(60, 5), textHeight: 2 }),
+    ],
+    {},
+    [{ name: "Prog", handle: "B1", basePoint: P(0, 0), entities: [E("LINE", { startPoint: P(-20, 0), endPoint: P(20, 0) }), E("CIRCLE", { center: P(10, 0), radius: 2 })] }],
+  );
+  const hs = only(v, "hatch"), solid = hs.filter((h) => h.pattern === "solid" && h.loops[0].length === 4), lined = hs.filter((h) => h.pattern !== "solid");
+  const span = (l: number[][]) => [Math.min(...l.map((q) => q[0])), Math.max(...l.map((q) => q[0])), Math.min(...l.map((q) => q[1])), Math.max(...l.map((q) => q[1]))];
+  const is = (l: number[][] | undefined, w: number[]) => !!l && span(l).every((x, i) => near(x, w[i]));
+  check("a hatch the window's side cuts: cut to it; one all outside: not there", solid.length === 1 && is(solid[0].loops[0], [40, 50, -10, 10]), solid);
+  check("…one over the whole window, none of its corners in it: the part in it, its pattern as it was", lined.length === 1 && is(lined[0].loops[0], [-50, 50, 20, 30]) && lined[0].angle === (only(r.ents, "hatch").find((h) => h.pattern !== "solid") as any).angle, lined);
+  const lines = only(v, "line");
+  check("a dimension it cuts: its line up to the edge, its number, its one arrow in the window", lines.some((l) => [l.a, l.b].some((q) => nearV(q, [-50, -25]))) && only(v, "text").some((t) => t.text === "120") && hs.filter((h) => h.loops[0].length === 3).length === 1 && !only(v, "dim").length, { lines, t: only(v, "text") });
+  check("a block it cuts: its line to the edge, its circle whole; the one outside not there", lines.some((l) => nearV(l.a, [-50, 0]) && nearV(l.b, [-25, 0])) && only(v, "circle").length === 1 && nearV(only(v, "circle")[0].c, [-35, 0]) && !only(v, "insert").length, { lines, c: only(v, "circle") });
+  check("a text that starts in it: there, whole; one outside: not", only(v, "text").some((t) => t.text === "Bardzo długi podpis") && !only(v, "text").some((t) => t.text === "Poza"), only(v, "text"));
+  check("…and nothing said to be missing", !Object.keys(r.left).length, r.left);
+}
+// Hatches, dimensions and blocks seen from a slant (isometric, as above).
+{
+  const [s2, s6] = [Math.SQRT2, Math.sqrt(6)];
+  const { r, v } = sheetOf(
+    [
+      hatch({ solidFill: 1, patternName: "SOLID" }, [[0, 0], [10, 0], [10, 10], [0, 10]]),
+      hatch({ solidFill: 0, patternName: "ANSI31", patternScale: 1 }, [[0, 0], [10, 0], [10, 10], [0, 10]]),
+      E("DIMENSION", { dimensionType: 0, rotationAngle: 0, subDefinitionPoint1: P(0, 0), subDefinitionPoint2: P(10, 0), definitionPoint: P(10, -5), measurement: 10, text: "" }),
+      E("INSERT", { name: "Prog", insertionPoint: P(0, 0), xScale: 1, yScale: 1, rotation: 0 }),
+    ],
+    { viewDirection: P(1, -1, 1), targetPoint: P(0, 0, 0) },
+    [{ name: "Prog", handle: "B1", basePoint: P(0, 0), entities: [E("LINE", { startPoint: P(0, 3), endPoint: P(6, 3) })] }],
+  );
+  const sq = only(v, "hatch").find((h) => h.loops[0].length === 4);
+  check("a hatch from a slant: its outline as seen", !!sq && [[0, 0], [10 / s2, -10 / s6], [20 / s2, 0], [10 / s2, 10 / s6]].every((w, i) => nearV(sq.loops[0][i], w)), sq);
+  // Lines at 45° of the drawing run along (1, 1): level in this view, 3.175 apart → 3.175·√2/√6... each square to it.
+  const level = only(v, "line").filter((l) => near(l.a[1], l.b[1]) && Math.abs(l.a[0] - l.b[0]) > 0.5);
+  const ys = [...new Set(level.map((l) => l.a[1].toFixed(6)))].map(Number).sort((a, b) => a - b);
+  check("…its pattern's lines as seen: 45° ones level, evenly apart, inside the outline", level.length >= 3 && ys.slice(2).every((y, i) => near(y - ys[i + 1], ys[i + 1] - ys[i], 1e-5)) && level.every((l) => Math.abs(l.a[1]) <= 10 / s6 + 1e-6), { ys });
+  check("…a dimension: its line from (0, -5) seen to (10, -5) seen, its number, two arrows", only(v, "line").some((l) => nearV(l.a, [-5 / s2, -5 / s6]) && nearV(l.b, [5 / s2, -15 / s6])) && only(v, "text").some((t) => t.text === "10") && only(v, "hatch").filter((h) => h.loops[0].length === 3).length === 2, only(v, "line").slice(0, 6));
+  check("…a block: its line as seen", only(v, "line").some((l) => nearV(l.a, [3 / s2, 3 / s6]) && nearV(l.b, [9 / s2, -3 / s6])) && !Object.keys(r.left).length, r.left);
+}
+// In perspective, from (0, -10, 10) at (0, 0, 0): a point (x, y) is 1 + y/20 as far as the point looked at, seen at
+// (x, y/√2) over that. (The view's height is taken at the point looked at - worked out from the format's description,
+// not checked on a file made with such a view.)
+{
+  const { r, v } = sheetOf(
+    [E("LINE", { startPoint: P(4, 20), endPoint: P(0, -10) }), E("CIRCLE", { center: P(0, 0), radius: 5 }), E("LINE", { startPoint: P(3, 0), endPoint: P(3, -300) }), E("TEXT", { text: "B", startPoint: P(0, 20), textHeight: 2 })],
+    { viewDirection: P(0, -10, 10), targetPoint: P(0, 0, 0), statusBitFlags: 1 },
+  );
+  const s2 = Math.SQRT2;
+  const ls = only(v, "line");
+  check("in perspective: a line's ends drawn nearer or further, as they are", ls.some((l) => nearV(l.a, [2, 10 / s2]) && nearV(l.b, [0, -20 / s2])), ls);
+  const c = only(v, "pline").find((p) => p.pts.length > 40);
+  check("…a circle: its far side 4/√2·… and its near side as seen (y 5 → 5/√2/1.25, y -5 → -5/√2/0.75)", !!c && near(Math.max(...c.pts.map((q) => q[1])), 5 / s2 / 1.25, 1e-2) && near(Math.min(...c.pts.map((q) => q[1])), -5 / s2 / 0.75, 1e-2), c && [Math.max(...c.pts.map((q) => q[1])), Math.min(...c.pts.map((q) => q[1]))]);
+  // One that runs under the eye and behind it: from (3, 0) down to the window's edge, never back from above.
+  const down = ls.find((l) => nearV(l.a, [3, 0]));
+  check("…a line that runs behind the eye: only what is in front, down to the window's edge", !!down && near(down.b[1], -30) && ls.length === 2, ls);
+  // At (0, 20), twice as far: half as wide a step along, and up a step y/√2 over 1 + y/20 → 1/√2 ÷ 4.
+  const t = only(v, "text")[0] as any;
+  check("…a text twice as far: its letters 1/(4√2) as high, half as wide", !!t && nearV(t.p, [0, 10 / s2]) && near(t.h, 2 / (4 * s2), 1e-2) && near(t.h * (t.wide ?? 1), 1, 1e-2) && !Object.keys(r.left).length, { t, left: r.left });
 }
 console.log(failed ? `${failed} failed, ${passed} passed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);
