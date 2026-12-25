@@ -119,7 +119,7 @@ export const PURPOSES: Purpose[] = [
   {
     name: "3D printing",
     words: ["druk", "print", "drukar", "3d", "stl", "3mf", "podpor", "support", "warstw", "layer", "filament", "stol", "bed", "wypelni", "infill", "gyroid", "plaster", "honeycomb", "tekstur", "texture", "fuzzy", "chropow"],
-    tools: ["Infill (gyroid, honeycomb)", "Surface Texture|fuzzy skin or bumps from a picture", "Print Orientation", "Print Supports", "Split for Printing", "Print-in-place Hinge", "Snap Fit", "Materials|what a print costs", "Print / Share|save as STL / 3MF", "Shell"],
+    tools: ["Infill (gyroid, honeycomb)", "Surface Structure|patterns, knurls, fuzzy skin or bumps from a picture", "Print Orientation", "Print Supports", "Split for Printing", "Print-in-place Hinge", "Snap Fit", "Materials|what a print costs", "Print / Share|save as STL / 3MF", "Shell"],
   },
   {
     name: "CNC, laser, cutting out",

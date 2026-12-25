@@ -82,7 +82,7 @@ import { showCheck, showContinuity, showHoleStacks, showIso, showRadii, showSwee
 import { showStackup } from "./ui/stackWindow";
 import { ConstructPointOp } from "./tools/axisOps";
 import { decimate, stlOf } from "./io/decimate";
-import { textured, type TextureSpec } from "./io/texture";
+import { faceMask, textured, type TextureSpec } from "./io/texture";
 import { showTexture } from "./ui/textureWindow";
 import { infilled, type InfillSpec } from "./io/infill";
 import { showInfill } from "./ui/infillWindow";
@@ -93,9 +93,10 @@ import { LatheTool, RotaryLaserTool } from "./tools/cncTools";
 import { BeadOp, PathFlangeOp, PerforateOp, PressInOp, RestOp } from "./tools/sheetOps7";
 
 /** A body's print mesh as it goes into a file: thinned out as set (STL), then its texture on it, then its infill inside. */
-function printReady(m: { positions: number[]; indices: number[] }, tex: TextureSpec | undefined, keep = settings.value.stlKeep, fill?: InfillSpec): { positions: number[]; indices: number[] } {
-  const thin = keep < 1 ? decimate(m, keep, settings.value.stlMost) : m;
-  const skin = tex ? textured(thin, tex) : thin;
+function printReady(m: { positions: number[]; indices: number[] }, tex: TextureSpec | undefined, keep = settings.value.stlKeep, fill?: InfillSpec, mask?: Uint8Array): { positions: number[]; indices: number[] } {
+  // (A texture on some faces only: the mesh kept as it is, so its triangles still say which face they are on.)
+  const thin = keep < 1 && !mask ? decimate(m, keep, settings.value.stlMost) : m;
+  const skin = tex ? textured(thin, tex, mask) : thin;
   return fill ? infilled(skin, fill) : skin;
 }
 import { dist, dot, len, scale, sub, xDirFor } from "./geom";
@@ -2739,7 +2740,7 @@ export class App implements AppContext {
           { id: "cutLayout", label: "Laser / Cut Layout", icon: "sheet", row: "Production", sub: "flat parts on sheets, SVG, DXF, G-code", run: wait("Laser / Cut Layout (tap the flat parts)", ["face", "body"], () => this.setTool(new CutLayoutTool(this, { bodies: bodiesOf(this.selection) }))) },
           { id: "boxJoint", label: "Finger / Dovetail Joint", icon: "connect", row: "Production", sub: "two plates meeting at a corner, cut to fit into each other", run: () => this.setTool(new BoxJointOp(this, bodiesOf(this.selection)[0] ?? "", bodiesOf(this.selection)[1] ?? "")) },
           { id: "livingHinge", label: "Living Hinge", icon: "slot", row: "Production", sub: "rows of slots so a flat plate bends", run: () => this.setTool(new LivingHingeOp(this)) },
-          { id: "texture", label: "Surface Texture", icon: "surfaceTexture", row: "Production", sub: "fuzzy skin or bumps from an image, in the print file", run: wait("Surface Texture (tap the part)", ["face", "body"], () => showTexture(this, bodiesOf(this.selection)[0] ?? "")) },
+          { id: "texture", label: "Surface Structure", icon: "surfaceTexture", row: "Production", sub: "160 patterns, fuzzy skin or bumps from an image - on a body or some of its faces, in the print file", run: wait("Surface Structure (tap the part or its faces)", ["face", "body"], () => showTexture(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "infill", label: "Infill (gyroid, honeycomb)", icon: "grid", row: "Production", sub: "a hollow inside a shell, crossed by a lattice, in the print file", run: wait("Infill (tap the part)", ["face", "body"], () => showInfill(this, bodiesOf(this.selection)[0] ?? "")) },
           { id: "printOrient", label: "Print Orientation", icon: "rotateAxis", row: "Production", sub: "least support, fits the bed", run: wait("Print Orientation (tap the part)", ["face", "body"], () => this.setTool(new PrintOrientTool(this, bodiesOf(this.selection)[0] ?? ""))) },
           { id: "faceToBed", label: "Face to Bed", icon: "rotateAxis", row: "Production", sub: "the body turned so the face tapped lies on the bed", run: wait("Face to Bed (tap the flat face)", ["face"], () => faceToBed(this, this.selection.find((x) => x.kind === "face"))) },
@@ -5657,7 +5658,7 @@ export class App implements AppContext {
         // (Its texture on it, if it has one.)
         const tx = this.store.doc.textures?.[b.id];
         const fl = this.store.doc.infills?.[b.id];
-        const m = m0 && (tx || fl) ? printReady(m0, tx, 1, fl) : m0;
+        const m = m0 && (tx || fl) ? printReady(m0, tx, 1, fl, this.textureMask(tx, m0)) : m0;
         const pos = m ? new Float32Array(m.positions) : b.positions;
         return {
           name: names[b.id] ?? b.name,
@@ -5680,6 +5681,16 @@ export class App implements AppContext {
     }
   }
 
+  /** A texture kept to some faces: which triangles of this mesh are on them (none: the whole body). */
+  textureMask(tex: TextureSpec | undefined, m: { indices: ArrayLike<number>; faces?: [number, number][] }): Uint8Array | undefined {
+    if (!tex?.faces?.length || !m.faces) return undefined;
+    const faces = m.faces;
+    return faceMask(m.indices.length / 3, tex.faces.map((f) => {
+      const i = faceIndexOf(this, f);
+      return i === null ? undefined : faces[i];
+    }));
+  }
+
   private async export(format: ExportFormat, how: Delivery = "download"): Promise<void> {
     // Selected bodies win; otherwise what's isolated; otherwise every body on show. (Hidden bodies went into the
     // STL and STEP files too, where the other formats left them out.)
@@ -5695,9 +5706,9 @@ export class App implements AppContext {
       if (format === "stl" && (keep < 1 || take.some((id) => tex[id] || fills[id]))) {
         // Lighter (each body's mesh thinned out, the shape held to within the distance set) and textured as set:
         // written here, from the bodies' print meshes.
-        const meshes = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", take)).text()) as { id: string; positions: number[]; indices: number[] }[];
+        const meshes = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", take)).text()) as { id: string; positions: number[]; indices: number[]; faces?: [number, number][] }[];
         const before = meshes.reduce((n, m) => n + m.indices.length / 3, 0);
-        const done = meshes.map((m) => printReady(m, tex[m.id], keep, fills[m.id]));
+        const done = meshes.map((m) => printReady(m, tex[m.id], keep, fills[m.id], this.textureMask(tex[m.id], m)));
         const after = done.reduce((n, m) => n + m.indices.length / 3, 0);
         blob = new Blob([stlOf(done) as BlobPart], { type: "application/sla" });
         if (keep < 1) this.ui.toast(`STL: ${after.toLocaleString()} triangles of ${before.toLocaleString()}`);

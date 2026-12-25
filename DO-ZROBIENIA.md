@@ -2,6 +2,13 @@
 
 Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 
+## Prośby właściciela 2026-12-26
+
+- [x] Poz. 42: przy rozmiarze 110% skracać napisy (z „…”), nie zostawiać samych ikon.
+- [x] Struktury powierzchni do nakładania na bryłę lub wybrane ściany, ok. 150 do wyboru, z podglądem 3D: narzędzie „Struktura powierzchni” (Produkcja / Utwórz) – 160 wzorów w 12 grupach (radełka, żebra, fale, plastry, kwadraty, kropki, cegły, sploty, gwiazdy, natura, przemysłowe, szum), każdy z miniaturą; wyszukiwanie po nazwie; głębokość do 10 mm, rozmiar kafla, obrót, nałożenie od boków / dookoła osi / na kulę, odwrócenie, szczegółowość; podgląd na bryle na żywo; trafia do 3MF i STL (STEP zostaje gładki). Testy: tests/patterns.test.ts, tests/browser/texture-01.real.mjs.
+- [ ] Zauważone przy testach: w oknie „Drukuj / Udostępnij” dłuższe nazwy („Wyślij do slicera”, „Stoły drukarki”) nachodzą na opis obok – do poprawy (wygląd, czeka na zgodę).
+- [ ] Do rozważenia: struktura także na samej bryle (STEP), nie tylko w plikach do druku – dużo cięższe, czeka na decyzję.
+
 ## Prośby właściciela 2026-12-23
 
 - [x] Ustawienia odbiornika i wysyłki do slicera (luz drukarki, STL, Wyślij do slicera, Komputer w tej sieci) we własnej zakładce: Ustawienia aplikacji › „Druk 3D” i koło zębate › „Druk 3D i slicer” (nie w Jednostkach i siatce) – wishes23 krok 3.

@@ -255,7 +255,8 @@ BASE = (await st(page)).steps;
 await item(51, "Utwórz › Laser / rozkrój", async () => opens(["Utwórz", "Laser / rozkrój"], [TOP], "its card (copies, sheet, gap); the file (DXF/SVG) not saved here"));
 await item(52, "Utwórz › Połączenie na wczepy / jaskółczy ogon", async () => opens(["Utwórz", "Połączenie na wczepy / jaskółczy ogon"], [], "two plates meeting at a corner: to check deeper"));
 await item(53, "Utwórz › Zawias giętki", async () => tapTool(["Utwórz", "Zawias giętki"], [TOP]));
-await item(54, "Utwórz › Chropowatość", async () => winTool(["Utwórz", "Chropowatość"], [TOP], /^\s*Zastosuj\s*$/, "textures"));
+// (26.12: the tool is "Struktura powierzchni" now - "Chropowatość" is the drawing's roughness mark, a name it shared.)
+await item(54, "Utwórz › Struktura powierzchni", async () => winTool(["Utwórz", "Struktura powierzchni"], [TOP], /^\s*Zastosuj\s*$/, "textures"));
 await item(55, "Utwórz › Wypełnienie (gyroid, plaster miodu)", async () => winTool(["Utwórz", "Wypełnienie (gyroid, plaster miodu)"], [TOP], /^\s*Zastosuj\s*$/, "infills"));
 await item(56, "Utwórz › Orientacja druku (2. ułożenie, Obróć w ten sposób)", async () => {
   const n0 = (await st(page)).steps;

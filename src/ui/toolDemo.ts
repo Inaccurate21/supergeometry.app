@@ -3631,7 +3631,7 @@ Object.assign(DEMOS, {
     // A smooth block, then its sides roughened point by point: a fuzzy skin, the bottom left flat on the bed.
     ground(s);
     const h = new Hand(s, t);
-    say(s, t, 0, "Surface Texture: tap the part - fuzzy skin, or bumps from a picture...");
+    say(s, t, 0, "Surface Structure: tap the part or its faces - a pattern from the list, fuzzy skin, or bumps from a picture...");
     say(s, t, 0.5, "...shown on it as you set it, and put into the STL and 3MF files; the bottom stays flat.");
     const on = h.tap(0.06, 0.2, [0, -8, 8]);
     h.away(0.3);
