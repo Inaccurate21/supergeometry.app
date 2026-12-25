@@ -1080,7 +1080,7 @@ export function holeTableSVG(rows: ReturnType<typeof holeRows>, p: Placed, origi
   let x = at[0];
   cols.forEach(([name, w], i) => {
     if (i) out += `<path d="M${f(x)} ${f(at[1])}V${f(at[1] + H)}" ${line}/>`;
-    out += text(x + w / 2, at[1] + RH - 1.5, name, 2.5, { anchor: "middle", weight: "bold", fill: color });
+    out += text(x + w / 2, at[1] + RH - 1.5, tr(name), 2.5, { anchor: "middle", weight: "bold", fill: color });
     x += w;
   });
   rows.forEach((r, i) => {
@@ -1436,7 +1436,7 @@ export function drawingSVG(data: SheetData): { svg: string; layout: Layout; ball
       g.push(`<circle cx="${f(p.clip.c[0])}" cy="${f(p.clip.c[1])}" r="${f(p.clip.r)}" stroke="${c}" stroke-width="${lw.dims}" fill="none"/>`);
     } else g.push(...lines);
     if (iso || ex) {
-      const label = `${ex ? extraName(ex, o) : "Isometric view"}${p.s !== L.scale ? ` (${scaleLabel(p.s)})` : ""}`;
+      const label = `${tr(ex ? extraName(ex, o) : "Isometric view")}${p.s !== L.scale ? ` (${scaleLabel(p.s)})` : ""}`;
       g.push(text(p.x + (bw(p.box) * p.s) / 2, p.y + bh(p.box) * p.s + (iso ? ISO_PAD + 2 : 7), label, 3, { anchor: "middle", fill: c }));
     }
     if (sec) g.push(text((r.x0 + r.x1) / 2, r.y1 + 8, `${sec.letter}-${sec.letter}`, 5, { anchor: "middle", fill: c }));
@@ -2152,12 +2152,12 @@ function titleBlock(o: Opts, info: ProjectInfo, date: Date, L: Layout, parts: Pa
     const top = tby - ROW * (n + 1);
     out.push(`<rect x="${f(tbx)}" y="${f(top)}" width="${TB_W}" height="${ROW * (n + 1)}" fill="#fff" stroke="#000" stroke-width="0.35"/>`);
     const cellText = (x: number, w: number, a: string, y: number, t: string, size: number, weight?: string) =>
-      text(a === "middle" ? x + w / 2 : a === "end" ? x + w - 1.5 : x + 1.5, y + ROW - 1.8, fit(t, w - 3, size), size, { anchor: a, weight });
+      text(a === "middle" ? x + w / 2 : a === "end" ? x + w - 1.5 : x + 1.5, y + ROW - 1.8, fit(t, weight ? w : w - 3, size), size, { anchor: a, weight });
     rowsOf.forEach((r, i) => {
       const y = top + i * ROW;
       out.push(`<path d="M${f(tbx)} ${f(y + ROW)}L${f(tbx + TB_W)} ${f(y + ROW)}" stroke="#000" stroke-width="0.18"/>`);
       let x = tbx;
-      if (!r) return void out.push(text(tbx + 1.5, y + ROW - 1.8, `+ ${more} more parts: see the technical sheet`, 2.6));
+      if (!r) return void out.push(text(tbx + 1.5, y + ROW - 1.8, tr(`+ ${more} more parts: see the technical sheet`), 2.6));
       const values = [String(r.item), "1", r.name, r.material || "-", r.mass === undefined ? "-" : fmtMass(r.mass)];
       cols.forEach(([, w, a], c) => {
         out.push(cellText(x, w, a, y, values[c], 2.6));
@@ -2167,7 +2167,7 @@ function titleBlock(o: Opts, info: ProjectInfo, date: Date, L: Layout, parts: Pa
     const hy = tby - ROW;
     let x = tbx;
     for (const [label, w, a] of cols) {
-      out.push(cellText(x, w, a, hy, label, 2.6, "bold"));
+      out.push(cellText(x, w, a, hy, tr(label), 2.6, "bold"));
       x += w;
       if (x < tbx + TB_W - 0.01) out.push(`<path d="M${f(x)} ${f(top + (more > 0 && n < parts.length ? ROW : 0))}L${f(x)} ${f(tby)}" stroke="#000" stroke-width="0.18"/>`);
     }
@@ -2177,7 +2177,8 @@ function titleBlock(o: Opts, info: ProjectInfo, date: Date, L: Layout, parts: Pa
   out.push(`<rect x="${f(tbx)}" y="${f(tby)}" width="${TB_W}" height="${TB_H}" fill="#fff" stroke="#000" stroke-width="0.7"/>`);
   const cell = (x: number, y: number, w: number, h: number, label: string, value: string, size = 3) => {
     out.push(`<rect x="${f(tbx + x)}" y="${f(tby + y)}" width="${w}" height="${h}" ${line}/>`);
-    out.push(text(tbx + x + 1.2, tby + y + 2.6, label, 1.8, { fill: "#444" }));
+    // (The words of the sheet itself in the app's language - in a saved SVG or DXF too, as on the screen.)
+    out.push(text(tbx + x + 1.2, tby + y + 2.6, tr(label), 1.8, { fill: "#444" }));
     if (value) out.push(text(tbx + x + 1.2, tby + y + h - 2, fit(value, w - 2.4, size), size));
   };
   cell(0, 0, 60, 18, "Owner", info.company ?? "");
@@ -2208,7 +2209,7 @@ function revisionTable(o: Opts, x: number, y: number, cols: [string, number][], 
   const w = cols.reduce((a, c) => a + c[1], 0);
   const n = revRows(o);
   out.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${ROW * n}" fill="#fff" stroke="#000" stroke-width="0.35"/>`);
-  const rows = [cols.map((c) => c[0]), ...o.revisions.map((r) => [r.rev, r.note ?? "", r.date ?? "", r.by ?? ""])];
+  const rows = [cols.map((c) => tr(c[0])), ...o.revisions.map((r) => [r.rev, r.note ?? "", r.date ?? "", r.by ?? ""])];
   rows.forEach((r, i) => {
     const ry = y + i * ROW;
     if (i) out.push(`<path d="M${f(x)} ${f(ry)}H${f(x + w)}" stroke="#000" stroke-width="${i === 1 ? 0.35 : 0.18}"/>`);
@@ -2258,7 +2259,8 @@ function blockCells(o: Opts, info: ProjectInfo, date: Date, L: Layout, x0: numbe
     let x = x0;
     for (const [key, cw] of r.cells) {
       const cwid = cw === undefined ? (w - fixed * k) / Math.max(1, free) : cw * k;
-      const [label, value] = F[key];
+      const [name, value] = F[key];
+      const label = tr(name);
       out.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(cwid)}" height="${r.h}" stroke="#000" stroke-width="0.35" fill="none"/>`);
       out.push(text(x + 1.2, y + 2.6, label, 1.8, { fill: "#444" }));
       const size = key === "title" ? Math.min(5, r.h * 0.33) : value.length > 8 ? 2.4 : 3;

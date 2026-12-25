@@ -260,6 +260,8 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
   toolsTab.innerHTML = "›";
   toolsTab.title = "Tools";
   stage.append(toolsTab);
+  /** The drawing closed: what it listened to on the window is let go of. */
+  const closed = new AbortController();
   const setToolsShown = (show: boolean) => {
     work.classList.toggle("tools-folded", !show);
     toolsBtn.classList.toggle("on", show);
@@ -275,14 +277,15 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     };
     stage.addEventListener("pointerdown", down(true), true);
     tools.addEventListener("pointerdown", down(false), true);
+    // (Off the window as the drawing closes: each one closed was held by them, with all it showed.)
     window.addEventListener("pointermove", (e) => {
       if (!swipe) return;
       const dx = e.clientX - swipe.x;
       if (Math.abs(e.clientY - swipe.y) > 40) return void (swipe = null);
       if (swipe.open && dx > 40) (setToolsShown(true), (swipe = null));
       else if (!swipe.open && dx < -50) (setToolsShown(false), (swipe = null));
-    });
-    window.addEventListener("pointerup", () => (swipe = null));
+    }, { signal: closed.signal });
+    window.addEventListener("pointerup", () => (swipe = null), { signal: closed.signal });
   }
 
   // ---- The sheet's colours on the screen: as the app's theme (dark: light lines on a dark sheet), white paper,
@@ -472,6 +475,7 @@ export async function openDrawing(app: AppContext, which?: string): Promise<void
     });
 
   const shut = () => {
+    closed.abort();
     settings.offChange(onLook);
     resized.disconnect();
     cancelAnimationFrame(glide);

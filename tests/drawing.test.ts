@@ -4,6 +4,7 @@
 import opencascade from "replicad-opencascadejs";
 import { setOC } from "replicad";
 import { projectViews } from "../src/kernel/engine";
+import { tr } from "../src/i18n";
 import { arrangement, regionRef } from "../src/sketch/regions";
 import {
   angleDim,
@@ -519,7 +520,7 @@ check("views switched off are not drawn", layoutSheet(dv, drawingOptions(ddoc), 
   const pc = ext("pc");
   check("an isometric projection: where it was put, and isometric (no hidden lines, nothing measured on it)", !!at("pc").iso && Math.abs((pc.x0 + pc.x1) / 2 - 330) < 1e-9 && !edgeAt(xv, XL, [330, 60], 50)?.view.startsWith("pc"));
   const xsvg = drawingSVG({ doc: xdoc, views: xv, parts: [], date: new Date() }).svg;
-  check("captioned: the back view with its scale, the left view", xsvg.includes(">Back view (1:2)<") && xsvg.includes(">Left view<"));
+  check("captioned: the back view with its scale, the left view", xsvg.includes(`>${tr("Back view")} (1:2)<`) && xsvg.includes(`>${tr("Left view")}<`));
   // The isometric view's own scale.
   const idoc = emptyDoc();
   idoc.drawing = { isoScale: 0.2 };
@@ -568,8 +569,8 @@ check("they sit on the rectangle around the view", spots.every((s) => s.y === 0 
       return tb === "horizontal" ? r.y1 <= H - 10 - 26 : tb === "vertical" ? r.x1 <= W - 10 - 60 : true;
     });
     const out = drawingSVG({ doc: tdoc, views, parts, date: new Date(2026, 10, 12) }).svg;
-    check(`${tb} title block: drawn, views clear of it, fits`, clear && lay.fits && out.includes("Drawing number"), JSON.stringify(lay.views.map(extent)));
-    if (tb !== "horizontal") check(`${tb}: the revision table`, out.includes("First issue") && out.includes(">Description<"));
+    check(`${tb} title block: drawn, views clear of it, fits`, clear && lay.fits && out.includes(tr("Drawing number")), JSON.stringify(lay.views.map(extent)));
+    if (tb !== "horizontal") check(`${tb}: the revision table`, out.includes("First issue") && out.includes(`>${tr("Description")}<`));
   }
 }
 

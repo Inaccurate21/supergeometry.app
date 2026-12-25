@@ -263,6 +263,8 @@ export function openDraft2D(app: AppContext): void {
 
   // ---- The workspace
   const back = el("div", "d2-ws");
+  /** 2D design closed: what it listened to on the window is let go of (each one closed was held by it). */
+  const closed = new AbortController();
   const bar = el("div", "d2-bar");
   const sw = modeSwitch(true, () => close());
   const title = el("span", "d2-title", "2D design");
@@ -2755,7 +2757,7 @@ export function openDraft2D(app: AppContext): void {
       g.classList.add("icons");
     }
   };
-  window.addEventListener("resize", () => back.isConnected && fitRibbon());
+  window.addEventListener("resize", () => back.isConnected && fitRibbon(), { signal: closed.signal });
   const renderRibbon = () => {
     ribbon.replaceChildren();
     ribbon.hidden = !useRibbon();
@@ -3221,7 +3223,7 @@ export function openDraft2D(app: AppContext): void {
     if (side.firstElementChild !== sideEdge) side.prepend(sideEdge);
     side.hidden = !side.querySelector(".d2-pal");
   };
-  window.addEventListener("resize", () => back.isConnected && layoutPals());
+  window.addEventListener("resize", () => back.isConnected && layoutPals(), { signal: closed.signal });
   /**
    * A button of the workspace held down (in a palette, on the bar, on the ribbon), until its click has been given:
    * what the palettes and the bar show is not built again under it. The drawing is drawn again for many reasons - a
@@ -4214,6 +4216,7 @@ export function openDraft2D(app: AppContext): void {
 
   function close() {
     if (running) cancel();
+    closed.abort();
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("keydown", onShift, true);
     window.removeEventListener("keyup", onShift, true);
