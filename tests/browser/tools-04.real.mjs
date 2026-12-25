@@ -450,7 +450,8 @@ const onScreen = (p) => page.evaluate((p) => {
 }, p);
 await item(180, "Szkic › Projekt › Rzutuj krawędzie", async () => {
   await box();
-  return sk(["Rysuj", "Projekt", "krawędzie i krzywe wskazane kliknięciem"], {
+  // (18.12: the variants on the bottom line show their names, not their descriptions.)
+  return sk(["Rysuj", "Projekt", "Rzutuj krawędzie"], {
     clicks: [async () => clickAt(page, ...(await onScreen([10, 0, 20])))],
     then: async () => { if (await page.locator("button.sn-done:visible").count()) await click(page, "button.sn-done"); await sleep(600); },
     how: "an edge of the box tapped",
@@ -458,7 +459,7 @@ await item(180, "Szkic › Projekt › Rzutuj krawędzie", async () => {
 });
 await item(181, "Szkic › Projekt › Sylwetka", async () => {
   await box();
-  return sk(["Rysuj", "Projekt", "obrys bryły widziany prostopadle do szkicu"], {
+  return sk(["Rysuj", "Projekt", "Sylwetka"], {
     clicks: [async () => clickAt(page, ...(await onScreen([3, 3, 20])))],
     how: "the box tapped",
   });
