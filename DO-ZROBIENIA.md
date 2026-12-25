@@ -252,6 +252,17 @@ Wszystkie zrobione w etapie 15 (23.12) – opis w PORÓWNANIE.md; to, czego tam 
 
 Scalać dopiero za zgodą właściciela (nasze zostaje, autora dokładamy).
 
+- [ ] **24.12 – 0.7.27** (6 commitów, `0f473291..c6f7bcbc` autora; sprawdzone 25.12) – **czeka na zgodę**:
+  - **Szkic wymiarowany od krawędzi ściany**: linia, punkt albo środek okręgu + krawędź bryły → okienko z odległością, która
+    trzyma się także po zmianie bryły; równoległe, prostopadłe, styczne itd. też działają z krawędzią.
+  - **Szyk liniowy wzdłuż linii szkicu** (np. w dół po pochyłej ścianie), idzie za linią, gdy ją obrócić.
+  - **Linia**: „2 punkty” i „Od środka” w jednym przycisku; każdy szkic zaczyna od „2 punkty”.
+  - Poprawki: Szyk / Lustro wybrane przed stuknięciem małego otworu powtarza otwór, nie bryłę (szkic nad nim już nie
+    zabiera stuknięcia); odległość między dwiema długimi liniami (od ok. 100 mm) nie jest już odrzucana.
+  - Próbne scalenie: konflikty w 5 plikach – package.json (numery wersji), src/ui/updates.ts (lista zmian),
+    src/doc/types.ts (nasz szyk z listy punktów obok jego szyku po linii), src/tools/select.ts (nasz filtr wyboru),
+    src/tools/sketch.ts (2 miejsca: nasze uchwyty splajnu i filtr przy zaznaczaniu). Wszystkie do połączenia: nasze
+    zostaje, jego dokładamy. Reszta (engine.ts, ops.ts, slots.ts, constraints.ts, sentence.ts, help.ts) łączy się sama.
 - **22.12 (wieczór) – wersja dalej 0.7.26** (1 commit, `0f473291` autora): **Skorupa trzyma grubość aż do otwartego końca** –
   przejście z otwartymi końcami (np. przejściówka kwadrat → koło) miało ściankę za grubą przy szerokim końcu i za cienką przy
   wąskim; teraz ścianka pochyla się razem z bokiem aż do otworu. Istniejące skorupy bez zmian (nowa wersja kroku).
@@ -304,7 +315,7 @@ Właściciel chce wszystko, jak zaproponowano (nasze zostaje, autora dokładamy)
     - Wolno brać tylko części z otwartą licencją: folder `mesh2cad/` (MIT, © 2026 gregfranco) i `recovery/thread_kernel.py` (Apache-2.0, z cq_warehouse). Teksty licencji i dane autorów są już w programie (13.12): plik THIRD-PARTY-NOTICES.md, folder licenses/ i koniec okna Więcej → O programie.
     - Reszty Meshmelt (interfejs, `converter_app`, pozostałe pliki `recovery/`) NIE kopiujemy - „wszelkie prawa zastrzeżone”; można się tylko wzorować na pomysłach, pisząc własny kod.
     - Śledzenie zmian autora: codziennie ok. 19:00 (czas polski), razem ze sprawdzaniem superGeometry, sprawdzane są nowe zmiany w `mesh2cad/` i `recovery/thread_kernel.py`; nowe pozycje dopisywane są tutaj i czekają na zgodę.
-    - Ostatnio sprawdzony stan Meshmelt: 54d72db (2026-12-15, „RC26 preview”; bez zmian 22.12, 23.12 i 24.12). Licencje bez zmian.
+    - Ostatnio sprawdzony stan Meshmelt: 54d72db (2026-12-15, „RC26 preview”; bez zmian 22.12, 23.12, 24.12 i 25.12). Licencje bez zmian.
     - Zmiany 15.12 (9689633 → 54d72db), czekają na zgodę:
       - `mesh2cad/brep.py`: nowa naprawa przecinających się krawędzi przycięcia (`_crossing_trim_chains`, `_prepare_trim_support_edges`, `_source_uv_edge`, `_repair_trim_parameters`) - gdy dopasowane krawędzie dwóch ścian się krzyżują, rzutuje tylko dotknięte wierzchołki na prawdziwą powierzchnię i synchronizuje krzywe parametryczne wspólnej krawędzi. WARTO przenieść do `src/mesh2cad/brep.ts` (mniej ścian odrzucanych przy zszywaniu).
       - `mesh2cad/segment.py`: plik przeformatowany; merytorycznie USUNIĘTO raportowanie postępu i podawanie gotowych punktów do dopasowań (wygląda na podgląd zbudowany ze starszego kodu). NIE przenosić - nasz `segment.ts` ma własny postęp i anulowanie.
