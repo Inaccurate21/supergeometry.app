@@ -7,7 +7,7 @@
  */
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
-import { SHOTS, URL, sleep } from "./lib.mjs";
+import { LAUNCH, SHOTS, URL, sleep } from "./lib.mjs";
 
 export const PHONE = { width: 390, height: 844 };
 export const PHONE_WIDE = { width: 844, height: 390 };
@@ -18,7 +18,7 @@ export const TABLET_TALL = { width: 800, height: 1280 };
 export async function openTouch(o = {}) {
   mkdirSync(SHOTS, { recursive: true });
   const view = o.view ?? PHONE;
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(LAUNCH);
   const context = await browser.newContext({ viewport: view, hasTouch: true, isMobile: o.mobile ?? true, locale: "pl-PL", deviceScaleFactor: 1 });
   const page = await context.newPage();
   const errors = [];

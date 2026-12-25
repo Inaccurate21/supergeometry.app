@@ -18,10 +18,14 @@ export const URL = process.env.SG_URL ?? "http://127.0.0.1:5179/";
 export const VIEW = { width: 1600, height: 900 };
 
 /** A browser, a page of the app as a computer shows it, and what went wrong on it (page errors, console errors). */
+/** The browser started with a UTF-8 locale: without one (a bare container) a file the app saves as "Bryła 1.stl"
+ * comes down named "download" - the browser's doing, not the app's. */
+export const LAUNCH = { env: { ...process.env, LANG: process.env.LANG || "C.UTF-8", LC_ALL: process.env.LC_ALL || "C.UTF-8" } };
+
 export async function open(o = {}) {
   mkdirSync(SHOTS, { recursive: true });
   // (SG_BROWSER=firefox or webkit: the same steps in another browser - each has its own ways with clicks and focus.)
-  const browser = await ({ firefox, webkit }[process.env.SG_BROWSER ?? ""] ?? chromium).launch();
+  const browser = await ({ firefox, webkit }[process.env.SG_BROWSER ?? ""] ?? chromium).launch(LAUNCH);
   const context = await browser.newContext({ viewport: VIEW, hasTouch: false, isMobile: false, locale: o.locale ?? "pl-PL", deviceScaleFactor: 1 });
   const page = await context.newPage();
   const errors = [];
