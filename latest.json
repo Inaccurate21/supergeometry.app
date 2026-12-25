@@ -1,0 +1,29 @@
+{
+ "version": "1.10.48.0",
+ "date": "2026-12-26",
+ "notes": {
+  "pl": [
+   "Eksport › IFC: bryły jako elementy budynku dla Revita, każdy z nazwą i kolorem; wstawiony plik IFC wchodzi z osobną bryłą na każdy element.",
+   "Rodziny .rfa: wyciągnięcia, obroty, przejścia i przeciągnięcia wchodzą jako szkice i kroki, które można dalej zmieniać, a pustki są wycinane.",
+   "Pliki .rvt: ściany o edytowanym profilu, połączenia trzech ścian, więcej słupków ścian kurtynowych, poręcze z zaokrąglonymi narożnikami, schody z noskami i pochylonymi podstopnicami, schody powtórzone na innych kondygnacjach, listwy ścian łączone w narożnikach.",
+   "Przepływ przez część: stuknięcie w otwór wybiera go, każdy z kilku osobno; otwarty koniec bez ściany wskazuje kształt szkicu narysowany na nim.",
+   ".f3d: fazka, wycięcie na wylot albo wyciągnięcie symetryczne nie odrzuca już całej historii pliku; odtwarzanych jest więcej kroków osi czasu, a reszta wchodzi jako dokładne bryły.",
+   "Wytrzymałość części o cienkich ściankach liczy się dużo szybciej; widać postęp i sekundy, jest też przycisk Stop.",
+   "Na telefonie cofnij i ponów są znów nad paskiem, a górny pasek przewija się, z pełnymi nazwami.",
+   "Pliki budynków: schody monolityczne nie wchodzą już za cienkie, a element z kilku kawałków wchodzi jako jedna poprawna bryła."
+  ],
+  "en": [
+   "Export › IFC: bodies as building elements for Revit, each with its name and colour; an IFC file inserted comes in with a body for each element.",
+   ".rfa families: extrusions, revolves, blends and sweeps come in as sketches and steps you can go on editing, their voids cut.",
+   ".rvt files: walls of an edited profile, joints of three walls, more curtain wall mullions, rails with rounded corners, stairs with nosings and leaning risers, stairs repeated on other storeys, wall sweeps joined at corners.",
+   "Air through a part: tap an opening to pick it, each of several on its own; an open end with no face round it is picked by a sketch shape drawn on it.",
+   ".f3d: a chamfer, a cut through all or a symmetric extrusion no longer drops the file's whole history; more timeline steps are rebuilt, the rest come in as exact bodies.",
+   "Strength of thin-walled parts is worked out much faster, with its progress, the seconds and a Stop button.",
+   "On the phone undo and redo are above the bar again, and the top bar scrolls with whole names.",
+   "Building files: a concrete stair no longer comes in too thin, and an element of several pieces comes in as one sound body."
+  ]
+ },
+ "zip": "supergeometry-update-1.10.48.0.zip",
+ "apk": "supergeometry.apk",
+ "apkVersion": "0.10.21.0"
+}
