@@ -14381,3 +14381,29 @@ body.d2-on #toast {
 #timeline-bar .tl-marker.dragging {
   outline: 2px solid #fff;
 }
+
+@media (min-width: 721px) {
+  /* Never wider than the screen (a bigger interface size on a tablet took More off it): the project's name gives way
+     first, and last the buttons' words, cut short with "…" - the words stay, no button turns into an
+     icon alone. Where it fits, nothing changes. */
+  html body #topbar > .project-name {
+    flex: 0 12 320px;
+    min-width: 80px;
+  }
+  html body #topbar > .text-btn,
+  html body #topbar > .menu-wrap,
+  html body #topbar > .menu-wrap > .text-btn {
+    flex-shrink: 1;
+    min-width: 3.4em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* (The menu under it is not clipped; the button inside is as wide as the wrap is let be.) */
+  html body #topbar > .menu-wrap {
+    overflow: visible;
+  }
+  html body #topbar > .menu-wrap > .text-btn {
+    max-width: 100%;
+  }
+}

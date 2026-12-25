@@ -855,6 +855,19 @@ await item(42, "Tablet › Rozmiar interfejsu przyciskami + i − palcem", async
   await sleep(600);
   const v1 = await val();
   const f1 = await fs();
+  // (26.12, asked for: when the bar does not fit, its words are cut short with "…" - never a button with an icon
+  // alone, never More off the screen.)
+  const bar = await page().evaluate(() => {
+    const words = ["file-btn", "items-btn", "history-btn", "more-btn"].map((id) => {
+      const b = document.getElementById(id);
+      const r = b?.getBoundingClientRect();
+      return { id, text: (b?.innerText ?? "").trim(), w: Math.round(r?.width ?? 0), right: Math.round(r?.right ?? 0) };
+    });
+    const name = document.getElementById("project-name")?.getBoundingClientRect();
+    return { words, name: Math.round(name?.width ?? 0), width: innerWidth };
+  });
+  check(bar.words.every((b) => b.text.length >= 3 && b.w >= 30 && b.right <= bar.width + 1), `the top bar at ${v1}%: ${JSON.stringify(bar)}`);
+  check(bar.name >= 80, `the project's name squeezed to ${bar.name} px`);
   await T.tap(page().locator(".app-settings .scale-row:visible .scale-btn", { hasText: "−" }).first());
   await sleep(600);
   const v2 = await val();
@@ -863,7 +876,7 @@ await item(42, "Tablet › Rozmiar interfejsu przyciskami + i − palcem", async
   check(v2 === v0, `− did not give it back (${v1}% → ${v2}%)`);
   await T.tap(".app-settings .library-close");
   await sleep(400);
-  return `Rozmiar interfejsu: ${v0}% → + ${v1}% (the page: ${f0} → ${f1}) → − ${v2}%`;
+  return `Rozmiar interfejsu: ${v0}% → + ${v1}% (the page: ${f0} → ${f1}; the top bar's words ${bar.words.map((b) => `"${b.text}" ${b.w} px`).join(", ")}, the name ${bar.name} px) → − ${v2}%`;
 });
 
 await item(43, "Tablet › okno przesunięte palcem za pasek tytułu, zapamiętane", async () => {

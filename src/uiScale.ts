@@ -36,7 +36,10 @@ function apply(): void {
   meta.content =
     s === 1
       ? "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
-      : `width=device-width, initial-scale=${s}, minimum-scale=${s}, maximum-scale=${s}, user-scalable=no, viewport-fit=cover`;
+      : // (No width=: with it the page stayed as wide as the screen and was only drawn bigger, its right edge - More,
+        // the view cube, the right column - cut off; without it the page is the screen's width over the size, 1164 px
+        // of a 1280 px tablet at 110%, and all of it is on the screen.)
+        `initial-scale=${s}, minimum-scale=${s}, maximum-scale=${s}, user-scalable=no, viewport-fit=cover`;
 }
 
 export function setUiScale(s: number): void {
