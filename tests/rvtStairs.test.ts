@@ -98,7 +98,9 @@ for (const [id, bounds] of [[350, [40, -40, 3, 44, -39.7, 3.2]], [351, [43.7, -4
 }
 // A slab edge whose box lies to the right of its path: its profile there, not to the left.
 is("a slab edge on the side its box is", 354, 0.24, [50, -40.3, 1, 54, -40, 1.2]);
-check("nothing said against any of them", !r.notes.length, r.notes.join(" | "));
+// (But that the file links another, linked.rvt, as all of ours of a building do.)
+const said = r.notes.filter((n) => !n.startsWith("links to other .rvt files: "));
+check("nothing said against any of them", !said.length, said.join(" | "));
 
 // Put in the project as the app does: every element one sound body of the volume its mesh has.
 const steps = r.meshes.map((m, i) => {

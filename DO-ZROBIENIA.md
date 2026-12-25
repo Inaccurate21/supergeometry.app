@@ -556,7 +556,7 @@ Działały bez zmian: 3, 5, 6, 7, 9, 10, 14, 15, 16, 18, 19, 20, 21. Poprawione 
 - [x] (25.12: ✎ albo przytrzymanie narzędzia – edycja jak w 3D, zapamiętana na urządzeniu; 2d-wheel.real) **Koło skrótów w trybie 2D** (S) pokazuje ulubione albo stały zestaw - nie ma edycji na kole jak w 3D i w szkicu.
 - [x] (25.12, także w zapisanym pliku SVG i DXF: wszystkie podpisy arkusza po polsku, `sheetpl.test`; wcześniej plik miał je po angielsku) **Podpisy arkusza w plikach**.
 - [x] (25.12: tabelka i okno rysunku, wydruk, właściwości i wstawianie bloku – „Skala"; reszta była poprawiona wcześniej) **Etykiety po polsku**: „Scale" i „Pattern" tłumaczą się jako „Skaluj" i „Szyk" wszędzie, gdzie są rzeczownikiem; poprawione tylko przy kreskowaniu - warto przejrzeć pozostałe miejsca.
-- **Testy realne 3D w drugiej przeglądarce**: testy 2D przechodzą w Chromium i w Firefoksie (`SG_BROWSER=firefox`); test 3D czyta kolory z obrazu i jest dostrojony tylko do Chromium. Nie sprawdzano Safari ani ekranów dotykowych.
+- **Testy realne 3D w drugiej przeglądarce**: testy 2D przechodzą w Chromium i w Firefoksie (`SG_BROWSER=firefox`); test 3D czyta kolory z obrazu i jest dostrojony tylko do Chromium. Nie sprawdzano Safari ani ekranów dotykowych. Zwykły Firefox: `SG_FIREFOX=<ścieżka> node tests/browser/X.real.mjs` – 13 testów 3D i plików przechodzi; testy rysowania 2D do 0,01 mm nie mają tam sensu (sterownik podaje tylko całe piksele).
 - **Testy automatyczne zgłaszające błąd na tym komputerze - żaden nie pochodzi z tych zmian** (pełny zestaw 14.12: 377 z 381 skryptów przechodzi; silnik geometrii nie był ruszany):
   - `ribbontabs` („the ribbon is flush with the top and both sides") - test szuka w `style.css` tekstu z końcem linii `\n`; kopia robocza w Windows ma `\r\n` (git `autocrlf`). Z końcami linii jak w repozytorium przechodzi (216/0), na kodzie sprzed zmian zachowuje się tak samo. Propozycja: czytać plik z `.replace(/\r\n/g, "\n")`.
   - `mouse` („the shell in under 30 s") - próg szybkości, jak uprzedza ZADANIE-DLA-AGENTA.md (tu 51 s).
@@ -783,7 +783,8 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   Nowe pliki próbne walls.rvt i stairs.rvt (z naszego generatora): rvtWalls.test 25/25, rvtStairs.test 20/20, rvt20.test
   70/70 (liczby schodów zmienione celowo, jak wyżej), cad19 50/50, przeglądarka rvt20 8/8. **Nadal nie sprawdzone na
   prawdziwym pliku .rvt.**
-  Zostaje: ściany łukowe – końce proste; „ucięcie prosto” trzech ścian; słupki okrągłe i wygięte poza płaszczyznę ściany;
+  **Ściany łukowe w narożnikach – ZROBIONE** (26.12, dalszy ciąg: na styk, na ukos i dwie łukowe ze sobą; reguły jak
+  dla prostych, bez prawdziwego pliku do porównania; `tests/rvtWalls.test.ts`). Zostaje: „ucięcie prosto” trzech ścian; słupki okrągłe i wygięte poza płaszczyznę ściany;
   noski w biegach zabiegowych, wzdłuż boków stopnic, przy pochylonych podstopnicach i na krawędzi spocznika; listwa cięta
   innym elementem. Każde z komunikatem w konsoli.
 - [x] 26.12: **połączenia ścian prostych** wg pliku (lista ścian przy końcu i rodzaj połączenia): na styk – ściana
@@ -889,7 +890,8 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   własne pola form (czy to pustka, kąty) – szukane po nazwach w schemacie zapisanym w pliku; gdy żadna nie pasuje, forma
   wchodzi jako bryła i jest o tym komunikat. rvtForms.test 36/36, przeglądarka rvt20 nr 6. **Sprawdzone na pliku
   próbnym napisanym przez nas, nie na prawdziwej rodzinie** (brak próbki na wolnej licencji).
-- Elementy przychodzą jako siatki z zaokrąglonymi ścianami (nie bryły dokładne); linki do innych plików .rvt pominięte.
+- Elementy przychodzą jako siatki z zaokrąglonymi ścianami (nie bryły dokładne); linki do innych plików .rvt: **ZROBIONE** – projekt spakowany w .zip z plikami, które dołącza, wchodzi w całości, każdy na swoim miejscu i w swoim folderze; sam projekt mówi, czego mu brakuje.
+- **Siatka cięta na trójkąty węższe niż dokładność pliku dawała ściankę o zerowym polu** (raz tak, raz nie, zależnie od kolejności trójkątów): taki trójkąt idzie teraz do sąsiedniej płaskiej ścianki. Dotyczy każdego STL. `src/kernel/meshRound.ts`, `tests/meshround.test.ts`.
 - Sprawdzone tylko na plikach próbnych z testów czytnika (prawdziwych plików .rvt brak na wolnej licencji do testów).
 
 ## Z etapu 19 (23.12.2026) – inne pliki CAD: co zostało

@@ -13,7 +13,7 @@ use i_overlay::float::single::SingleFloatOverlay;
 use mitcad_rvt::building::{self as bld, Building, Curve, Slab, Wall};
 use mitcad_rvt::categories;
 use mitcad_rvt::elements::{FOOT_MM, Model};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 type P3 = [f64; 3];
 pub type Mesh = (Vec<P3>, Vec<[u32; 3]>);
@@ -57,7 +57,7 @@ pub fn clip(m: &Mesh, n: P3, o: f64, cap: bool) -> Mesh {
     let below = |i: u32| d[i as usize] <= EPS;
     let mut pts = m.0.clone();
     let mut on: Vec<bool> = d.iter().map(|x| x.abs() <= EPS).collect();
-    let mut made: HashMap<(u32, u32), u32> = HashMap::new();
+    let mut made: BTreeMap<(u32, u32), u32> = BTreeMap::new();
     // (Where an edge from a point below to one above crosses: made once, both triangles of the edge share it.)
     let mut cross_at = |a: u32, b: u32, pts: &mut Vec<P3>, on: &mut Vec<bool>| -> u32 {
         let (da, db) = (d[a as usize], d[b as usize]);
@@ -71,7 +71,7 @@ pub fn clip(m: &Mesh, n: P3, o: f64, cap: bool) -> Mesh {
         })
     };
     let mut tri = Vec::new();
-    let mut segs: HashMap<(u32, u32), i32> = HashMap::new();
+    let mut segs: BTreeMap<(u32, u32), i32> = BTreeMap::new();
     for t in &m.1 {
         let mut poly: Vec<u32> = Vec::new();
         for k in 0..3 {
@@ -95,7 +95,7 @@ pub fn clip(m: &Mesh, n: P3, o: f64, cap: bool) -> Mesh {
     }
     if cap {
         // The cap's edges (reversed), chained into loops.
-        let mut next: HashMap<u32, Vec<u32>> = HashMap::new();
+        let mut next: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
         for ((x, y), c) in &segs {
             for _ in 0..c.abs() { if *c > 0 { next.entry(*y).or_default().push(*x); } else { next.entry(*x).or_default().push(*y); } }
         }
@@ -156,7 +156,7 @@ fn prism(shapes: &[Vec<Vec<[f64; 2]>>], origin: P3, x: P3, y: P3, z: P3, w0: f64
         let n = pts.len() as u32;
         all.extend(pts.iter().copied());
         all.extend(rings.iter().flat_map(|r| r.iter().map(|p| at(*p, w1))));
-        let mut edges: HashMap<(u32, u32), i32> = HashMap::new();
+        let mut edges: BTreeMap<(u32, u32), i32> = BTreeMap::new();
         for t in &caps {
             tri.push([t[0] + base, t[1] + base, t[2] + base]);
             tri.push([t[0] + n + base, t[2] + n + base, t[1] + n + base]);
@@ -207,7 +207,7 @@ fn void_cut(s: &bld::Symbol, t: &[f64; 12], view: &dyn Fn(P3) -> [f64; 2], n: P3
 /// the shapes' own boundary gets sides.)
 fn bent_prism(shapes: &[Vec<Vec<[f64; 2]>>], cuts: &[f64], place: &dyn Fn([f64; 2], f64) -> P3, w0: f64, w1: f64) -> Mesh {
     let mut flat: Vec<[f64; 2]> = Vec::new();
-    let mut keys: HashMap<(i64, i64), u32> = HashMap::new();
+    let mut keys: BTreeMap<(i64, i64), u32> = BTreeMap::new();
     let tol = 1e-7;
     // (A point on a cut snapped onto it exactly; points the same within `tol` taken once.)
     let mut index = |p: [f64; 2]| -> u32 {
@@ -255,7 +255,7 @@ fn bent_prism(shapes: &[Vec<Vec<[f64; 2]>>], cuts: &[f64], place: &dyn Fn([f64; 
     let mut all: Vec<P3> = flat.iter().map(|p| place(*p, w0)).collect();
     all.extend(flat.iter().map(|p| place(*p, w1)));
     let mut tri: Vec<[u32; 3]> = Vec::new();
-    let mut edges: HashMap<(u32, u32), i32> = HashMap::new();
+    let mut edges: BTreeMap<(u32, u32), i32> = BTreeMap::new();
     for t in &caps {
         tri.push([t[0], t[2], t[1]]);
         tri.push([t[0] + n, t[1] + n, t[2] + n]);
@@ -293,14 +293,18 @@ fn band(a: &[[f64; 2]], b: &[[f64; 2]], z0: f64, z1: f64) -> Mesh {
 
 pub fn wall(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) -> Option<Mesh> {
     // A straight wall joined at its ends: lengthened to reach past the joint, then cut along it.
+    if matches!(w.curve, Curve::Arc { .. }) {
+        let ends = [curved_end(model, b, w, 0, notes), curved_end(model, b, w, 1, notes)];
+        return wall_body(model, b, w, [0.0; 2], ends, notes);
+    }
     let cuts = joint_cuts(model, b, w, notes);
-    if cuts.iter().all(Option::is_none) { return wall_body(model, b, w, [0.0; 2], notes); }
-    let Curve::Line { start, end } = &w.curve else { return wall_body(model, b, w, [0.0; 2], notes) };
+    if cuts.iter().all(Option::is_none) { return wall_body(model, b, w, [0.0; 2], [None; 2], notes); }
+    let Curve::Line { start, end } = &w.curve else { return wall_body(model, b, w, [0.0; 2], [None; 2], notes) };
     let d = unit(sub(*end, *start))?;
     let (e0, e1) = (cuts[0].as_ref().map_or(0.0, |c| c.0), cuts[1].as_ref().map_or(0.0, |c| c.0));
     let mut longer = w.clone();
     longer.curve = Curve::Line { start: [start[0] - d[0] * e0, start[1] - d[1] * e0, start[2]], end: [end[0] + d[0] * e1, end[1] + d[1] * e1, end[2]] };
-    let mut m = wall_body(model, b, &longer, [e0, e1], notes)?;
+    let mut m = wall_body(model, b, &longer, [e0, e1], [None; 2], notes)?;
     for (n, o) in cuts.iter().flatten().flat_map(|c| c.1.iter().copied()) { m = clip(&m, n, o * FOOT_MM, true); }
     if m.1.is_empty() { return None; }
     Some(orient(m))
@@ -339,6 +343,18 @@ fn joint_cuts(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) ->
         }
         let j = others[0];
         let Some(o) = b.walls.get(&j.element) else { continue };
+        if !matches!(o.curve, Curve::Line { .. }) {
+            // (A round wall: cut from where one face ends to where the other does.)
+            let Some([a, c]) = curved_end(model, b, w, k, notes) else { continue };
+            let at = |s: f64, off: f64| [start[0] + d[0] * s + n[0] * off, start[1] + d[1] * s + n[1] * off, 0.0];
+            let (pa, pc) = (at(a, lo), at(c, hi));
+            let Some(way) = unit(sub(pc, pa)) else { continue };
+            let mut m = [-way[1], way[0], 0.0];
+            if (dot(m, d) > 0.0) == (k == 0) { m = [-m[0], -m[1], 0.0]; }
+            let ext = if k == 0 { -a.min(c) } else { a.max(c) - length };
+            out[k] = Some((ext.max(0.0) + 0.01, vec![(m, dot(m, pa))]));
+            continue;
+        }
         let Curve::Line { start: so, end: eo } = &o.curve else { continue };
         let (Some((olo, ohi)), Some(d_o)) = (faces_of(b, o), unit([eo[0] - so[0], eo[1] - so[1], 0.0])) else { continue };
         let n_o = [-d_o[1], d_o[0], 0.0];
@@ -384,6 +400,128 @@ fn joint_cuts(model: &Model, b: &Building, w: &Wall, notes: &mut Vec<String>) ->
         out[k] = Some((cut.0 + 0.01, vec![(cut.1, cut.2)]));
     }
     out
+}
+
+/// A wall's line in plan, moved to one of its faces: a straight line (a point of it and its direction) or a circle.
+enum Way { Line(P3, P3), Round(P3, f64) }
+
+/// A wall's location line in plan as a straight line or an arc: which side of it a point is on, its faces.
+struct Plan { from: P3, to: P3, d0: P3, d1: P3, length: f64, round: Option<(P3, f64, bool)> }
+
+fn plan_of(c: &Curve) -> Option<Plan> {
+    let flat = |p: P3| [p[0], p[1], 0.0];
+    let (from, to) = (flat(c.at(0.0)), flat(c.at(1.0)));
+    match c {
+        Curve::Line { .. } => { let d = unit(sub(to, from))?; Some(Plan { from, to, d0: d, d1: d, length: dot(sub(to, from), d), round: None }) }
+        Curve::Arc { center, x_axis, y_axis, radius, start, end } => {
+            let left = cross(*x_axis, *y_axis)[2] > 0.0; // (turning left: its centre on its left)
+            let o = flat(*center);
+            let dir = |p: P3| { let r = sub(p, o); unit(if left { [-r[1], r[0], 0.0] } else { [r[1], -r[0], 0.0] }) };
+            Some(Plan { from, to, d0: dir(from)?, d1: dir(to)?, length: radius * (end - start), round: Some((o, *radius, left)) })
+        }
+        _ => None,
+    }
+}
+
+impl Plan {
+    /// How far to its left a point is.
+    fn left_of(&self, p: P3) -> f64 {
+        match self.round {
+            None => dot(sub(p, self.from), [-self.d0[1], self.d0[0], 0.0]),
+            Some((c, r, left)) => { let q = sub(p, c); let far = q[0].hypot(q[1]); if left { r - far } else { far - r } }
+        }
+    }
+    fn face(&self, off: f64) -> Way {
+        match self.round {
+            None => Way::Line([self.from[0] - self.d0[1] * off, self.from[1] + self.d0[0] * off, 0.0], self.d0),
+            Some((c, r, left)) => Way::Round(c, if left { r - off } else { r + off }),
+        }
+    }
+    /// How far along it (from its start, at its own radius) a point is; near the end `k` of it.
+    fn along(&self, p: P3, k: usize) -> f64 {
+        match self.round {
+            None => dot(sub(p, self.from), self.d0),
+            Some((c, r, left)) => {
+                let (a, b) = (sub(if k == 0 { self.from } else { self.to }, c), sub(p, c));
+                let t = (a[0] * b[1] - a[1] * b[0]).atan2(dot(a, b)) * if left { 1.0 } else { -1.0 };
+                (if k == 0 { 0.0 } else { self.length }) + t * r
+            }
+        }
+    }
+    fn point(&self, s: f64) -> P3 {
+        match self.round {
+            None => [self.from[0] + self.d0[0] * s, self.from[1] + self.d0[1] * s, 0.0],
+            Some((c, r, left)) => { let a = sub(self.from, c); let t = s / r * if left { 1.0 } else { -1.0 }; [c[0] + a[0] * t.cos() - a[1] * t.sin(), c[1] + a[0] * t.sin() + a[1] * t.cos(), 0.0] }
+        }
+    }
+}
+
+/// Where two ways meet, the place nearest `p`.
+fn meeting(a: &Way, b: &Way, p: P3) -> Option<P3> {
+    let near = |v: Vec<P3>| v.into_iter().min_by(|x, y| { let d = |q: &P3| (q[0] - p[0]).hypot(q[1] - p[1]); d(x).total_cmp(&d(y)) });
+    match (a, b) {
+        (Way::Line(o, d), Way::Line(q, e)) => { let c = d[0] * e[1] - d[1] * e[0]; if c.abs() < 1e-9 { return None; } let r = sub(*q, *o); let t = (r[0] * e[1] - r[1] * e[0]) / c; Some([o[0] + d[0] * t, o[1] + d[1] * t, 0.0]) }
+        (Way::Line(o, d), Way::Round(c, r)) | (Way::Round(c, r), Way::Line(o, d)) => {
+            let m = dot(sub(*c, *o), *d);
+            let foot = [o[0] + d[0] * m, o[1] + d[1] * m, 0.0];
+            let h = r * r - dot(sub(foot, *c), sub(foot, *c));
+            if h < 0.0 { return None; }
+            near([-h.sqrt(), h.sqrt()].iter().map(|t| [foot[0] + d[0] * t, foot[1] + d[1] * t, 0.0]).collect())
+        }
+        (Way::Round(c, r), Way::Round(e, q)) => {
+            let v = sub(*e, *c);
+            let l = v[0].hypot(v[1]);
+            if l < 1e-9 { return None; }
+            let x = (l * l + r * r - q * q) / (2.0 * l);
+            let h = r * r - x * x;
+            if h < 0.0 { return None; }
+            let (u, n) = ([v[0] / l, v[1] / l], [-v[1] / l, v[0] / l]);
+            near([-h.sqrt(), h.sqrt()].iter().map(|t| [c[0] + u[0] * x + n[0] * t, c[1] + u[1] * x + n[1] * t, 0.0]).collect())
+        }
+    }
+}
+
+/// Where a wall ends at a joint with one other wall, either of them round (an arc): the places along it (from its
+/// start) its two faces - `lo` and `hi` - end at. By the straight walls' rules: a butt joint, the wall listed first on
+/// to the other's far face, the other to its near one; one ending on another's side to that side; a mitre from where
+/// the inner faces meet to where the outer ones do. (No real one seen: the rules are the straight walls'.) None: its
+/// own end, said when it is a joint that is not followed.
+fn curved_end(model: &Model, b: &Building, w: &Wall, k: usize, notes: &mut Vec<String>) -> Option<[f64; 2]> {
+    let list = counting(model, b, w, k);
+    let others: Vec<_> = list.iter().filter(|j| j.element != w.id).collect();
+    if others.is_empty() || w.no_join[k] { return None; }
+    if w.join_types[k] >= 2 { notes.push(format!("wall {}: a joint squared off is left as the wall's own end", w.id)); return None; }
+    if others.len() > 1 { notes.push(format!("wall {}: a joint of {} walls, a curved one among them - left square", w.id, others.len() + 1)); return None; }
+    let j = others[0];
+    let o = b.walls.get(&j.element)?;
+    let ((lo, hi), (olo, ohi)) = (faces_of(b, w)?, faces_of(b, o)?);
+    let (Some(own), Some(their)) = (plan_of(&w.curve), plan_of(&o.curve)) else { notes.push(format!("wall {}: its joint with wall {}, along a curve that is no arc, is left square", w.id, o.id)); return None };
+    let p = if k == 0 { own.from } else { own.to };
+    let side = j.end >= 2;
+    let there = if side { their.left_of(p).abs() < 1e-3 + ohi.max(-olo) } else { let q = if j.end == 0 { their.from } else { their.to }; (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-3 };
+    if !there { notes.push(format!("wall {}: its joint with wall {} is not where both walls are - left square", w.id, o.id)); return None; }
+    // (In line, or nearly: nothing to cut.)
+    let dir = if k == 0 { own.d0 } else { own.d1 };
+    let theirs = if side { let s = their.along(p, 0); let (a, c) = (their.point(s - 1e-4), their.point(s + 1e-4)); unit(sub(c, a))? } else if j.end == 0 { their.d0 } else { their.d1 };
+    if (dir[0] * theirs[1] - dir[1] * theirs[0]).abs() < 0.05 { return None; }
+    // Which side of the other wall this one comes from, and this one's side the other goes off to: a little way along.
+    let step = (hi - lo).max(ohi - olo).min(own.length / 2.0);
+    let from = their.left_of(own.point(if k == 0 { step } else { own.length - step }));
+    let (near_o, far_o) = if from > 0.0 { (ohi, olo) } else { (olo, ohi) };
+    let ends = |wo: f64, f: f64| -> Option<f64> { meeting(&own.face(wo), &their.face(f), p).map(|q| own.along(q, k)) };
+    let cut = if w.join_types[k] == 1 && !side {
+        let step = (hi - lo).max(ohi - olo).min(their.length / 2.0);
+        let goes = own.left_of(their.point(if j.end == 0 { step } else { their.length - step }));
+        if goes > 0.0 { [ends(lo, far_o), ends(hi, near_o)] } else { [ends(lo, near_o), ends(hi, far_o)] }
+    } else {
+        let f = if !side && list.first().map(|x| x.element) == Some(w.id) { far_o } else { near_o };
+        [ends(lo, f), ends(hi, f)]
+    };
+    let [Some(a), Some(c)] = cut else { notes.push(format!("wall {}: its faces do not meet wall {}'s - left square", w.id, o.id)); return None };
+    // (Reaching far past the joint, or most of the wall away: not a joint this makes sense of.)
+    let e = if k == 0 { 0.0 } else { own.length };
+    if (a - e).abs().max((c - e).abs()) > (own.length / 2.0).min(8.0 * (hi - lo).max(ohi - olo)) { notes.push(format!("wall {}: its joint with wall {} is too slanted - left square", w.id, o.id)); return None; }
+    Some([a, c])
 }
 
 /// How far a wall's end is lengthened, and the planes it is then cut by (each `n·p <= o` kept).
@@ -531,7 +669,7 @@ fn profile_shapes(w: &Wall, start: P3, d: P3, length: f64, ext: [f64; 2], notes:
     Some(if more.is_empty() { whole } else { whole.overlay(&more, OverlayRule::Union, FillRule::NonZero) })
 }
 
-fn wall_body(model: &Model, b: &Building, w: &Wall, ext: [f64; 2], notes: &mut Vec<String>) -> Option<Mesh> {
+fn wall_body(model: &Model, b: &Building, w: &Wall, ext: [f64; 2], ends: [Option<[f64; 2]>; 2], notes: &mut Vec<String>) -> Option<Mesh> {
     // An edited profile: a straight wall's (another's said, and built without it).
     let profile = match &w.curve {
         _ if w.profile.is_empty() => None,
@@ -563,7 +701,7 @@ fn wall_body(model: &Model, b: &Building, w: &Wall, ext: [f64; 2], notes: &mut V
     let holes = openings(model, b, w, (lo.min(hi), lo.max(hi)), notes);
     let under = attached_top(model, b, w, notes);
     if let Curve::Arc { radius, start, end, .. } = &w.curve {
-        if holes.is_empty() && under.is_empty() { return Some(outward(band(&side(lo), &side(hi), base, base + height))); }
+        if holes.is_empty() && under.is_empty() && ends.iter().all(Option::is_none) { return Some(outward(band(&side(lo), &side(hi), base, base + height))); }
         // Unrolled: along the arc (at its own radius) from its start, up; less its openings; bent back round in
         // strips of a few degrees, through its width; its top then cut under what it is attached to.
         let length = radius * (end - start);
@@ -576,11 +714,23 @@ fn wall_body(model: &Model, b: &Building, w: &Wall, ext: [f64; 2], notes: &mut V
         let outline = vec![[0.0, base], [length, base], [length, top], [0.0, top]];
         let shapes: Vec<Vec<Vec<[f64; 2]>>> = if holes.is_empty() { vec![vec![outline]] } else { outline.overlay(&holes, OverlayRule::Difference, FillRule::NonZero) };
         let strips = (((end - start).abs() / (5f64).to_radians()).ceil() as usize).clamp(2, 128);
-        let cuts: Vec<f64> = (0..=strips).map(|i| length * i as f64 / strips as f64).collect();
+        let mut cuts: Vec<f64> = (0..=strips).map(|i| length * i as f64 / strips as f64).collect();
+        // (An end at a joint: its first or last strip drawn out or back to where each face ends.)
+        let step = length / strips as f64;
+        let inner = [ends[0].map_or(0.0, |e| e[0].max(e[1])), ends[1].map_or(length, |e| e[0].min(e[1]))];
+        let last = cuts.len() - 1;
+        let mut i = 0;
+        cuts.retain(|c| { let keep = i == 0 || i == last || (*c > inner[0] + 0.25 * step && *c < inner[1] - 0.25 * step); i += 1; keep });
+        if cuts.len() < 3 { cuts = vec![0.0, (inner[0] + inner[1]) / 2.0, length]; }
+        let (c0, c1) = (cuts[1], cuts[cuts.len() - 2]);
         let curve = w.curve.clone();
         let place = |q: [f64; 2], off: f64| -> P3 {
-            let f = (q[0] / length).clamp(0.0, 1.0);
-            let (a, e) = (curve.at((f - 1e-6).max(0.0)), curve.at((f + 1e-6).min(1.0)));
+            let at = |e: [f64; 2]| e[0] + (e[1] - e[0]) * (off - lo) / (hi - lo);
+            let mut s = q[0];
+            if let (Some(e), true) = (ends[0], s < c0) { s = at(e) + (c0 - at(e)) * s / c0; }
+            if let (Some(e), true) = (ends[1], s > c1) { s = c1 + (at(e) - c1) * (s - c1) / (length - c1); }
+            let f = s / length;
+            let (a, e) = (curve.at(f - 1e-6), curve.at(f + 1e-6));
             let c = curve.at(f);
             let (dx, dy) = (e[0] - a[0], e[1] - a[1]);
             let l = dx.hypot(dy).max(1e-15);
@@ -934,7 +1084,7 @@ pub fn slab(b: &Building, s: &Slab) -> Option<Mesh> {
     for t in &caps { tri.push(*t); tri.push([t[0] + n, t[2] + n, t[1] + n]); }
     // (Sides: on each edge of the top cap's boundary - an edge one cap triangle has - the other way round, so the
     // whole mesh runs one way.)
-    let mut edges: std::collections::HashMap<(u32, u32), i32> = std::collections::HashMap::new();
+    let mut edges: std::collections::BTreeMap<(u32, u32), i32> = std::collections::BTreeMap::new();
     for t in &caps { for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); *edges.entry((a, b)).or_default() += 1; } }
     let boundary: Vec<(u32, u32)> = edges.keys().filter(|(a, b)| !edges.contains_key(&(*b, *a))).copied().collect();
     for (a, b) in boundary { tri.push([b, a, a + n]); tri.push([b, a + n, b + n]); }
@@ -1215,7 +1365,7 @@ fn cells_mesh(cells: &[(Vec<[f64; 2]>, f64, f64)]) -> Option<Mesh> {
     let mut at = |p: [f64; 2]| -> usize { if let Some(i) = corners.iter().position(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-7) { i } else { corners.push(p); corners.len() - 1 } };
     let rings: Vec<Vec<usize>> = cells.iter().map(|(q, _, _)| q.iter().map(|p| at(*p)).collect()).collect();
     // Each directed edge's cell.
-    let mut owner: std::collections::HashMap<(usize, usize), usize> = std::collections::HashMap::new();
+    let mut owner: std::collections::BTreeMap<(usize, usize), usize> = std::collections::BTreeMap::new();
     for (c, r) in rings.iter().enumerate() { for i in 0..r.len() { owner.insert((r[i], r[(i + 1) % r.len()]), c); } }
     // The faces on the edges: (from, to, low, high) - from → to with the cell on its left, so outward is to its right.
     let mut faces: Vec<(usize, usize, f64, f64)> = Vec::new();
@@ -1235,7 +1385,7 @@ fn cells_mesh(cells: &[(Vec<[f64; 2]>, f64, f64)]) -> Option<Mesh> {
     for &(i, j, lo, hi) in &faces { heights[i].extend([lo, hi]); heights[j].extend([lo, hi]); }
     for hs in &mut heights { hs.sort_by(f64::total_cmp); hs.dedup_by(|a, b| (*a - *b).abs() < 1e-9); }
     let mut verts: Vec<P3> = Vec::new();
-    let mut ids: std::collections::HashMap<(usize, usize), u32> = std::collections::HashMap::new();
+    let mut ids: std::collections::BTreeMap<(usize, usize), u32> = std::collections::BTreeMap::new();
     let mut id = |i: usize, z: f64, verts: &mut Vec<P3>| -> u32 {
         let k = heights[i].iter().position(|w| (w - z).abs() < 1e-9).unwrap();
         *ids.entry((i, k)).or_insert_with(|| { verts.push([corners[i][0], corners[i][1], z]); (verts.len() - 1) as u32 })
@@ -1313,7 +1463,7 @@ fn bend_outline(shapes: &[Vec<Vec<[f64; 2]>>], at: &dyn Fn(f64, f64, f64) -> P3,
     for (i, ts) in traps.iter().enumerate() { for t in ts { pts[i].extend([t[0], t[2]]); pts[i + 1].extend([t[1], t[3]]); } }
     for p in &mut pts { p.sort_by(f64::total_cmp); p.dedup_by(|a, b| (*a - *b).abs() < 1e-7); }
     let mut verts: Vec<P3> = Vec::new();
-    let mut ids: std::collections::HashMap<(usize, usize, usize), u32> = std::collections::HashMap::new();
+    let mut ids: std::collections::BTreeMap<(usize, usize, usize), u32> = std::collections::BTreeMap::new();
     let mut id = |i: usize, j: usize, s: usize, verts: &mut Vec<P3>| -> u32 {
         *ids.entry((i, j, s)).or_insert_with(|| { verts.push(at(xs[i], pts[i][j], radii[s])); (verts.len() - 1) as u32 })
     };

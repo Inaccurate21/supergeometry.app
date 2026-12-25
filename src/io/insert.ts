@@ -924,6 +924,8 @@ interface CadGot {
   notes: string[];
   counts: Record<string, number>;
   forms?: RvtForm[];
+  /** The file opened (of a .zip: the one of them). */
+  main?: string | null;
 }
 
 /** The bodies and meshes read from a file put in the project, and what came in said (see insertCad). */
@@ -967,7 +969,8 @@ async function placeCad(app: AppContext, file: File, ext: string, got: CadGot): 
     return true;
   }
   const tris = got.meshes.reduce((n, m) => n + m.triangles.length / 9, 0);
-  const building = ["rvt", "rfa", "rte", "rft", "ifc"].includes(ext);
+  const inner = ext === "zip" ? (got.main?.split(".").pop() ?? "").toLowerCase() : ext;
+  const building = ["rvt", "rfa", "rte", "rft", "ifc"].includes(inner);
   if (tris > MESH_MAX) {
     app.ui.toast(`Could not insert ${file.name}: it has ${many(tris)} triangles, more than can be brought in (up to ${many(MESH_MAX)}).`, "error");
     return true;
@@ -991,7 +994,7 @@ async function placeCad(app: AppContext, file: File, ext: string, got: CadGot): 
     const flat = Array.from({ length: m.triangles.length / 9 }, (_, t) => [0, 1, 2].map((v) => [m.triangles[t * 9 + v * 3], m.triangles[t * 9 + v * 3 + 1], m.triangles[t * 9 + v * 3 + 2]] as [number, number, number]) as [[number, number, number], [number, number, number], [number, number, number]]);
     // (Its flat faces made whole and its round parts round. An element of a building stays one body, whatever pieces it
     // has: read as a mesh only, one of two pieces - a fascia round a slab's two edges - was a body of no volume.)
-    const step = { ...app.store.newIdentity("import", m.name), name: m.name, type: "import" as const, format: "stl" as const, fileName: m.name, data: toBase64(stlOfTriangles(flat)), ...(building && ext !== "ifc" ? {} : { apart: true }), round: true } as Feature;
+    const step = { ...app.store.newIdentity("import", m.name), name: m.name, type: "import" as const, format: "stl" as const, fileName: m.name, data: toBase64(stlOfTriangles(flat)), ...(building && inner !== "ifc" ? {} : { apart: true }), round: true } as Feature;
     steps.push(step);
     if (m.colour) colours[step.id] = m.colour;
   }
@@ -1031,8 +1034,9 @@ async function placeCad(app: AppContext, file: File, ext: string, got: CadGot): 
   if (c["built from their parameters"]) parts.push(tr("elements built from their dimensions: {0}").replace("{0}", String(c["built from their parameters"])));
   // (Doors', windows' and openings' cuts in walls built from their dimensions; why one is not cut is in the console.)
   if (c["repeated up the storeys"]) parts.push(tr("repeated on other storeys: {0}").replace("{0}", String(c["repeated up the storeys"])));
+  if (c["linked files placed"]) parts.push(tr("linked files put in place: {0}").replace("{0}", String(c["linked files placed"])));
   if (c["openings cut"]) parts.push(tr("openings cut in walls: {0}").replace("{0}", String(c["openings cut"])));
-  const uncut = got.notes.filter((n) => /^(insert|opening) \d+ in wall \d+: /.test(n)).length;
+  const uncut = got.notes.filter((n) => /^(?:.+\.rvt: )?(insert|opening) \d+ in wall \d+: /i.test(n)).length;
   if (uncut) parts.push(tr("openings that could not be cut: {0}").replace("{0}", String(uncut)));
   if (c["only a box known (left out)"]) parts.push(tr("known only by a box, left out: {0}").replace("{0}", String(c["only a box known (left out)"])));
   if (c["view-specific (annotations)"]) parts.push(tr("annotations of views, left out: {0}").replace("{0}", String(c["view-specific (annotations)"])));
@@ -1041,6 +1045,8 @@ async function placeCad(app: AppContext, file: File, ext: string, got: CadGot): 
   if (c.hidden) parts.push(tr("hidden, left out: {0}").replace("{0}", String(c.hidden)));
   if (c.suppressed) parts.push(tr("suppressed, left out: {0}").replace("{0}", String(c.suppressed)));
   if (c.curves) parts.push(tr("curves, points or texts left out: {0}").replace("{0}", String(c.curves)));
+  const linked = got.notes.filter((n) => n.startsWith("links to other .rvt files: ")).map((n) => n.slice(27));
+  if (linked.length) parts.push(tr("it links other .rvt files, left out: {0} - put them in a .zip with it and insert that").replace("{0}", linked.join(", ")));
   app.ui.toast(`${file.name}: ${parts.join(", ")}`);
   if (forms?.unsaid && forms.bodies.size) app.ui.toast(`${file.name}: ${tr("the file doesn't say of every form whether it is a solid or a void - those came in as solids: {0}").replace("{0}", String(forms.unsaid))}`);
   const open = got.bodies.filter((b) => !b.solid).length;
@@ -1060,7 +1066,7 @@ export function cadRefusal(notes: string[]): string {
   const n = notes.find((x) => !x.startsWith("not in the .zip: ")) ?? notes[0] ?? "";
   if (n.startsWith("not XT data that can be read")) return /neither the base schema nor embedded/.test(n) ? "it is XT data from before version 13 (about 2000), which this reader doesn't know" : "it isn't XT data that can be read - it may be damaged";
   if (n.startsWith("not a .zip that can be read")) return "it isn't a .zip that can be read";
-  if (n.startsWith("no file in the .zip this reader takes")) return "there is no XT, .sldprt/.sldasm, .ipt/.iam or .3dm file in the .zip";
+  if (n.startsWith("no file in the .zip this reader takes")) return "there is no XT, .sldprt/.sldasm, .ipt/.iam, .3dm or .rvt file in the .zip";
   if (n.startsWith("not an assembly that can be read") || n.startsWith("its components could not be read") || n.startsWith("the assembly lists no components")) return "its assembly couldn't be read - it may be damaged, or of a newer kind than this reader knows";
   if (n.startsWith("an assembly's parts are files of their own")) return "an assembly's parts are files of their own: put the assembly and its parts in a .zip and insert that";
   if (n.startsWith("not a .3dm file that can be read")) return "it isn't a .3dm file that can be read";

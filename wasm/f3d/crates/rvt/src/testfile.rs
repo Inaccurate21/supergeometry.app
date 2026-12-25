@@ -2400,7 +2400,12 @@ pub mod building {
     /// - 253 and 257 (paths 250, 256, profile 251, 0.2 × 0.1 ft, type 252): rails
     ///   with corners rounded by 0.5 ft: 253 from (50, -60, 3) along x to 54,
     ///   along y to -56, then rising 45° to (54, -53, 6); 257 from (60, -60, 0)
-    ///   rising along x to (64, -60, 2) and on along y to (64, -56, 4).
+    ///   rising along x to (64, -60, 2) and on along y to (64, -56, 4);
+    /// - round walls, each a quarter of a circle of 10 ft from +x to +y: 260
+    ///   round (0, -90) in a butt with 261, listed first, from its start 10 ft
+    ///   along x; 264 on 260's side at 45°, 10 ft straight out; 262 and 263 as
+    ///   260 and 261 round (40, -90), in a mitre; 265 round (80, -90), listed
+    ///   first, in a butt with 266, a quarter round (90, -80) from its start.
     pub fn walls() -> Vec<u8> {
         write(false, false, true, false)
     }
@@ -2514,12 +2519,26 @@ pub mod building {
     /// (superGeometry) A wall along an arc round `center` of `radius`, from
     /// angle `a0` to `a1` (radians, counter-clockwise from +x), no joins.
     fn wall_arc(t: &Tags, id: i64, center: [f64; 3], radius: f64, a0: f64, a1: f64) -> Vec<u8> {
+        wall_arc_joined(t, id, center, radius, a0, a1, &[], 0)
+    }
+
+    /// (superGeometry) [`wall_arc`], its start in a joint of `kind` with `corner`.
+    #[allow(clippy::too_many_arguments)]
+    fn wall_arc_joined(t: &Tags, id: i64, center: [f64; 3], radius: f64, a0: f64, a1: f64, corner: &[(i64, u32)], kind: u32) -> Vec<u8> {
         let mut b = Bytes::new(8, t.wall);
         element(&mut b, t, true, id, LEVEL_GROUND);
         b.id(WALL_TYPE).id(LEVEL_UPPER).pointer(t.driver);
         b.null();
         b.u32(1).id(-1_001_101).f64s(&[HEIGHT]);
-        b.u32(0);
+        if corner.is_empty() {
+            b.u32(0);
+        } else {
+            b.u32(1).u32(corner.len() as u32);
+            for (e, joined) in corner {
+                b.id(*e).u32(*joined);
+            }
+            b.u32(kind).u32(0);
+        }
         b.pointer(t.arc);
         b.f64s(&center).f64s(&[radius]).f64s(&[1.0, 0.0, 0.0]).f64s(&[0.0, 1.0, 0.0]).f64s(&[a0, a1]);
         b.out
@@ -3070,6 +3089,28 @@ pub mod building {
                 (220, [70.0, -40.0], [80.0, -40.0], &wye[..], 1),
                 (221, [70.0, -40.0], [70.0 - 10.0 * c60, -40.0 + 10.0 * s60], &wye[..], 1),
                 (222, [70.0, -40.0], [70.0 - 10.0 * c60, -40.0 - 10.0 * s60], &wye[..], 1),
+            ] {
+                records.push((
+                    id,
+                    header(&t, OST_WALLS, t.wall, wall_box(a, c, HEIGHT)),
+                    wall_joined(&t, id, [a[0], a[1], 0.0], [c[0], c[1], 0.0], joined, kind),
+                ));
+            }
+            declared.extend(260..267);
+            let quarter = std::f64::consts::FRAC_PI_2;
+            let (butt, side, mitre, two) = ([(261, 0), (260, 0)], [(264, 0), (260, 2)], [(262, 0), (263, 0)], [(265, 0), (266, 0)]);
+            for (id, c, a0, joined, kind) in [(260, [0.0, -90.0], 0.0, &butt, 0), (262, [40.0, -90.0], 0.0, &mitre, 1), (265, [80.0, -90.0], 0.0, &two, 0), (266, [90.0, -80.0], -quarter, &two, 0)] {
+                records.push((
+                    id,
+                    header(&t, OST_WALLS, t.wall, wall_box([c[0] - 10.0, c[1] - 10.0], [c[0] + 10.0, c[1] + 10.0], HEIGHT)),
+                    wall_arc_joined(&t, id, [c[0], c[1], 0.0], 10.0, a0, a0 + quarter, joined, kind),
+                ));
+            }
+            let h = 0.5f64.sqrt();
+            for (id, a, c, joined, kind) in [
+                (261, [10.0, -90.0], [20.0, -90.0], &butt, 0),
+                (263, [50.0, -90.0], [60.0, -90.0], &mitre, 1),
+                (264, [10.0 * h, -90.0 + 10.0 * h], [20.0 * h, -90.0 + 20.0 * h], &side, 0),
             ] {
                 records.push((
                     id,

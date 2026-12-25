@@ -129,16 +129,16 @@ await t.step(6, "Insert file, forms.rfa: a family's forms as sketches and steps 
   return `${b.map((x) => x.name).join(", ")}; ${s}`;
 });
 
-await t.step(7, "Insert file, walls.rvt: an edited wall profile, three walls at a joint, mullions and rounded rails - every element one sound body", async () => {
+await t.step(7, "Insert file, walls.rvt: an edited wall profile, three walls at a joint, round walls, mullions and rounded rails - every element one sound body", async () => {
   const n0 = (await bodies()).length;
   await insert(join(DIR, "walls.rvt"));
-  await waitBodies(n0 + 22);
+  await waitBodies(n0 + 29);
   await idle(page);
   const b = await page.evaluate(async (n0) => (await window.sg.health()).slice(n0).map((x) => ({ name: window.sg.app.store.doc.names[x.id] ?? x.name, volume: x.volume, healthy: x.healthy })), n0);
-  check(b.length === 22 && b.every((x) => x.healthy && x.volume > 0), `bodies: ${JSON.stringify(b.filter((x) => !x.healthy || !(x.volume > 0)))} of ${b.length}`);
+  check(b.length === 29 && b.every((x) => x.healthy && x.volume > 0), `bodies: ${JSON.stringify(b.filter((x) => !x.healthy || !(x.volume > 0)))} of ${b.length}`);
   for (const v of [49, 0.296, 0.24012]) check(b.some((x) => near(x.volume, v * FT3)), `none of ${v} ft³: ${b.map((x) => (x.volume / FT3).toFixed(4)).join(" ")}`);
   const s = await said();
-  check(/elementy budynku: 22/.test(s) && /elementy zbudowane z wymiarów: 22/.test(s), `said: ${s}`);
+  check(/elementy budynku: 29/.test(s) && /elementy zbudowane z wymiarów: 29/.test(s), `said: ${s}`);
   return `${b.length} bodies; ${s}`;
 });
 
@@ -158,6 +158,22 @@ await t.step(8, "Insert file, stairs.rvt: stairs by their treads, risers and nos
   const s = await said();
   check(/powtórzone na innych kondygnacjach: 5/.test(s), `said: ${s}`);
   return `${b.length} bodies in ${JSON.stringify(folders)}; ${s}`;
+});
+
+await t.step(9, "Insert file, linked.zip: a project with the one it links, that one 100 ft along, in a folder of its own; the project alone: said what it links", async () => {
+  const n0 = (await bodies()).length;
+  await insert(join(DIR, "linked.zip"));
+  await waitBodies(n0 + 8);
+  await idle(page);
+  const s = await said();
+  check(/elementy budynku: 8/.test(s) && /dołączone pliki wstawione na miejsce: 1/.test(s), `said: ${s}`);
+  const folders = await page.evaluate(() => (window.sg.app.store.doc.folders ?? []).slice(-2).map((f) => [f.name, f.items.length]));
+  check(JSON.stringify(folders) === JSON.stringify([["linked: Ground", 3], ["linked: linked", 5]]), `folders: ${JSON.stringify(folders)}`);
+  await insert(join(DIR, "building.rvt"));
+  await waitBodies(n0 + 11);
+  const alone = await said();
+  check(/ma dołączone inne pliki \.rvt, pominięte: linked\.rvt/.test(alone), `said: ${alone}`);
+  return `${JSON.stringify(folders)}; ${s}`;
 });
 
 const failed = t.finish(errors);

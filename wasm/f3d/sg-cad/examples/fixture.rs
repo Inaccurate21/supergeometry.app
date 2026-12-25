@@ -73,6 +73,8 @@ fn main() {
     fs::write(out.join("small.rfa"), mitcad_rvt::testfile::family()).unwrap();
     fs::write(out.join("forms.rfa"), mitcad_rvt::testfile::forms_family()).unwrap();
     fs::write(out.join("building.rvt"), mitcad_rvt::testfile::building::project()).unwrap();
+    // (building.rvt links linked.rvt, 100 ft along x: with it in a .zip - the house, which names itself as its link.)
+    fs::write(out.join("linked.zip"), mitcad_zip::stored_zip(&[("linked.rvt", &mitcad_rvt::testfile::building::house()), ("projekt/Budynek.rvt", &mitcad_rvt::testfile::building::project())])).unwrap();
     fs::write(out.join("house.rvt"), mitcad_rvt::testfile::building::house()).unwrap();
     fs::write(out.join("curved.rvt"), mitcad_rvt::testfile::building::curved()).unwrap();
     fs::write(out.join("walls.rvt"), mitcad_rvt::testfile::building::walls()).unwrap();

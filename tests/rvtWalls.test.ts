@@ -59,6 +59,23 @@ const pointed = (10 * 0.5 - 0.0625 / Math.sqrt(3)) * 10;
 is("three walls 120° apart in a mitre: pointed at the joint", 220, pointed, [70, -40.25, 0, 80, -39.75, 10]);
 for (const id of [221, 222]) is(`…wall ${id} as well`, id, pointed, [null, null, 0, null, null, 10]);
 
+// Round walls (0.5 ft thick, 10 ft high, a quarter of 10 ft round) at joints, by the straight walls' rules. (Their
+// round faces come in flat strips of 5° or less: up to 0.13 % less than the round ones, more where they bulge out.)
+{
+  const quarter = (Math.PI / 2) * 10 * 0.5 * 10;
+  const x = Math.sqrt(9.75 ** 2 - 0.25 ** 2), X = Math.sqrt(10.25 ** 2 - 0.25 ** 2);
+  const strip = 0.25 * 0.5 * 10; // (what a butt takes of the round wall: from the other's middle to its face)
+  is("a round wall listed second: it stops at the near face of the straight one", 260, quarter - strip, [null, -89.75, 0, X, -79.75, 10], 2e-3);
+  is("…the straight one runs on through it to its far face", 261, (20 - x) * 0.5 * 10, [x, -90.25, 0, 20, -89.75, 10]);
+  is("a straight wall that ends on a round one's side: at that side", 264, (20 - X) * 0.5 * 10, [null, null, 0, null, null, 10]);
+  const mitre = (60 - 40 - (x + X) / 2) * 0.5 * 10;
+  is("a mitre of a round wall and a straight one: the straight one from where the outer faces meet to where the inner do", 263, mitre, [40 + x, -90.25, 0, 60, -89.75, 10]);
+  is("…the round one the rest of the corner", 262, quarter - strip + (20 - x) * 5 - mitre, [null, -90.25, 0, 40 + X, -79.75, 10], 2e-3);
+  // Two round ones: 265 (round (80, -90)) on to the far face of 266 (round (90, -80)), which stops at its near one.
+  is("two round walls: the first on to the second's far face", 265, quarter + strip, [80, -90.25 + 0.003, 0, 90 + X - 10, -79.75, 10], 2e-3);
+  is("…the second stops at the first one's near face", 266, quarter - strip, [90 + X - 10, -80 - X, 0, 100.25, -80, 10], 2e-3);
+}
+
 // Mullions
 is("two mullions in a mitre: the lower to the outer corner", 230, 0.32, [0, -60.1, -0.1, 4.1, -59.7, 0.1]);
 is("…the upright one too", 231, 0.24, [3.9, -60.1, -0.1, 4.1, -59.7, 3]);
@@ -79,7 +96,9 @@ is("a rail with rounded corners: one in plan, one up; its sloped end plumb", 253
 check("…the corner itself is gone: nothing of it past the arc", !has(by(253)!, [54.1, -60.1, null]));
 const plan = (r * Math.PI) / 2, rise = 2 * r * 0.5;
 is("a rail that turns and rises at once: round in plan, rising evenly", 257, 0.02 * (7 * Math.sqrt(1.25) + Math.hypot(plan, rise)), [60, -60.1, null, 64.1, -56, null], 5e-4);
-check("nothing in the file left square or left out", !w.notes.length, w.notes.join(" | "));
+// (The file links another, linked.rvt, as all of ours of a building do: said - that note aside.)
+const said = w.notes.filter((n) => !n.startsWith("links to other .rvt files: "));
+check("nothing in the file left square or left out", !said.length, said.join(" | "));
 
 // Put in the project as the app does: every element one sound body, one of two pieces (a fascia round a slab's two
 // edges) too. (That one came in as a body of no volume.)

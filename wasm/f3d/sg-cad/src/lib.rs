@@ -131,6 +131,13 @@ fn unzip(bytes: Vec<u8>, got: &mut Got) -> Option<Files> {
     };
     let top = assemblies.iter().find(|a| !assemblies.iter().any(|b| b != *a && named_in(a, &others[*b]))).copied().or(assemblies.first().copied())
         .or_else(|| order.iter().find(|n| matches!(ext_of(n).as_str(), "sldprt" | "ipt")))
+        .or_else(|| {
+            // (Building projects: the one no other in the zip links.)
+            let projects: Vec<&String> = order.iter().filter(|n| matches!(ext_of(n).as_str(), "rvt" | "rte")).collect();
+            if projects.len() < 2 { return projects.first().copied(); }
+            let links: Vec<Vec<String>> = projects.iter().map(|n| links_of(&others[*n])).collect();
+            projects.iter().enumerate().find(|(i, n)| !links.iter().enumerate().any(|(k, l)| k != *i && l.contains(n))).map(|(_, n)| *n).or(projects.first().copied())
+        })
         .or_else(|| order.first())?.clone();
     let main = others.get(&top).cloned()?;
     let title = written.get(&top).cloned().unwrap_or_else(|| top.clone());
@@ -235,12 +242,66 @@ mod rvt_mesh;
 mod rvt_build;
 pub mod xt_write;
 
+/// The names (lower case) of the files a building project links.
+fn links_of(bytes: &[u8]) -> Vec<String> {
+    let Ok(file) = mitcad_rvt::RvtFile::parse(bytes.to_vec()) else { return Vec::new() };
+    let Ok(schema) = file.schema() else { return Vec::new() };
+    let Ok(model) = mitcad_rvt::elements::Model::read(&file, &schema) else { return Vec::new() };
+    model.building.links.iter().filter_map(|l| l.file.as_deref()).map(bare).collect()
+}
+fn bare(name: &str) -> String { name.rsplit(['\\', '/']).next().unwrap_or(name).to_lowercase() }
+
+/// Most linked files put in place (a project made to blow up).
+const MAX_LINKS: usize = 500;
+
+/// A project and the projects it links, where it places them: those in the .zip with it (their elements named
+/// `file / Family:Type:id`); others said. One that links itself, or goes too deep, is left out.
+fn read_rvt(f: &Files, got: &mut Got) {
+    let mut read: HashMap<String, Got> = HashMap::new();
+    read_project(f, &f.main, &mut vec![f.main_name.clone()], &mut read, got);
+}
+
+fn read_links(f: &Files, links: &[mitcad_rvt::building::Link], chain: &mut Vec<String>, read: &mut HashMap<String, Got>, got: &mut Got) {
+    for l in links {
+        let Some(name) = l.file.as_deref() else { got.note(format!("link {}: its file's name did not read", l.id)); continue };
+        let key = bare(name);
+        if chain.contains(&key) { got.note(format!("{name} links itself: left out there")); continue; }
+        if chain.len() > MAX_DEPTH { got.note("linked files nest too deep: the deepest are left out"); continue; }
+        let Some(bytes) = f.get(name) else {
+            if f.others.is_empty() { got.note(format!("links to other .rvt files: {name}")); } else { got.note(format!("not in the .zip: {}", name.rsplit(['\\', '/']).next().unwrap_or(name))); }
+            continue;
+        };
+        let Some(t) = l.transform else { got.note(format!("link {}: where it stands did not read - left out", l.id)); continue };
+        if got.counts.get("linked files placed").copied().unwrap_or(0) >= MAX_LINKS { got.note("too many linked files: the rest are left out"); return; }
+        if !read.contains_key(&key) {
+            let mut sub = Got::default();
+            chain.push(key.clone());
+            read_project(f, bytes, chain, read, &mut sub);
+            chain.pop();
+            for n in &sub.notes { got.note(if n.starts_with("not in the .zip: ") { n.clone() } else { format!("{name}: {n}") }); }
+            read.insert(key.clone(), sub);
+        }
+        let Some(sub) = read.get(&key) else { continue };
+        let mm = mitcad_rvt::elements::FOOT_MM;
+        let at = [t[0], t[1], t[2], t[9] * mm, t[3], t[4], t[5], t[10] * mm, t[6], t[7], t[8], t[11] * mm, 0.0, 0.0, 0.0, 1.0];
+        let stem = name.rsplit(['\\', '/']).next().unwrap_or(name).rsplit_once('.').map(|x| x.0).unwrap_or(name);
+        let total: usize = got.meshes.iter().chain(&sub.meshes).map(|m| m.1.len() / 9 * m.3.len()).sum();
+        if total > 20_000_000 { got.note("too many triangles: the rest are left out"); return; }
+        for (n, tri, colour, places) in &sub.meshes {
+            let own = n.rsplit(" / ").next().unwrap_or(n);
+            got.meshes.push((format!("{stem} / {own}"), tri.clone(), *colour, places.iter().map(|p| mul(&at, p)).collect()));
+        }
+        for (k, n) in &sub.counts { if *k != "levels" { got.count_by(k, *n); } }
+        got.count("linked files placed");
+    }
+}
+
 /// A project's (or family's) elements, each a mesh of the geometry the file keeps of it (else the mesh its record
 /// saves), named `level / Family:Type:id`; what is left out counted by reason. Materials: an element's colour where
 /// its type names a material with one.
-fn read_rvt(f: &Files, got: &mut Got) {
+fn read_project(f: &Files, bytes: &[u8], chain: &mut Vec<String>, read: &mut HashMap<String, Got>, got: &mut Got) {
     use mitcad_rvt::{categories, elements::{FOOT_MM, Model}};
-    let file = match mitcad_rvt::RvtFile::parse(f.main.clone()) { Ok(x) => x, Err(e) => { got.note(format!("not an .rvt/.rfa file that can be read: {e}")); return; } };
+    let file = match mitcad_rvt::RvtFile::parse(bytes.to_vec()) { Ok(x) => x, Err(e) => { got.note(format!("not an .rvt/.rfa file that can be read: {e}")); return; } };
     let schema = match file.schema() { Ok(s) => s, Err(e) => { got.note(format!("not an .rvt/.rfa file that can be read: {e}")); return; } };
     let model = match Model::read(&file, &schema) { Ok(m) => m, Err(e) => { got.note(format!("not an .rvt/.rfa file that can be read: {e}")); return; } };
     let level_name = |e: &mitcad_rvt::elements::Element| -> String {
@@ -382,6 +443,7 @@ fn read_rvt(f: &Files, got: &mut Got) {
         got.meshes.push((name, tri, material_of(e), here.clone()));
     }
     got.count_by("levels", model.levels.len());
+    read_links(f, &model.building.links, chain, read, got);
     if got.meshes.is_empty() && got.forms.is_empty() { got.note("no element with a shape: none the file keeps geometry of, nor walls or floors to build"); }
 }
 

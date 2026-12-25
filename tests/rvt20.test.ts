@@ -233,4 +233,16 @@ const bytes = new Uint8Array(readFileSync("tests/fixtures/cad/building.rvt"));
 const cut = await readBytes(bytes.slice(0, 1500), "cut.rvt");
 check("a damaged .rvt (cut short): nothing, and why", cut.meshes.length === 0 && cut.notes.some((n) => n.startsWith("not an .rvt/.rfa file that can be read")), show(cut));
 check("…which reads as its own reason", cadRefusal(cut.notes).startsWith("it isn't an .rvt/.rfa file"), cadRefusal(cut.notes));
+// Projects linked into one: in a .zip with it (linked.zip: projekt/Budynek.rvt links linked.rvt - the house - 100 ft
+// along x; the house names linked.rvt as its own link, itself).
+{
+  const [z, alone, house] = [await read("linked.zip"), await read("building.rvt"), await read("house.rvt")];
+  check("linked.zip: opened by the project that links, not the one linked", z.main === "Budynek.rvt", z.main);
+  const theirs = z.meshes.filter((m) => m.name.startsWith("linked / "));
+  check("…its own elements and all the linked one's, named by its file", z.meshes.length === alone.meshes.length + house.meshes.length && theirs.length === house.meshes.length, z.meshes.map((m) => m.name));
+  const same = theirs.every((m) => { const h = house.meshes.find((x) => x.name.split(" / ").pop() === m.name.split(" / ").pop())!; return h.triangles.length === m.triangles.length && h.triangles.every((v, k) => Math.abs(m.triangles[k] - v - (k % 3 === 0 ? 100 * FT : 0)) < 0.02); });
+  check("…each 100 ft along x of where it is in its own file", same);
+  check("…one linked file put in place, the link to itself left out, said", z.counts["linked files placed"] === 1 && z.notes.some((n) => /linked\.rvt links itself/.test(n)), z.notes);
+  check("the project alone: the file it links named", alone.notes.includes("links to other .rvt files: linked.rvt"), alone.notes);
+}
 done();

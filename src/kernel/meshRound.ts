@@ -258,6 +258,55 @@ function readMesh(tris: Float64Array): Mesh | null {
       regions.set(t, { n: normal[t], area: area[t], tris: [t] });
     }
   }
+  // A triangle so narrow that the file's digits tilt it (a thousandth of a millimetre across one a third of a
+  // millimetre wide: a fifth of a degree) is no face of its own: with the flat region beside it, where it lies in that
+  // region's plane as nearly as any corner of a flat region has to. (Which triangles a flat face is cut into decides
+  // whether it has one: the same wall came in sound or with a face of next to no area.)
+  const narrow = (3 * q) / Math.sin(FLAT);
+  const across = (t: number) => {
+    const [a, b, c] = [pts[corner[t * 3]], pts[corner[t * 3 + 1]], pts[corner[t * 3 + 2]]];
+    return (2 * area[t]) / Math.max(len(sub(b, a)), len(sub(c, b)), len(sub(a, c)));
+  };
+  let slim = [...regions].filter(([, g]) => g.tris.every((t) => across(t) < narrow)).map(([id]) => id);
+  const middle = (g: Region) => g.tris.reduce((d, t) => d + (area[t] * (dot(g.n, pts[corner[t * 3]]) + dot(g.n, pts[corner[t * 3 + 1]]) + dot(g.n, pts[corner[t * 3 + 2]]))) / 3, 0) / g.area;
+  const middles = new Map<number, number>();
+  for (let again = slim.length > 0 && slim.length < regions.size; again; ) {
+    again = false;
+    const own = new Set(slim);
+    slim = slim.filter((id) => {
+      const g = regions.get(id)!;
+      let best = -1;
+      let least = off;
+      for (const t of g.tris) {
+        for (let k = 0; k < 3; k++) {
+          const [x, y] = [corner[t * 3 + k], corner[t * 3 + ((k + 1) % 3)]];
+          const pair = onEdge.get(Math.min(x, y) * np + Math.max(x, y));
+          if (pair?.length !== 2) continue;
+          const o = pair[0] === t ? pair[1] : pair[0];
+          if (!(area[o] > 0)) continue;
+          const r = find(o);
+          if (r === id || own.has(r)) continue;
+          const to = regions.get(r)!;
+          // (Folded back over it is no part of it.)
+          if (dot(to.n, g.n) <= 0) continue;
+          let d = middles.get(r);
+          if (d === undefined) middles.set(r, (d = middle(to)));
+          let most = 0;
+          for (const u of g.tris) for (let j = 0; j < 3; j++) most = Math.max(most, Math.abs(dot(to.n, pts[corner[u * 3 + j]]) - d));
+          if (most <= least) (least = most), (best = r);
+        }
+      }
+      if (best < 0) return true;
+      const to = regions.get(best)!;
+      for (const t of g.tris) parent[t] = best;
+      parent[best] = best;
+      to.tris.push(...g.tris);
+      to.area += g.area;
+      regions.delete(id);
+      own.delete(id);
+      return !(again = true);
+    });
+  }
   return { size, q, pts, corner, normal, area, onEdge, regions, find };
 }
 

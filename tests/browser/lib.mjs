@@ -38,6 +38,13 @@ export async function open(o = {}) {
     : await ({ firefox, webkit }[process.env.SG_BROWSER ?? ""] ?? chromium).launch(LAUNCH);
   const context = await browser.newContext({ viewport: VIEW, hasTouch: false, isMobile: false, locale: o.locale ?? "pl-PL", deviceScaleFactor: 1 });
   const page = await context.newPage();
+  if (own) {
+    // (An ordinary Firefox takes whole pixels only: a pointer moved to 12.4 stands at 12, a wheel turned there is an
+    // error. So points put by a click are up to half a pixel off - steps that check them to 0.01 mm fail here.)
+    const { move, wheel } = page.mouse;
+    page.mouse.move = (x, y, o) => move.call(page.mouse, Math.round(x), Math.round(y), o);
+    page.mouse.wheel = (x, y) => wheel.call(page.mouse, Math.round(x), Math.round(y));
+  }
   const errors = [];
   // (Firefox tells of a request that did not get through as an error of the page: told as Chromium does, ERR_….)
   page.on("pageerror", (e) => errors.push(`pageerror: ${/CORS request did not succeed/.test(e.message) ? "net::ERR_FAILED " : ""}${e.message}`));

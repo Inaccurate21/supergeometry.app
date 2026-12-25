@@ -358,25 +358,26 @@ await item(101, "Ekran › Rozmiar interfejsu: − i + zmieniają skalę, 100% w
   await tTapAny(r.locator(".scale-value"));
   await sleep(500);
   check((await val()) === "100%" && (await scale()) === "1", `the value tapped: ${await val()}, the scale ${await scale()}`);
-  // (Changed 21.12, approved: + is turned back when the top bar would no longer fit - More, the only way back to this
-  // setting, would be off the screen. On this tablet's screen it does not fit at 110%, so + says so and stays at
-  // 100%. Before, the test wanted 110% and then checked the bar.)
+  // (21.12 + was turned back where the top bar no longer fitted: More, the only way back to this setting, was off the
+  // screen. Since 25.12, as asked, a finger moves the bar along - so 110% stays, and More has to come with a swipe.)
   const said = () => p.evaluate(() => document.body.innerText.includes("Większy rozmiar nie mieści się na tym ekranie"));
   await press("+");
-  // (Turned back 0.4 s after the press.)
   await sleep(600);
-  const big = await val();
-  const told = await said();
-  const bar = await p.evaluate(() => {
-    const w = visualViewport.width;
-    return [...document.querySelectorAll("button.text-btn")].filter((b) => b.getClientRects().length && b.closest("#topbar")).map((b) => ({ t: b.innerText.trim(), off: b.getBoundingClientRect().right > w + 1 })).filter((b) => b.off).map((b) => b.t);
-  });
-  const w = await p.evaluate(() => Math.round(visualViewport.width));
-  check(big === "100%" && told, `after + on a screen the bar does not fit at 110%: ${big}, told so: ${told}`);
-  check(!bar.length, `the page is ${w} px wide and the top bar's ${bar.join(", ")} are off the screen: More cannot be tapped, so this setting cannot be reached to undo it`);
-  // (The page is left at 100% - + was turned back - so the next tablet items go on with it. Closing it here, as when
-  // it ended at 110%, left the item's own check of page errors nothing to read.)
-  return `−: 90%, 80% (the page's scale 0.8), kept after a reload; the value tapped: 100%; +: turned back with a word (the top bar would not fit), the bar all on the screen. Titles: ${titles}`;
+  check((await val()) === "110%" && !(await said()), `after +: ${await val()}, turned back with a word: ${await said()}`);
+  await tClose();
+  const more = topBtn("Więcej", p);
+  const where = () => more.evaluate((e) => ({ x: e.getBoundingClientRect().right, y: e.getBoundingClientRect().top + 10, w: visualViewport.width }));
+  const m0 = await where();
+  if (m0.x > m0.w + 1) await T.swipe(m0.w - 60, m0.y, 60, m0.y, { steps: 10, wait: 30 });
+  await sleep(500);
+  const m1 = await where();
+  check(m1.x <= m1.w + 1, `More at ${Math.round(m0.x)}, after a swipe along the bar ${Math.round(m1.x)} of ${Math.round(m1.w)} px: it can't be tapped`);
+  await tSettings("Ekran");
+  await reach(row("Rozmiar interfejsu", p));
+  await tTapAny(row("Rozmiar interfejsu", p).locator(".scale-value"));
+  await sleep(500);
+  check((await val()) === "100%", `back by More at 110%: ${await val()}`);
+  return `−: 90%, 80% (the page's scale 0.8), kept after a reload; the value tapped: 100%; +: 110%, More from ${Math.round(m0.x)} to ${Math.round(m1.x)} of ${Math.round(m1.w)} px by a swipe, back to 100%. Titles: ${titles}`;
 }, { tablet: true });
 
 await item(102, "Ekran › Motyw › Jasny: jasny wygląd po ponownym starcie, zostaje", async () => {

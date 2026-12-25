@@ -1,8 +1,9 @@
 // Run: npx tsx tests/meshround.test.ts
 // A mesh's round parts made truly round when it comes in: the strips of a hole, a boss, a pin, a rounded upright
 // corner become one round face each - and what is not a cylinder is left exactly as it was.
-import { exportBodies, regenerate } from "../src/kernel/engine";
+import { bodyHealth, exportBodies, regenerate } from "../src/kernel/engine";
 import type { Feature, PlaneDef, SketchEntity, Vec3 } from "../src/doc/types";
+import { stlOfTriangles } from "../src/io/moreFormats";
 import { meshCylinders, stlTriangles } from "../src/kernel/meshRound";
 import { after, check, circle, done, extrude, health, near, poly, rect, sketch, volume, XY } from "./kit";
 
@@ -189,6 +190,38 @@ const faceRef = (body: string, f: any) => ({ body, center: f.center, normal: f.n
   check("not an STL at all: said so", stlTriangles(new TextEncoder().encode("hello")) === null);
   const none: Vec3[] = [];
   check("no triangles: nothing found", meshCylinders(new Float64Array(none.flat())).length === 0);
+}
+
+// ------------------------------------------------- the same faces however they are cut into triangles
+{
+  // A wall 10 ft by 0.5 by 10, its end slanted 30° and cut there by the file's digits (0.002 mm at 21 m from the
+  // middle) past a corner a third of a millimetre from the edge: its end came in as one face or four, one of them of no
+  // area, by the order its triangles stood in.
+  const [A, B, C, D] = [[21204.017578, -76.2], [21204.292969, -76.040871], [21467.982422, 76.2], [24384, 76.2]];
+  const E = [24384, -76.2];
+  const H = 3048;
+  const ring = [A, E, D, C, B];
+  const tri: Vec3[][] = [];
+  const up = (p: number[], z: number): Vec3 => [Math.fround(p[0]), Math.fround(p[1]), Math.fround(z)];
+  // Top and bottom from C, the sides two triangles each.
+  for (const [a, b] of [[0, 1], [1, 2]]) tri.push([up(C, 0), up(ring[b], 0), up(ring[a], 0)], [up(C, H), up(ring[a], H), up(ring[b], H)]);
+  tri.push([up(C, 0), up(A, 0), up(B, 0)], [up(C, H), up(B, H), up(A, H)]);
+  const side = (a: number[], b: number[]) => [[up(a, 0), up(b, 0), up(b, H)], [up(a, 0), up(b, H), up(a, H)]];
+  tri.push(...side(A, E), ...side(E, D), ...side(D, C));
+  // The slanted end, fanned from each of its corners in turn (the ways of cutting it).
+  const end = [up(C, 0), up(B, 0), up(A, 0), up(A, 2.918701), up(A, H), up(B, H), up(C, H)];
+  // (The corner up its edge belongs to the wall's long side too.)
+  tri.splice(tri.findIndex((t) => t[0][0] === up(A, 0)[0] && t[1][0] === E[0] && t[2][2] === H), 2, [up(A, 0), up(E, 0), up(E, H)], [up(A, 0), up(E, H), up(A, 2.918701)], [up(A, 2.918701), up(E, H), up(A, H)]);
+  const got: string[] = [];
+  for (let from = 0; from < end.length; from++) {
+    const fan = Array.from({ length: end.length - 2 }, (_, k) => [end[from], end[(from + k + 1) % end.length], end[(from + k + 2) % end.length]]);
+    // (Not from a corner with two more on its upright line - a triangle of no area - or at its height: the top's or
+    // bottom's own triangle over again.)
+    if (fan.some((t) => new Set(t.map((p) => `${p[0]},${p[1]}`)).size === 1 || new Set(t.map((p) => p[2])).size === 1)) continue;
+    const [h] = await bodyHealth([imp(stlOfTriangles([...tri, ...fan] as never))]);
+    got.push(`${h?.faces} ${h?.healthy}`);
+  }
+  check(`a wall's end cut ${got.length} ways: six faces and sound each time`, got.length >= 3 && got.every((g) => g === "6 true"), got);
 }
 
 done();
