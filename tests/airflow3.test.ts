@@ -141,4 +141,38 @@ const plateXY = () => box([-15, -1.5, -15], [15, 1.5, 15]);
   check(`pushed pipe: the regularised collision pushes as hard as the plain one (${((got[1] / got[0] - 1) * 100).toFixed(1)}% apart)`, Math.abs(got[1] / got[0] - 1) < 0.03);
 }
 
+// The law of the wall in the tunnel (26.12; real air in the app turns it on): the wall's friction from the law where the
+// air stays on the surface, the plain bounce in the bubbles where it comes off. A plate 2 cubes thick along the wind,
+// spanning the tunnel (wrapped round: no tips), 30 and 60 cubes long: what the extra 30 cubes add is its friction
+// alone (both edges the same). At the thinnest viscosity the solver takes (Re 2 400 a cube, 72 000 on 60 cubes) a real
+// plate's friction lies between Blasius' (laminar) and the turbulent plate's (from its edge: 0.074 Re^-0.2); the plain
+// bounce off a grid this coarse drags several times too hard.
+{
+  const [nx, ny, nz] = [140, 16, 40];
+  const tau = 0.5002, nu = (tau - 0.5) / 3, U = 0.08;
+  const plate = (L: number, law: boolean) => {
+    const solid = new Uint8Array(nx * ny * nz);
+    for (let z = 19; z <= 20; z++) for (let y = 0; y < ny; y++) for (let x = 30; x < 30 + L; x++) solid[x + nx * (y + ny * z)] = 1;
+    return solveFlow({ dims: [nx, ny, nz], solid, tau0: tau, regular: true, steps: 4000, wallStress: law, attachedOnly: law }).coeff[0];
+  };
+  // (By the frontal area, span × 2 cubes: both faces' friction over 30 cubes, per the 2 cubes of thickness.)
+  const blasius = (2 * 1.328 * Math.sqrt(nu / U) * (Math.sqrt(60) - Math.sqrt(30))) / 2;
+  const turbulent = (2 * 0.074 * Math.pow(nu / U, 0.2) * (Math.pow(60, 0.8) - Math.pow(30, 0.8))) / 2;
+  const withLaw = plate(60, true) - plate(30, true), plain = plate(60, false) - plate(30, false);
+  check(`plate's friction with the law of the wall: ${withLaw.toFixed(3)} - between Blasius' ${blasius.toFixed(3)} and the turbulent plate's ${turbulent.toFixed(3)} (+10%)`, withLaw > blasius && withLaw < turbulent * 1.1);
+  check(`… the plain bounce's ${plain.toFixed(3)}: over twice the turbulent plate's`, plain > 2 * turbulent);
+}
+// The cube in real air with the law (24 cubes across the tunnel, the app's coarse grid): its drag lower than with the
+// plain bounce - towards a real cube's (~1.05 in open air, more with 11% of the tunnel blocked) - and no side force.
+{
+  const g = tunnelFor(cube.positions, "+x", 24);
+  const solid = voxelize(g, [cube]);
+  const tau = realTau(10, 20, 20 / g.h);
+  const walls = wallLinks(g, [cube], (i) => solid[i] === 1, (i) => solid[i] === 0);
+  const plain = solveFlow({ dims: g.dims, solid, walls, tau0: tau, regular: true });
+  const law = solveFlow({ dims: g.dims, solid, walls, tau0: tau, regular: true, wallStress: true, attachedOnly: true });
+  check(`real air with the law of the wall: cube's Cd ${law.coeff[0].toFixed(3)} below the plain bounce's ${plain.coeff[0].toFixed(3)}, 1.2–1.62`, law.coeff[0] < plain.coeff[0] - 0.05 && law.coeff[0] > 1.2 && law.coeff[0] < 1.62);
+  check(`… no side force to speak of (${law.coeff[1].toFixed(3)}, ${law.coeff[2].toFixed(3)})`, Math.abs(law.coeff[1]) < 0.05 && Math.abs(law.coeff[2]) < 0.05);
+}
+
 done();

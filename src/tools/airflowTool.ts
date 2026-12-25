@@ -244,7 +244,7 @@ export class AirflowTool implements Tool {
       `${tr("Drag coefficient")} Cd ${r.coeff[0].toFixed(2)} · ${tr("drag")} ${n(f(r.coeff[0]))} N ${tr("at a speed of")} ${this.speed} m/s`,
       across,
       `${tr("Frontal area")} ${(areaMm2 / 100).toFixed(1)} cm² · ${tr("grid")} ${d.grid.dims.join("×")} (${d.grid.h.toFixed(2)} mm)${d.finer ? ` · ${tr("finer round the bodies")}` : ""} · Re ≈ ${Math.round(r.re)}${d.reReal ? ` (${tr("real air")} ≈ ${Math.round(d.reReal)})` : ""}`,
-      `${tr("Pressure: blue pulls → red pushes")} · ${this.real ? tr("real air with the eddy model: still an estimate on a coarse grid") : tr("an estimate: a coarse grid and a low Reynolds number - good for comparing shapes")}`,
+      `${tr("Pressure: blue pulls → red pushes")} · ${this.real ? tr("real air with the eddy model and the law of the wall where the air stays on the surface: still an estimate on a coarse grid") : tr("an estimate: a coarse grid and a low Reynolds number - good for comparing shapes")}`,
     ];
   }
 

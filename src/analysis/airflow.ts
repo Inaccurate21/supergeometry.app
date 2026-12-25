@@ -205,6 +205,10 @@ export interface LatticeInput {
    *  (viscous layer, then the log law). On a grid a few cubes across a channel the bounce alone - with the eddy model
    *  seeing a steep slope at the wall - drags many times too hard. */
   wallDist?: Float32Array;
+  /** The law of the wall only where the air by the wall runs on with the free stream (this way): where it runs back
+   *  against it - in the bubble behind where the flow comes off a body - the plain bounce instead (the law, a flow
+   *  along a wall that it stays on, does not hold there). */
+  attachedAlong?: Vec3;
   /** The eddies' size squared (cubes²) per cube, in place of Smagorinsky's (0.17 cube)². */
   mix2?: Float32Array;
   /** Most steps. */
@@ -592,6 +596,7 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
           const wk = wallK ? wallK[i] : -1;
           // Next to a wall (the law of the wall): the friction speed² from the law, read at the cube further out.
           let lawT2 = 0, ltx = 0, lty = 0, ltz = 0;
+          let lawOff = false;
           if (wk >= 0) {
             const o = 10 * wk;
             const n0 = wallGeo[o], n1 = wallGeo[o + 1], n2 = wallGeo[o + 2];
@@ -614,11 +619,26 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
               ur = Math.sqrt(Math.max(0, (ax * ax + ay * ay + az * az) / (r * r) - an * an));
               yr = wallGeo[o + 6];
             }
-            lawT2 = wallFriction(ur, yr, nuLam);
+            // (Off where the air by the wall runs back against the free stream: separated, no law - the plain bounce.)
+            if (inp.attachedAlong && far >= 0) {
+              const [sx, sy, sz] = inp.attachedAlong;
+              const sn = sx * n0 + sy * n1 + sz * n2;
+              const tx = sx - sn * n0, ty = sy - sn * n1, tz = sz - sn * n2;
+              let r = 0, ax = 0, ay = 0, az = 0;
+              for (let q = 0; q < 19; q++) {
+                const v = f[q * N + far];
+                r += v;
+                ax += v * CX[q];
+                ay += v * CY[q];
+                az += v * CZ[q];
+              }
+              if (Math.hypot(tx, ty, tz) > 0.3 && (ax * tx + ay * ty + az * tz) / r <= 0) lawOff = true;
+            }
+            lawT2 = lawOff ? 0 : wallFriction(ur, yr, nuLam);
             // The eddies as big as the log law has them half a cube further out (κ u_τ y).
             tau = Math.max(tau, 0.5 + 3 * KAPPA * Math.sqrt(lawT2) * (Math.max(wallGeo[o + 4], 0.5) + 0.5));
             const tl = Math.hypot(ltx, lty, ltz);
-            if (tl > 1e-12 && inp.regular) {
+            if (tl > 1e-12 && inp.regular && !lawOff) {
               // Its stress the law's (the layer by the wall carries the same stress throughout), not what the bounce
               // off the grid's steps left in it.
               const ex0 = ltx / tl, ey0 = lty / tl, ez0 = ltz / tl;
@@ -659,7 +679,7 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
               g[q * N + i] += (1 - om / 2) * W[q] * (sx * Fxi + sy * Fyi + sz * Fzi);
             }
           }
-          if (wk >= 0) {
+          if (wk >= 0 && !lawOff) {
             // The law of the wall: what the bounce took along the wall handed back, the law's drag taken instead.
             const o = 10 * wk;
             const n0 = wallGeo[o], n1 = wallGeo[o + 1], n2 = wallGeo[o + 2];
@@ -790,6 +810,10 @@ export interface FlowOptions {
   /** Real air's law of the wall, with eddies at most this big (cubes; set: plain bounce off the cubes, the wall's
    *  place read by the law instead). */
   wallLaw?: number;
+  /** The law of the wall at the walls only (the eddies as without it - the room's own, not a pipe's mixing length). */
+  wallStress?: boolean;
+  /** With wallStress: the law only where the air by the wall runs on with the wind (see attachedAlong). */
+  attachedOnly?: boolean;
   /** Walls where the surface is, not on the cubes' steps (the link fractions; see wallLinks). */
   walls?: Float32Array;
   /** The air's own relaxation time (real air at a real size: much nearer 0.5). */
@@ -827,7 +851,7 @@ export function solveFlow(inp: FlowInput & FlowOptions): FlowResult {
     }
     width = Math.max(width, rowAny);
   }
-  const out = solveLattice({ dims: inp.dims, kind, inU, inRho: inp.floatInlet ? inRho : undefined, wrap: true, steps, tail: 0.25, progress: inp.progress, walls: inp.wallLaw ? undefined : inp.walls, tau0: inp.tau0, regular: inp.regular, ...(inp.wallLaw ? { wallDist: wallDistances(inp.dims, kind), mix2: mixingLengths(inp.dims, kind, inp.wallLaw) } : {}) });
+  const out = solveLattice({ dims: inp.dims, kind, inU, inRho: inp.floatInlet ? inRho : undefined, wrap: true, steps, tail: 0.25, progress: inp.progress, walls: inp.wallLaw || inp.wallStress ? undefined : inp.walls, tau0: inp.tau0, regular: inp.regular, ...(inp.wallLaw ? { wallDist: wallDistances(inp.dims, kind), mix2: mixingLengths(inp.dims, kind, inp.wallLaw) } : {}), ...(inp.wallStress && !inp.wallLaw ? { wallDist: wallDistances(inp.dims, kind), attachedAlong: inp.attachedOnly ? ([1, 0, 0] as Vec3) : undefined } : {}) });
   const forces = out.forces;
   // The flow at the end: speed and pressure in each cube.
   const u = new Float32Array(3 * N);
@@ -1069,7 +1093,7 @@ export function wallLinks(g: Grid, meshes: Meshes, solid: (i: number) => boolean
  * the air let in at the tunnel's speeds on the upstream face and the sides, out at the far face. The same Reynolds
  * number (the viscosity in cubes scaled with them); the walls where the surface is.
  */
-export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: number }, meshes: Meshes, opt: { factor?: number; regular?: boolean; wallLaw?: number; progress?: (f: number) => void } = {}): { grid: Grid; result: FlowResult } {
+export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: number }, meshes: Meshes, opt: { factor?: number; regular?: boolean; wallLaw?: number; wallStress?: boolean; progress?: (f: number) => void } = {}): { grid: Grid; result: FlowResult } {
   const factor = opt.factor ?? 2;
   const cg = coarse.grid;
   const cr = coarse.result;
@@ -1120,9 +1144,11 @@ export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: num
   const t0 = coarse.tau0 ?? TAU0;
   const tau0 = 0.5 + factor * (t0 - 0.5);
   const law = opt.wallLaw ? opt.wallLaw * factor : 0;
-  const walls = law ? undefined : wallLinks(grid, meshes, (i) => kind[i] === SOLID, (i) => kind[i] === AIRC);
+  // (The law of the wall at the walls alone - see FlowOptions.wallStress - where the air stays on them, as in the tunnel.)
+  const stress = !law && !!opt.wallStress;
+  const walls = law || stress ? undefined : wallLinks(grid, meshes, (i) => kind[i] === SOLID, (i) => kind[i] === AIRC);
   const steps = Math.round((2 * nx) / U0);
-  const out = solveLattice({ dims, kind, inU, inRho, steps, tail: 0.25, tau0, walls, regular: opt.regular, progress: opt.progress, ...(law ? { wallDist: wallDistances(dims, kind), mix2: mixingLengths(dims, kind, law) } : {}) });
+  const out = solveLattice({ dims, kind, inU, inRho, steps, tail: 0.25, tau0, walls, regular: opt.regular, progress: opt.progress, ...(law ? { wallDist: wallDistances(dims, kind), mix2: mixingLengths(dims, kind, law) } : {}), ...(stress ? { wallDist: wallDistances(dims, kind), attachedAlong: [1, 0, 0] as Vec3 } : {}) });
   // Frontal area and coefficients as the tunnel gives them (fine cubes).
   let area = 0;
   for (let z = 0; z < nz; z++)

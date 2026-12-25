@@ -7,7 +7,9 @@
  *    pressure under its most; with the blades spinning at 3000 rpm, how fast the air goes round past it said; then
  *    the fan given by its blades instead of its curve: it runs;
  * 4. round the bodies again, the wind at a 10° angle of attack: the lift and the side force said (the frame is askew);
- * 5. a finer grid round the bodies: said in the card, the drag coefficient in range.
+ * 5. real air switched on (the eddy model and the law of the wall where the air stays on the surface): said in the
+ *    card, the drag coefficient in range and below the thick air's; switched off again;
+ * 6. a finer grid round the bodies: said in the card, the drag coefficient in range.
  * The app is read from the page (read only); taps and typing are real.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/airflow24.real.mjs
@@ -189,7 +191,23 @@ await t.step(4, "Round the bodies, the wind at 10° angle of attack: lift and si
   return c.replace(/\n/g, " | ");
 });
 
-await t.step(5, "A finer grid round the bodies: said, the drag coefficient in range", async () => {
+await t.step(5, "Real air: the law of the wall said, the drag coefficient in range and below the thick air's", async () => {
+  const thick = num(await card(), /Cd ([\d.]+)/);
+  await click(P, btn(/Prawdziwe powietrze/));
+  await sleep(300);
+  await click(P, btn(/^\s*Dmuchnij ponownie\s*$/));
+  await P.waitForFunction(() => /prawem ściany tam, gdzie struga przylega/.test(document.body.innerText) && !/Liczenie/.test(document.body.innerText), null, { timeout: 240000 });
+  await sleep(800);
+  const c = await card();
+  await P.screenshot({ path: join(SHOTS, "airflow24-real.png") });
+  const cd = num(c, /Cd ([\d.]+)/);
+  check(cd > 0.3 && cd < thick, `real air: Cd ${cd} (thick air ${thick}) - ${c}`);
+  await click(P, btn(/Prawdziwe powietrze/));
+  await sleep(300);
+  return `Cd ${cd} (thick air ${thick})`;
+});
+
+await t.step(6, "A finer grid round the bodies: said, the drag coefficient in range", async () => {
   await click(P, btn(/Gęstsza siatka przy bryłach/));
   await sleep(300);
   await click(P, btn(/^\s*Dmuchnij ponownie\s*$/));

@@ -76,11 +76,13 @@ self.onmessage = (e: MessageEvent<AirflowJob | DuctJob>) => {
     const tau0 = job.real && job.speed ? realTau(job.speed, width * grid.h, width) : undefined;
     // The walls where the surface is (not on the cubes' steps).
     const walls = wallLinks(grid, job.meshes, (i) => solid[i] === 1, (i) => solid[i] === 0);
-    const coarse = solveFlow({ dims: grid.dims, solid, walls, tau0, regular: job.real, progress: job.finer ? (f) => progress(f * 0.4) : progress });
+    // (Real air: the law of the wall where the air stays on the surface - friction as a coarse grid cannot give it; the
+    // plain bounce drags several times too hard - and the plain bounce in the bubbles where it comes off.)
+    const coarse = solveFlow({ dims: grid.dims, solid, walls, tau0, regular: job.real, wallStress: !!job.real, attachedOnly: !!job.real, progress: job.finer ? (f) => progress(f * 0.4) : progress });
     const lines = streamlines(coarse, 9);
     const field: FlowField = { grid, dims: grid.dims, u: coarse.u, solid };
     if (job.finer) {
-      const fine = solveNested({ grid, result: coarse, tau0 }, job.meshes, { regular: job.real, progress: (f) => progress(0.4 + f * 0.6) });
+      const fine = solveNested({ grid, result: coarse, tau0 }, job.meshes, { regular: job.real, wallStress: !!job.real, progress: (f) => progress(0.4 + f * 0.6) });
       const done: AirflowDone = { grid: fine.grid, result: fine.result, lines, field, finer: true, reReal };
       (self as unknown as Worker).postMessage({ done }, [fine.result.u.buffer, fine.result.cp.buffer, coarse.u.buffer]);
       return;

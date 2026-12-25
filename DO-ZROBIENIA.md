@@ -654,8 +654,16 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
       (Re 10 000): −25% / −1% / +12% przy 6 / 10 / 16 komórkach na średnicę. Prawdziwa rura z wlotem i wylotem
       (test w duct.test): −8% przy 8,6 komórki na średnicę i +3% przy 11,4; bez funkcji ścianowej wynik był 5–6 razy
       za duży. W oknie przepływu przez części widać, czy w poprzek otworu jest co najmniej 8 komórek.
-    - tunel wokół brył zostaje bez funkcji ścianowej: na sześcianie podnosiła opór (Cd 1,87 zamiast 1,68), a tam
-      liczy się głównie ciśnienie, nie tarcie. Do zrobienia kiedyś: funkcja ścianowa przy oderwaniu strugi.
+    - [x] tunel wokół brył z funkcją ścianową (26.12, „Prawdziwe powietrze” ją włącza): wcześniejszy wzrost oporu
+      (Cd 1,87 zamiast 1,68) brał się nie z tarcia, tylko z modelu wirów długością mieszania, który zastępował
+      model Smagorinsky’ego w całym tunelu. Teraz prawo ściany działa tylko przy ściankach, a wiry zostają jak bez
+      niego; w pęcherzach oderwania (powietrze przy ściance płynie pod wiatr) zostaje zwykłe odbicie. Sprawdzone
+      (airflow3.test): tarcie płyty (różnica płyty 60 i 30 komórek) 0,156 – między Blasiusem 0,087 a płytą
+      turbulentną 0,202; zwykłe odbicie dawało 0,594, czyli trzy razy za dużo. Sześcian: Cd 1,55 zamiast 1,68
+      (prawdziwy ~1,05 w otwartym powietrzu, więcej przy 11% zasłonięcia tunelu). Kula Re 13 000: 1,06 zamiast 1,11.
+      Gęstsza siatka przy bryłach też z prawem ściany: sześcian 1,57 zamiast 1,89 (siatka 24).
+      Zostaje: przy siatce 40 i gęstszej przy bryłach wynik skacze (1,02 przy 1,22 bez prawa) – na grubych
+      siatkach to wciąż szacunek.
     - Cd sześcianu przy prawdziwym powietrzu 1,67 na siatce 8 sześcianików na bryłę (prawdziwy ~1,05 w otwartej
       przestrzeni, tu 11% tunelu zasłonięte) – na grubej siatce to nadal szacunek.
     - [x] **wirujące łopatki wentylatora – zrobione 25.12**: pole „obroty łopatek” (i kierunek). Łopatki oprócz pchania
