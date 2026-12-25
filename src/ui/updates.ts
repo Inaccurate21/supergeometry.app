@@ -19,6 +19,20 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-26",
+    version: "1.10.47.0",
+    added: [
+      "Surface Structure (Production): 160 patterns to lay on a body or only on the faces picked - knurls, ribs, waves, honeycombs, bricks, weaves, stars, wood, stone, tread plate and more - each with its picture, found by name; depth up to 10 mm, tile size, turn, laid on from the sides, round an axis or round a ball, inverted; shown on the body as it is set, and written into the 3MF and STL files.",
+      "Thin walls: stress analysis as a shell, and air through or round parts with walls thinner than a cell; the load and the flowing lines animated, smoke coloured by speed; air flow also under More on the phone; a fan made of blades (count, angle, width, hub, speed); Insert \u203a Project takes .super.json files.",
+      ".rvt files: stairs, railings, curtain walls, wall joins, wall sweeps and slab edges built when the file has no shapes for them; roofs from a profile; doors and windows cut by their own shapes, in curved walls too.",
+      "Sweep along a guide rail, taper for any shape, a thread on part of a face - in their windows and from .f3d files; export to .x_t and .x_b with colours.",
+    ],
+    fixed: [
+      "Interface size 110% on a tablet: the whole app fits the screen, and the buttons' words are shortened with \u2026 instead of leaving only icons.",
+      "Dragging a sketch point keeps up with the finger again; the inch unit shows as \"in\"; a tool waiting for a face takes the face, not a sketch shape lying on it; Print / Share speaks Polish about fits; a switch in a tool's window keeps its state.",
+    ],
+  },
+  {
     date: "2026-12-24",
     version: "1.10.46.0",
     added: [
