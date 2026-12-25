@@ -629,7 +629,7 @@ const DAMAGED_TEXT = "This step's saved values are damaged or incomplete - open 
 
 /** What a step's numbers are called in its panel (by the step's type and where the number is in it). */
 const NUMBER_NAMES: Record<string, string> = {
-  "fillet.radius": "radius", "fillet.radius2": "end radius", "fillet.setback": "setback",
+  "fillet.radius": "radius", "fillet.radius2": "end radius", "fillet.uneven": "second distance", "fillet.setback": "setback",
   "chamfer.radius": "distance", "chamfer.distance2": "second distance",
   "shell.thickness": "thickness", "thicken.thickness": "thickness", "freeform.thickness": "thickness",
   "hole.diameter": "diameter", "hole.depth": "depth", "hole.headDiameter": "head's diameter", "hole.headDepth": "head's depth",
@@ -3505,7 +3505,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         const NEW = genOf(f) >= 1;
         blendNow = NEW;
         arcsNow = genOf(f) >= 5;
-        const plainAsked = (f.type === "fillet" && !f.g2 && !f.chord && !(f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9)) || (f.type === "chamfer" && !(f.distance2 !== undefined && f.distance2 > 0) && !chamferAngle(f));
+        const plainAsked = (f.type === "fillet" && !f.g2 && !f.chord && !variedFillet(f) && !(f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9)) || (f.type === "chamfer" && !(f.distance2 !== undefined && f.distance2 > 0) && !chamferAngle(f));
         // A plain round on a closed edge - a bore's rim - wider than the flat ring round it nearly all the way round:
         // not asked of the kernel. It has no face there to run the round out on, and asked all the same it broke
         // down (a hinge barrel's bore, 2.4 of wall round it, its rim rounded 2.5). The app's own round is made instead.
@@ -3545,22 +3545,27 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           return body.chamfer((e: Edge) => (edges.some((x) => x.isSame(e)) ? { distances: [r, (d2! * r) / f.radius] as [number, number], selectedFace: (finder) => finder.inList([sideOf(e)]) } : null));
         };
         // Variable fillet: the radius runs evenly from one end of each edge to the other.
-        const r2 = f.type === "fillet" && f.radius2 !== undefined && f.radius2 > 0 && Math.abs(f.radius2 - f.radius) > 1e-9 ? f.radius2 : null;
+        // (Radii in between, or the ends one size and the run between them not: varied too.)
+        const varies = f.type === "fillet" && !!f.mids?.length;
+        const r2 = f.type === "fillet" && f.radius2 !== undefined && f.radius2 > 0 && (varies || Math.abs(f.radius2 - f.radius) > 1e-9) ? f.radius2 : varies ? f.radius : null;
+        // Asymmetric: along one face `radius`, along the other the second distance (Flip: the other way round).
+        const uneven = unevenFillet(f);
+        if (uneven && (r2 || f.chord)) throw new Error("Asymmetric takes one distance along each face - set Size to Radius, or Type to Variable");
         const variable = (r: number) =>
-          body.fillet((e: Edge) => {
+          varies || f.alongRun ? lawFillet(body, edges, radiusLaw(f, r / f.radius), !!f.alongRun) : body.fillet((e: Edge) => {
             if (!edges.some((x) => x.isSame(e))) return null;
             const ends: [number, number] = [r, (r2! * r) / f.radius];
             return f.flip ? [ends[1], ends[0]] : ends;
           });
         if (f.type === "fillet" && f.g2 && (r2 || f.chord)) throw new Error("Smooth (G2) takes one radius - set Type to Constant and Size to Radius");
         const edge = (r: number) =>
-          f.type === "fillet" && f.g2 ? g2Fillet(body, edges, r) : f.type === "fillet" ? (f.chord ? chordFillet(body, edges, r, r2 ? (r2 * r) / f.radius : r, !!f.flip) : r2 ? variable(r) : body.fillet(r, (finder) => finder.inList(edges))) : da ? distanceAngle(r) : d2 ? twoDistance(r) : body.chamfer(r, (finder) => finder.inList(edges));
+          f.type === "fillet" && f.g2 ? g2Fillet(body, edges, r, uneven && (uneven * r) / f.radius, !!f.flip) : uneven ? flatSplinesPlain(blendFillet(body, edges, r, false, false, { other: (uneven * r) / f.radius, flip: !!f.flip })) : f.type === "fillet" ? (f.chord ? chordFillet(body, edges, r, r2 ? (r2 * r) / f.radius : r, !!f.flip) : r2 ? variable(r) : body.fillet(r, (finder) => finder.inList(edges))) : da ? distanceAngle(r) : d2 ? twoDistance(r) : body.chamfer(r, (finder) => finder.inList(edges));
         // What any round or bevel must be, whoever made it (the kernel, the app's own exact one, one edge after
         // another): a sound solid in one piece, and - on outside corners - no bigger than the body it was made on
         // (on inside corners, no smaller). The kernel can hand back, without a word, a shape that is none of these
         // on a body whose faces were pulled about: a round that took nearly three times what it should and was
         // not closed, a bevel that added an eighth of the body. Such a result is not taken; the next way is tried.
-        const plainKind = (f.type === "fillet" && !f.g2 && !r2 && !f.chord) || (f.type === "chamfer" && !d2 && !da);
+        const plainKind = (f.type === "fillet" && !f.g2 && !r2 && !f.chord && !uneven) || (f.type === "chamfer" && !d2 && !da);
         const turns = plainKind ? edges.map((e) => edgeTurn(body, e)) : [];
         const allOut = turns.length > 0 && turns.every((k) => k === 1);
         const allIn = turns.length > 0 && turns.every((k) => k === -1);
@@ -3694,7 +3699,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
         // folds among them - the kernel builds no corner there or one with gaps, and edge by edge the rounds run
         // past each other in fins): the whole body rounded at once, as a ball rolling over it leaves it.
         const flatWhole = (): Shape3D | null => {
-          if (f.type !== "fillet" || f.g2 || r2 || f.chord || (f.setback ?? 0) > 0) return null;
+          if (f.type !== "fillet" || f.g2 || r2 || uneven || f.chord || (f.setback ?? 0) > 0) return null;
           if (!body.faces.every((fc) => fc.geomType === "PLANE") || !body.edges.every((e) => pickedAll.some((x) => x.isSame(e)))) return null;
           try {
             const all = flatSplinesPlain(roundFlatBody(body, f.radius));
@@ -3722,7 +3727,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
             return null;
           }
         };
-        if (result && ((f.type === "fillet" && !f.g2 && !r2 && !f.chord) || (f.type === "chamfer" && !d2))) {
+        if (result && ((f.type === "fillet" && !f.g2 && !r2 && !f.chord && !uneven) || (f.type === "chamfer" && !d2))) {
           const slack = sizeOf(body) * 1e-4;
           const was = looseness(result);
           if (was > Math.max(slack, looseness(body) * 1.05)) {
@@ -4000,7 +4005,7 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
           } catch (err) {
             if (isFault(err)) throw err;
           }
-        if (result && f.type === "fillet" && !f.g2 && (f.setback ?? 0) > 0) result = setbackCorners(result, edges, f.setback!, f.radius * Math.max(1, r2 ? r2 / f.radius : 1));
+        if (result && f.type === "fillet" && !f.g2 && (f.setback ?? 0) > 0) result = setbackCorners(result, edges, f.setback!, Math.max(f.radius, r2 ?? 0, ...(f.mids ?? []).map((m) => m.radius)));
         if (!result) {
           const what = f.type === "fillet" ? "radius" : "distance";
           // No corner there at all: the faces either side run smoothly into each other (the lines between a
@@ -17851,13 +17856,131 @@ function flatSplinesPlain(body: Shape3D): Shape3D {
  * or, in an inside corner, added) and full circular edges between a flat face
  * and a cylinder (the same section spun round the axis).
  */
-function g2Fillet(body: Shape3D, edges: Edge[], r: number): Shape3D {
-  const out = blendFillet(body, edges, r, true);
+function g2Fillet(body: Shape3D, edges: Edge[], r: number, other: number | null = null, flip = false): Shape3D {
+  const out = blendFillet(body, edges, r, true, false, other ? { other, flip } : undefined);
   // Not taken with edges pinched that the body did not have: a sound-looking solid that is not one. (A block with a
   // pocket, every edge rounded Smooth 2: some outside cuts found nothing to cut after the fills, and the body was
   // kept with five pinched edges and no word.)
   if (pinchedEdges(out) > pinchedEdges(body)) throw new Error("Smooth can't round these edges together at this size: the rounds meet in a pinch - try another size, or set Blend to Round");
   return out;
+}
+
+/** Fillet, Asymmetric: the distance along the second face, or null (one radius). */
+function unevenFillet(f: Extract<Feature, { type: "fillet" | "chamfer" }>): number | null {
+  return f.type === "fillet" && f.uneven !== undefined && f.uneven > 0 && Math.abs(f.uneven - f.radius) > 1e-9 ? f.uneven : null;
+}
+
+/** A fillet that is not one radius all along and alike on both faces. */
+function variedFillet(f: Extract<Feature, { type: "fillet" | "chamfer" }>): boolean {
+  return f.type === "fillet" && (!!f.mids?.length || unevenFillet(f) !== null);
+}
+
+/** Fillet, Variable: its radii with their places (0 to 1 from the start), each `k` times its size. */
+function radiusLaw(f: Extract<Feature, { type: "fillet" | "chamfer" }>, k: number): { u: number; r: number }[] {
+  const mids = (f.mids ?? []).map((m) => ({ u: m.at / 100, r: m.radius }));
+  for (const m of mids) {
+    if (!(m.u > 0 && m.u < 1)) throw new Error("A radius in between needs a place between 0 and 100% of the edge");
+    if (!(m.r > 0)) throw new Error("The radius must be more than 0");
+  }
+  mids.sort((a, b) => a.u - b.u);
+  if (mids.some((m, i) => i && m.u - mids[i - 1].u < 1e-4)) throw new Error("Two of the radii are at the same place along the edge");
+  const law = [{ u: 0, r: f.radius }, ...mids, { u: 1, r: f.radius2 ?? f.radius }].map((x) => ({ u: x.u, r: x.r * k }));
+  return f.flip ? law.map((x) => ({ u: 1 - x.u, r: x.r })).reverse() : law;
+}
+
+/**
+ * A fillet whose radius goes through the sizes of `law`, easing from one to the next: along each edge from its one
+ * end to the other - or, `run`, along each whole run of edges that go on from each other end to end.
+ */
+function lawFillet(body: Shape3D, edges: Edge[], law: { u: number; r: number }[], run: boolean): Shape3D {
+  const oc = getOC();
+  const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
+  // (Between two of the sizes, not the kernel's own curve through them, which can swing past them: a cubic from each
+  // to the next that never does. Two sizes only: evenly from one to the other.)
+  const n = law.length;
+  const slope: number[] = [];
+  const h = (i: number) => law[i + 1].u - law[i].u;
+  const s = (i: number) => (law[i + 1].r - law[i].r) / h(i);
+  for (let i = 0; i < n; i++)
+    slope.push(i === 0 ? s(0) : i === n - 1 ? s(n - 2) : s(i - 1) * s(i) <= 0 ? 0 : (3 * (h(i - 1) + h(i))) / ((2 * h(i) + h(i - 1)) / s(i - 1) + (h(i) + 2 * h(i - 1)) / s(i)));
+  const at = (u: number): number => {
+    let i = 0;
+    while (i < n - 2 && u > law[i + 1].u) i++;
+    const t = (u - law[i].u) / h(i);
+    const [a, b] = [law[i], law[i + 1]];
+    return (1 + 2 * t) * (1 - t) ** 2 * a.r + t * (1 - t) ** 2 * h(i) * slope[i] + t * t * (3 - 2 * t) * b.r + t * t * (t - 1) * h(i) * slope[i + 1];
+  };
+  // Each edge's stretch of the law: the whole of it, or its part of the run it is in.
+  const part = edges.map(() => [0, 1] as [number, number]);
+  if (run) {
+    const ends = edges.map((e) => [P(e.startPoint), P(e.endPoint)]);
+    const tol = Math.max(1e-6, sizeOf(body) * 1e-7);
+    const left = new Set(edges.keys());
+    while (left.size) {
+      const first = [...left][0];
+      left.delete(first);
+      // (Walked on from both ends of the first; `back`: the edge runs against the run.)
+      const chain: { i: number; back: boolean }[] = [{ i: first, back: false }];
+      for (const forward of [true, false])
+        for (;;) {
+          const k = forward ? chain[chain.length - 1] : chain[0];
+          const p = ends[k.i][forward !== k.back ? 1 : 0];
+          const next = [...left].find((j) => ends[j].some((q) => dist(p, q) < tol));
+          if (next === undefined) break;
+          left.delete(next);
+          const back = forward ? dist(ends[next][0], p) >= tol : dist(ends[next][1], p) >= tol;
+          if (forward) chain.push({ i: next, back });
+          else chain.unshift({ i: next, back });
+        }
+      const total = chain.reduce((sum, c) => sum + edges[c.i].length, 0);
+      let so = 0;
+      for (const c of chain) {
+        const to = so + edges[c.i].length / total;
+        part[c.i] = c.back ? [to, so] : [so, to];
+        so = to;
+      }
+    }
+  }
+  const builder = new oc.BRepFilletAPI_MakeFillet(body.wrapped, oc.ChFi3d_FilletShape.ChFi3d_Rational);
+  try {
+    edges.forEach((e, i) => {
+      const [u0, u1] = part[i];
+      const N = 17;
+      const table = new oc.NCollection_Array1_gp_Pnt2d(1, N);
+      for (let k = 0; k < N; k++) {
+        const q = new oc.gp_Pnt2d(k / (N - 1), at(u0 + ((u1 - u0) * k) / (N - 1)));
+        table.SetValue(k + 1, q);
+        q.delete();
+      }
+      builder.Add(table, e.wrapped);
+      table.delete();
+    });
+    return cast(builder.Shape()) as Shape3D;
+  } finally {
+    builder.delete();
+  }
+}
+
+/** The curve from A to B that leaves each along its line to O: a round seen from a slant (A and B as far from O: a circle's arc, `w` the sine of half the corner). */
+function slantArc(A: Vec3, O: Vec3, B: Vec3, w: number): Edge {
+  const oc = getOC();
+  const poles = new oc.NCollection_Array1_gp_Pnt(1, 3);
+  const weights = new oc.NCollection_Array1_double(1, 3);
+  [A, O, B].forEach((p, i) => {
+    const q = new oc.gp_Pnt(p[0], p[1], p[2]);
+    poles.SetValue(i + 1, q);
+    q.delete();
+    weights.SetValue(i + 1, i === 1 ? w : 1);
+  });
+  const curve = new oc.Geom_BezierCurve(poles, weights);
+  const make = new oc.BRepBuilderAPI_MakeEdge(curve);
+  try {
+    return cast(make.Edge()) as Edge;
+  } finally {
+    make.delete();
+    poles.delete();
+    weights.delete();
+  }
 }
 
 /**
@@ -17867,7 +17990,7 @@ function g2Fillet(body: Shape3D, edges: Edge[], r: number): Shape3D {
  * whatever it runs into: a round too big for the face beside it cuts on
  * through that face's far edge, still exactly round (overflow, keep surface).
  */
-function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, bevel = false): Shape3D {
+function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, bevel = false, uneven?: { other: number; flip: boolean }): Shape3D {
   const P = (v: { toTuple(): number[] }) => v.toTuple() as Vec3;
   // (Arcs taken already as part of a whole circle, see below.)
   const taken = new Set<Edge>();
@@ -17970,7 +18093,7 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, b
         pre = cornerAt(at, norm(P(e.tangentAt(0)))) ? Math.min(room, spare) : 0;
         post = cornerAt(P(e.endPoint), norm(P(e.tangentAt(1)))) ? Math.min(room, spare) : 0;
       } else throw new Error("unsupported edge");
-    } else throw new Error(smooth ? "Smooth (G2) works on straight edges between flat faces and on the round edges of cylinders - set Blend to Round for this edge" : "unsupported edge");
+    } else throw new Error(uneven && !smooth ? "Asymmetric works on straight edges between flat faces and on the round edges of cylinders - set Type to Constant or Variable for this edge" : smooth ? "Smooth (G2) works on straight edges between flat faces and on the round edges of cylinders - set Blend to Round for this edge" : "unsupported edge");
     const probe = Math.max(1e-4, r * 1e-3);
     // (Asked at the edge's middle: at an end that is a wall's corner, a step either way is still on the face's rim.)
     const from = axis ? at : add(at, scale(t, length / 2));
@@ -17991,20 +18114,24 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, b
     const phi = Math.acos(cosA);
     if (phi > Math.PI - 1e-3) throw new Error("The faces meet almost flat there: there's no corner to blend");
     // (A bevel: its distance along each face. A round: where it leaves the faces.)
-    const d = bevel ? r : r / Math.tan(phi / 2);
+    // (Asymmetric: its two distances, one along each face; `d` the longer of them.)
+    const [dA, dB] = uneven ? (uneven.flip ? [uneven.other, r] : [r, uneven.other]) : Array<number>(2).fill(bevel ? r : r / Math.tan(phi / 2));
+    const d = Math.max(dA, dB);
     // The corner's section, pushed past the faces on the side away from the blend (no faces lying on faces).
     const back = convex ? 1 : -1;
     const ext = axis ? 0 : Math.max(d, length * 0.02);
     const O = sub(at, scale(t, ext));
-    const A = add(O, scale(u1, d));
-    const B = add(O, scale(u2, d));
+    const A = add(O, scale(u1, dA));
+    const B = add(O, scale(u2, dB));
     // The round's middle: on the bisector, a radius short of its centre.
     const bis = norm(add(u1, u2));
     const mkCurve = () =>
       bevel
         ? makeLine(A, B)
         : smooth
-        ? makeBezierCurve([A, add(O, scale(u1, 0.7 * d)), add(O, scale(u1, 0.4 * d)), add(O, scale(u2, 0.4 * d)), add(O, scale(u2, 0.7 * d)), B])
+        ? makeBezierCurve([A, add(O, scale(u1, 0.7 * dA)), add(O, scale(u1, 0.4 * dA)), add(O, scale(u2, 0.4 * dB)), add(O, scale(u2, 0.7 * dB)), B])
+        : uneven
+        ? slantArc(A, O, B, Math.sin(phi / 2))
         : makeThreePointArc(A, add(O, scale(bis, r / Math.sin(phi / 2) - r)), B);
     const curve = mkCurve();
     // (Round a circle, not pushed as far as the axis: a section that crosses it cannot be spun round it - a bore of
@@ -18088,9 +18215,9 @@ function blendFillet(body: Shape3D, edges: Edge[], r: number, smooth: boolean, b
     // (An outside corner's cut, whole or fitted to its corners: a point just inside the old edge, which it takes away
     // - looked for again after the cuts, see below. Only the whole ones were: a slot's two upright edges at its
     // mouth, every edge of the block picked, Smooth 2, stayed sharp from end to end with no word.)
-    const again = piece ? add(add(at, scale(t, length / 2)), scale(add(u1, u2), 0.05 * d)) : undefined;
+    const again = piece ? add(add(at, scale(t, length / 2)), add(scale(u1, 0.05 * dA), scale(u2, 0.05 * dB))) : undefined;
     // (A straight inside edge's fill: a point just off the old corner, in the room the fill takes up.)
-    const filled = !convex && !axis ? add(add(at, scale(t, length / 2)), scale(add(u1, u2), 0.05 * d)) : undefined;
+    const filled = !convex && !axis ? add(add(at, scale(t, length / 2)), add(scale(u1, 0.05 * dA), scale(u2, 0.05 * dB))) : undefined;
     made.push({ tool: piece ?? (convex ? sparing(tool, held, body, r) : (fill ?? held())), convex, along: axis ? null : t, again, filled });
   }
   // Two rounds side by side that run into each other along their length (both

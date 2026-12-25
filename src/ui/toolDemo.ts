@@ -1070,6 +1070,30 @@ export const DEMOS: Record<string, Demo> = {
     const k = a2 ? span(t, 0.6, 0.82) : 0;
     if (k > 0) s.line([-14 - 8 * k, -9 - 5.1 * k, 10], [14 + 8 * k, 9 + 5.1 * k, 10], BLUE, true, 2.6, 6);
   },
+  filletUneven: (t, s) => {
+    // Asymmetric: the round leaves the top face one distance from the edge and the side another. Flip sides swaps them.
+    ground(s);
+    const h = new Hand(s, t);
+    say(s, t, 0, "Asymmetric: a distance of its own along each face...");
+    say(s, t, 0.45, "...a flat round or a steep one. Flip sides swaps the two.");
+    const picked = h.tap(0.04, 0.16, [15, 0, 16]);
+    const k = picked ? span(t, 0.2, 0.5) : 0;
+    const flip = t > 0.74;
+    h.tap(0.68, 0.76, [-6, 14, 2]);
+    h.away(0.84);
+    const [a, b] = [lerp(5, 14, k), 5];
+    const [top, side] = flip ? [b, a] : [a, b];
+    const arc: [number, number][] = [];
+    for (let i = 0; i <= 12; i++) {
+      const w = ((i / 12) * Math.PI) / 2;
+      arc.push([30 - top + top * Math.sin(w), 16 - side + side * Math.cos(w)]);
+    }
+    const prof: [number, number][] = picked ? [[0, 0], [30, 0], ...arc.reverse(), [0, 16]] : [[0, 0], [30, 0], [30, 16], [0, 16]];
+    s.prism(prof.map(([x, z]) => [x - 15, -14, z] as V), [0, 28, 0], GREY);
+    if (!picked) return;
+    s.text([15 - top / 2, 0, 23], `${top.toFixed(1)}`, flip ? GREY : ADD);
+    s.text([22, 6, 16 - side / 2], `${side.toFixed(1)}`, flip ? ADD : GREY);
+  },
   chamferAngle: (t, s) => {
     // Distance and angle: one leg the distance along the first face, the bevel leaning at the angle from it -
     // the other leg follows (distance·tan angle on a square corner). Flip sides swaps the faces.

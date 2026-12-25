@@ -461,13 +461,22 @@ export interface EdgeFeature extends FeatureBase {
   radius: number;
   /** Chamfer, Two-Distance: the second distance (along the other face); missing: equal distances. */
   distance2?: number;
+  /**
+   * Fillet, Asymmetric: the round leaves one face `radius` from the edge and the other this far from it (missing: alike).
+   * (Not `distance2`: old projects have rounds that kept a bevel's second distance, which did nothing.)
+   */
+  uneven?: number;
   /** Chamfer, Distance and Angle: the bevel's angle (degrees) from the first face; the distance runs along that face. */
   angle?: number;
   /** Chamfer, Two-Distance: the first distance goes along the other face of each edge.
-   *  Fillet, Variable: the start and end radii swap ends. */
+   *  Fillet, Variable: the start and end radii swap ends. Asymmetric: as the chamfer's two distances. */
   flip?: boolean;
   /** Fillet, Variable: the radius at each edge's other end (it runs evenly from radius to this); missing: one radius. */
   radius2?: number;
+  /** Fillet, Variable: radii at places between the two ends (`at`: % of the way from the `radius` end); it eases from one to the next. */
+  mids?: { at: number; radius: number }[];
+  /** Fillet, Variable: the radii run along the whole run of edges that go on from each other, not along each edge alone. */
+  alongRun?: boolean;
   /** Fillet: the sizes are chord widths (straight across the round, face to face), not radii. */
   chord?: boolean;
   /** Fillet: a smooth (G2) blend, its bend easing in from flat at both faces, not a circular round. */

@@ -80,6 +80,23 @@ await built("a chamfer of a distance and an angle, 3 mm at 30°", [base], [block
   // The corner a round of r leaves out: (1 - π/4) r² across; r running evenly from 2 to 4 along 40 mm.
   const c = 1 - Math.PI / 4;
   await built("a round of 2 mm growing to 4 along the edge", [base], [block, step(2, "FilletFeature", { edgeSets: [{ _type: "VariableRadiusFilletEdgeSet", startRadius: V(0.2), endRadius: V(0.4), edges: [E] }] })], [B - (c * 40 * (4 + 8 + 16)) / 3]);
+  {
+    // 2, 5 in the middle and 4 at the end: from each to the next by a cubic, its slopes at the three 6, 0 and -2 a half
+    // (the middle one the highest: level there). The square of each half's radius summed by hand (h = 1/2).
+    const half = (a: number, b: number, sa: number, sb: number) => {
+      let sum = 0;
+      const N = 400;
+      for (let k = 0; k <= N; k++) {
+        const t = k / N;
+        const r = (1 + 2 * t) * (1 - t) ** 2 * a + t * (1 - t) ** 2 * sa + t * t * (3 - 2 * t) * b + t * t * (t - 1) * sb;
+        sum += ((k === 0 || k === N ? 1 : k % 2 ? 4 : 2) * r * r) / (3 * N) / 2;
+      }
+      return sum;
+    };
+    const sq = half(2, 5, 3, 0) + half(5, 4, 0, -1);
+    await built("a round of 2 mm growing to 5 in the middle, 4 at the end", [base], [block, step(2, "FilletFeature", { edgeSets: [{ _type: "VariableRadiusFilletEdgeSet", startRadius: V(0.2), endRadius: V(0.4), midRadii: [V(0.5)], midPositions: [V(0.5)], edges: [E] }] })], [B - c * 40 * sq]);
+  }
+  await built("an asymmetric round, 3 mm along one face and 5 along the other", [base], [block, step(2, "FilletFeature", { edgeSets: [{ _type: "AsymmetricFilletEdgeSet", offsetOne: V(0.3), offsetTwo: V(0.5), edges: [E] }] })], [B - c * 15 * 40]);
   await built("a round given by its chord, 3 mm across: r = 3/√2", [base], [block, step(2, "FilletFeature", { edgeSets: [{ _type: "ChordLengthFilletEdgeSet", chordLength: V(0.3), edges: [E] }] })], [B - c * 4.5 * 40]);
   await built("the top's four edges, named by the face", [base], [block, step(2, "ChamferFeature", { chamferType: "EqualDistanceChamferType", edgeSets: [{ distance: V(0.2), edges: [face([1, 1, 2], [0, 0, 1])] }] })], [22 * 0 + 1200 * 18 + (2 / 6) * (1200 + 4 * 38 * 28 + 36 * 26)]);
   await built("a full round over a rib 10 wide", [rect(0, 0, 0, 4, 1)], [extrude(1, 0, RECT, "NewBody", dist(2)), step(2, "FilletFeature", { edgeSets: [{ _type: "FullRoundFilletEdgeSet", edges: [face([1, 0.5, 2], [0, 0, 1])] }] })], [8000 - c * 2 * 25 * 40]);

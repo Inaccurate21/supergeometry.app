@@ -860,7 +860,8 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
     // The other kind's own sizes go with it (a bevel kept a round's end radius, chord, smooth blend and corner
     // setback, and a round a bevel's second distance, saved with the step though they did nothing).
     const f = this.feature;
-    const theirs = kind === "chamfer" ? (["radius2", "chord", "g2", "full", "setback"] as const) : (["distance2", "angle"] as const);
+    const theirs = kind === "chamfer" ? (["radius2", "mids", "alongRun", "uneven", "chord", "g2", "full", "setback"] as const) : (["distance2", "angle"] as const);
+    if (kind === "chamfer") this.dropMids();
     for (const k of theirs) (delete f[k], this.setExpr(k, null));
     this.render();
     this.update();
@@ -895,10 +896,11 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
     // Fillet: one radius, or one that runs from a start radius to an end one.
     // Chamfer: the same distance along both faces, or a different one along each.
     const fillet = f.type === "fillet";
-    const two = fillet ? f.radius2 !== undefined : f.distance2 !== undefined;
+    const uneven = fillet && f.uneven !== undefined;
+    const two = fillet ? f.radius2 !== undefined || !!f.mids?.length : f.distance2 !== undefined;
     const angled = !fillet && f.angle !== undefined;
     const word = f.chord ? "width" : "radius";
-    const size = this.num(fillet ? (two ? `Start ${word}` : f.chord ? "Width" : "Radius") : two ? "Distance 1" : "Distance", "radius", "length", { min: 0.0001, onInput: (v) => this.setRadius(v), inBox: true });
+    const size = this.num(uneven ? "Distance 1" : fillet ? (two ? `Start ${word}` : f.chord ? "Width" : "Radius") : two ? "Distance 1" : "Distance", "radius", "length", { min: 0.0001, onInput: (v) => this.setRadius(v), inBox: true });
     // Fillet size: the radius, or the chord - straight across the round, face to face.
     // Round (circular) or Smooth (G2: the bend eases in from the faces).
     const blend: PanelItem = {
@@ -914,7 +916,7 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
         f.g2 = id === "g2" || undefined;
         f.full = id === "full" || undefined;
         // (A formula for the end radius goes too: kept, it put the end radius back at the next change.)
-        if (f.g2 || f.full) ((f.radius2 = undefined), (f.chord = undefined), (f.flip = undefined), (f.setback = undefined), this.setExpr("radius2", null));
+        if (f.g2 || f.full) ((f.radius2 = undefined), (f.uneven = undefined), this.dropMids(), (f.chord = undefined), (f.flip = undefined), (f.setback = undefined), this.setExpr("radius2", null), this.setExpr("uneven", null));
         if (f.full) this.app.ui.toast("Full round: tap the face to round away (a rib's top) - its radius is half the width between its sides");
         this.render();
         this.update();
@@ -942,11 +944,14 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
             label: "Size",
             options: [
               { id: "radius", label: "Radius" },
-              { id: "chord", label: "Chord width" },
+              // (Asymmetric has a distance along each face: no one width across.)
+              ...(uneven ? [] : [{ id: "chord", label: "Chord width" }]),
             ],
             value: f.chord ? "chord" : "radius",
             onChange: (id) => {
               f.chord = id === "chord" || undefined;
+              // (Widths run evenly from end to end: the radii in between go.)
+              if (f.chord) this.dropMids();
               this.render();
               this.update();
             },
@@ -961,15 +966,21 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
           ? [
               { id: "equal", label: "Constant" },
               { id: "two", label: "Variable" },
+              { id: "uneven", label: "Asymmetric", demo: "filletUneven" },
             ]
           : [
               { id: "equal", label: "Equal distance" },
               { id: "two", label: "Two distances" },
               { id: "angle", label: "Distance and angle", demo: "chamferAngle" },
             ],
-        value: angled ? "angle" : two ? "two" : "equal",
+        value: angled ? "angle" : uneven ? "uneven" : two ? "two" : "equal",
         onChange: (id) => {
-          if (id === "angle") {
+          if (fillet && id !== "two") (f.radius2 = undefined), this.dropMids(), this.setExpr("radius2", null);
+          if (fillet && id !== "uneven") (f.uneven = undefined), this.setExpr("uneven", null);
+          if (id === "uneven") {
+            f.uneven = f.uneven ?? roundSig(f.radius / 2);
+            f.chord = undefined;
+          } else if (id === "angle") {
             f.distance2 = undefined;
             f.angle = f.angle ?? 30;
           } else if (id === "two") {
@@ -998,6 +1009,13 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
             { type: "button" as const, label: "Flip sides", icon: "flip" as const, onClick: () => ((f.flip = !f.flip || undefined), this.update()) },
           ]
         : []),
+      ...(uneven
+        ? [
+            this.num("Distance 2", "uneven", "length", { min: 0.0001 }),
+            { type: "button" as const, label: "Flip sides", icon: "flip" as const, onClick: () => ((f.flip = !f.flip || undefined), this.update()) },
+          ]
+        : []),
+      ...(two && fillet && !f.chord ? this.midItems() : []),
       ...(two
         ? [
             fillet ? this.num(`End ${word}`, "radius2", "length", { min: 0.0001 }) : this.num("Distance 2", "distance2", "length", { min: 0.0001 }),
@@ -1008,6 +1026,50 @@ export class EdgeOp extends FeatureOp<EdgeFeature> {
       ...(fillet && ((f.edges?.length ?? 0) >= 3 || (f.setback ?? 0) > 0) ? [this.num("Corner setback", "setback", "length", { min: 0 })] : []),
       faceTap,
     ];
+  }
+
+  /** Variable: the radii between the two ends, each with its place along the edge, and buttons to put one in or take one out. */
+  private midItems(): PanelItem[] {
+    const f = this.feature;
+    const mids = f.mids ?? [];
+    return [
+      ...mids.flatMap((_, i) => [
+        this.num(`Place ${i + 1} (% of the edge)`, `mids.${i}.at`, "number", { min: 0.01 }),
+        this.num(`Radius at place ${i + 1}`, `mids.${i}.radius`, "length", { min: 0.0001 }),
+      ]),
+      { type: "button" as const, label: "Add a radius in between", icon: "plus" as const, onClick: () => this.addMid() },
+      ...(mids.length ? [{ type: "button" as const, label: "Remove the last one in between", icon: "trash" as const, onClick: () => this.dropMid() }] : []),
+    ];
+  }
+
+  /** One more radius, in the middle of the widest stretch without one, as big as the round is there now. */
+  private addMid(): void {
+    const f = this.feature;
+    f.radius2 = f.radius2 ?? f.radius;
+    const all = [{ at: 0, radius: f.radius }, ...(f.mids ?? []), { at: 100, radius: f.radius2 }].sort((a, b) => a.at - b.at);
+    let k = 0;
+    for (let i = 1; i < all.length - 1; i++) if (all[i + 1].at - all[i].at > all[k + 1].at - all[k].at + 1e-9) k = i;
+    f.mids = [...(f.mids ?? []), { at: roundSig((all[k].at + all[k + 1].at) / 2), radius: roundSig((all[k].radius + all[k + 1].radius) / 2) }];
+    this.render();
+    this.update();
+  }
+
+  private dropMid(): void {
+    const f = this.feature;
+    const i = (f.mids?.length ?? 0) - 1;
+    if (i < 0) return;
+    this.setExpr(`mids.${i}.at`, null);
+    this.setExpr(`mids.${i}.radius`, null);
+    f.mids = i ? f.mids!.slice(0, i) : undefined;
+    this.render();
+    this.update();
+  }
+
+  private dropMids(): void {
+    const f = this.feature;
+    for (let i = 0; i < (f.mids?.length ?? 0); i++) this.setExpr(`mids.${i}.at`, null), this.setExpr(`mids.${i}.radius`, null);
+    f.mids = undefined;
+    f.alongRun = undefined;
   }
 
   /** The size, typed right at the edge (past the dot). */

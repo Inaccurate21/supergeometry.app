@@ -597,7 +597,7 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
     }
     if (type === "FilletFeature" || type === "ChamferFeature") {
       const fillet = type === "FilletFeature";
-      type EdgeSetJson = { _type?: string; radius?: F3dParam; startRadius?: F3dParam; endRadius?: F3dParam; midRadii?: unknown[]; chordLength?: F3dParam; distance?: F3dParam; distanceOne?: F3dParam; distanceTwo?: F3dParam; angle?: F3dParam; isFlipped?: boolean; continuity?: string; edges?: F3dEdgeJson[] };
+      type EdgeSetJson = { _type?: string; radius?: F3dParam; startRadius?: F3dParam; endRadius?: F3dParam; midRadii?: F3dParam[]; midPositions?: F3dParam[]; offsetOne?: F3dParam; offsetTwo?: F3dParam; chordLength?: F3dParam; distance?: F3dParam; distanceOne?: F3dParam; distanceTwo?: F3dParam; angle?: F3dParam; isFlipped?: boolean; continuity?: string; edges?: F3dEdgeJson[] };
       const sets = (d.edgeSets as EdgeSetJson[] | undefined) ?? [];
       if (!bodies.length) return { refused: `${name}: which body it is on` };
       if (!sets.length) return { refused: `${name}: its edges` };
@@ -610,12 +610,21 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
         const refs = set.edges ?? [];
         if (kind === "ConstantRadiusFilletEdgeSet") p = param(set.radius);
         else if (kind === "ChordLengthFilletEdgeSet") (p = param(set.chordLength)), (more2 = { chord: true });
-        else if (kind === "VariableRadiusFilletEdgeSet" && !set.midRadii?.length) {
+        else if (kind === "VariableRadiusFilletEdgeSet") {
           // (From one end of the edge to the other: which end the first radius is at, the file's way along the edge.)
           p = param(set.startRadius);
           const r2 = mm(set.endRadius);
           if (!(r2 >= 0)) return { refused: `${name}: its size` };
-          more2 = { radius2: r2, ...(pick(2) ? { flip: true } : {}) };
+          // (Radii in between, each at its share of the way.)
+          const mids = (set.midRadii ?? []).map((v, i) => ({ at: Number(set.midPositions?.[i]?.value ?? NaN) * 100, radius: mm(v) }));
+          if (mids.some((m) => !(m.at > 0 && m.at < 100 && m.radius > 0))) return { refused: `${name}: its size` };
+          more2 = { radius2: r2, ...(mids.length ? { mids } : {}), ...(pick(2) ? { flip: true } : {}) };
+        } else if (kind === "AsymmetricFilletEdgeSet") {
+          // (Which of the two faces the first is along: the file's way of telling them, so both are tried.)
+          p = param(set.offsetOne);
+          const d2 = mm(set.offsetTwo);
+          if (!(d2 > 0)) return { refused: `${name}: its size` };
+          more2 = { uneven: d2, ...(!!set.isFlipped !== !!pick(2) ? { flip: true } : {}) };
         } else if (kind === "FullRoundFilletEdgeSet" && refs.length === 1 && refs[0].kind === "face") {
           // The face rounded away whole: between two of its edges across from each other - the longer two, or the others.
           const all = await edgesOf(refs);
@@ -644,6 +653,8 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
         const edges = await edgesOf(refs);
         if ("refused" in edges) return { refused: `${name}: ${edges.refused}` };
         if (!edges.length) return { refused: `${name}: its edges` };
+        // (Several edges: the radii run along the whole run of them.)
+        if (more2.radius2 !== undefined && edges.length > 1) more2.alongRun = true;
         const expr = formulaOf(p, known);
         if (expr) exprs.push(expr);
         out.push({ at: (st.index ?? Infinity) + k / 100, f: { id: newId(fillet ? "fillet" : "chamfer"), name: sets.length > 1 ? `${name} ${k + 1}` : name, type: fillet ? "fillet" : "chamfer", edges, radius, ...more2, ...(expr ? { exprs: { radius: expr } } : {}) } as Feature });
