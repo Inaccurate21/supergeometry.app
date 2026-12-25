@@ -5,7 +5,7 @@ import { AutoSizes } from "./ui/autoSizes";
 import { installScaleBar } from "./view/scaleBar";
 import { attachLoupe } from "./ui/loupe";
 import { eachFileName, exportBodies, exportName, fileNameOf, projectFileName, projectNameOf } from "./doc/exportName";
-import { bodyMass } from "./bim/materials";
+import { bodyMass, materialOf } from "./bim/materials";
 import { nameProblem, renameVariable, withoutVariables } from "./doc/renameVariable";
 import { isTouchDevice } from "./device";
 import { circleAxis, edgeAxis } from "./tools/slots";
@@ -3888,6 +3888,7 @@ export class App implements AppContext {
     item("m-paste", () => this.paste());
     item("m-stl", () => void this.export("stl"));
     item("m-step", () => void this.export("step"));
+    item("m-ifc", () => void this.exportIFC());
     item("m-xt", () => void this.export("x_t"));
     item("m-xb", () => void this.export("x_b"));
     item("m-3mf", () => void this.export3mf());
@@ -5274,8 +5275,8 @@ export class App implements AppContext {
   }
 
   /** The bodies to export (chosen, else shown) with their fine meshes - for GLB. */
-  private async fineMeshes(ids: string[]): Promise<{ id: string; name: string; positions: Float32Array; indices: Uint32Array; color?: string; opacity?: number }[]> {
-    const fine = JSON.parse(await (await this.kernel.export(this.store.doc.features, "mesh", ids)).text()) as { id: string; positions: number[]; indices: number[] }[];
+  private async fineMeshes(ids: string[], how: "mesh" | "facets" = "mesh"): Promise<{ id: string; name: string; positions: Float32Array; indices: Uint32Array; color?: string; opacity?: number }[]> {
+    const fine = JSON.parse(await (await this.kernel.export(this.store.doc.features, how, ids)).text()) as { id: string; positions: number[]; indices: number[] }[];
     const names = this.store.doc.names ?? {};
     return ids.flatMap((id) => {
       const b = this.result?.bodies.find((x) => x.id === id);
@@ -5491,6 +5492,25 @@ export class App implements AppContext {
       const groups = folders.filter((f) => used.has(f.id)).map((f) => ({ id: f.id, name: f.name, parent: f.parent && byId.has(f.parent) ? f.parent : undefined }));
       const bytes = fbx((await this.fineMeshes(ids)).map((m) => ({ ...m, name: tr(m.name), group: groupOf(m.id) })), groups);
       await this.deliver(new Blob([bytes as BlobPart], { type: "application/octet-stream" }), `${this.exportName(ids)}.fbx`, how);
+    } catch (err) {
+      this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
+    } finally {
+      this.ui.setStatus(null);
+    }
+  }
+
+  /** IFC (io/ifcWrite.ts): the bodies as elements of a building model, for Revit and other building programs. */
+  async exportIFC(how: Delivery = "download"): Promise<void> {
+    const ids = this.exportIds();
+    if (!ids.length) return this.ui.toast("Nothing to export");
+    try {
+      this.ui.setStatus(tr("Exporting {0}…").replace("{0}", "IFC"));
+      const { ifcFile } = await import("./io/ifcWrite");
+      const bodies = (await this.fineMeshes(ids, "facets")).map((m) => {
+        const material = materialOf(this.store.doc, m.id);
+        return { ...m, name: tr(m.name), ...(material ? { material: tr(material.name) } : {}) };
+      });
+      await this.deliver(new Blob([ifcFile(this.store.doc.name, bodies)], { type: "application/x-step" }), `${this.exportName(ids)}.ifc`, how);
     } catch (err) {
       this.ui.toast(`Export failed: ${(err as Error).message}`, "error");
     } finally {

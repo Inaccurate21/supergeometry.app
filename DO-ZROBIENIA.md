@@ -8,7 +8,8 @@ Lista zmian zgłoszonych przez właściciela. Zmieniamy dopiero po jego zgodzie.
 - [x] Górny pasek przesuwany palcem (kółkiem myszy też), nazwy w całości, bez skracania – zastępuje skracanie z poz. 42 (touch-01 poz. 42 zmieniona świadomie). Test: phone-bars-strength krok 2.
 - [x] Przepływ przez część: wylot można wskazać kształtem szkicu albo stuknięciem w sam otwór (krawędź może mieć 0,5 mm); kilka otworów w jednej ścianie – każdy osobno. Testy: airflow-opening 3/3, holes.test 9/9, duct 29/29.
 - [x] „Obliczanie…” wytrzymałości bez końca: cienkie ścianki liczone jako powłoki, rozkładem bezpośrednim (też w analizie naprężeń: 40 s → 3 s na modelu właściciela, ten sam wynik); pasek postępu, sekundy i Stop. Testy: phone-bars-strength krok 3, feashell 8/8, fea 10/10, strength 23/23.
-- [ ] Revit: brak zapisu IFC (i .rfa/.rvt) – jedyna droga to STEP. Do decyzji: zapis IFC.
+- [x] Revit: Plik → Eksport → IFC (Revit) (IFC4: każda bryła osobnym elementem z nazwą, kolorem, materiałem i objętością). Zapisu .rfa/.rvt nie ma: nie znaleziono otwartego projektu, który tworzy taki plik od zera (są czytniki i narzędzia do podmiany fragmentów gotowego pliku). Schemat IFC4 sprawdzony walidatorem (0 uwag). Do potwierdzenia: otwarcie w Revicie (nie mam go tu). Testy: ifcwrite 17/17, ifc-export 4/4.
+- [x] Import IFC: każdy element budynku osobną bryłą (nazwa, kolor, folder kondygnacji); wcześniej wszystko było jedną siatką, bez objętości, gdy elementy się stykały.
 - [ ] touch-01 poz. 2 i 3 (telefon 390 px: „Więcej” poza ekranem, podpisy dolnego paska ucięte) nie przechodzą też na poprzedniej wersji; poz. 2 do zmiany po przewijaniu paska, poz. 3 do sprawdzenia.
 
 ## Prośby właściciela 2026-12-26

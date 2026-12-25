@@ -312,11 +312,20 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
       bytes = objToStl(new TextDecoder().decode(bytes));
       format = "stl";
     }
-    // glTF and IFC: their meshes, as one mesh in millimetres.
-    if (ext === "glb" || ext === "gltf" || ext === "ifc") {
+    // IFC: a mesh for each element of the building. glTF: its meshes, as one mesh in millimetres.
+    if (ext === "ifc") {
+      app.ui.setStatus(`Reading ${file.name}…`);
+      const { elements, levels, triangles } = await (await import("./ifc")).ifcElements(bytes, MESH_MAX);
+      app.ui.setStatus(null);
+      if (triangles > MESH_MAX)
+        return app.ui.toast(`Could not insert ${file.name}: it has ${many(triangles)} triangles, more than can be brought in (up to ${many(MESH_MAX)}).`, "error");
+      await placeCad(app, file, ext, { bodies: [], meshes: elements, notes: [], counts: { levels } });
+      return;
+    }
+    if (ext === "glb" || ext === "gltf") {
       app.ui.setStatus(`Reading ${file.name}…`);
       const more = await import("./moreFormats");
-      const tris = ext === "ifc" ? await (await import("./ifc")).ifcTriangles(bytes, MESH_MAX) : more.gltfTriangles(bytes, MESH_MAX);
+      const tris = more.gltfTriangles(bytes, MESH_MAX);
       app.ui.setStatus(null);
       if (tris.length > MESH_MAX)
         return app.ui.toast(`Could not insert ${file.name}: it has ${many(tris.length)} triangles, more than can be brought in (up to ${many(MESH_MAX)}).`, "error");
@@ -894,17 +903,29 @@ export function objToStl(text: string): Uint8Array {
  * goes on to its meshes; a .zip of other files is refused in words).
  */
 async function insertCad(app: AppContext, file: File, ext: string): Promise<boolean> {
-  const [{ tr }, { stlOfTriangles }] = await Promise.all([import("../i18n"), import("./moreFormats")]);
   app.ui.setStatus(`Reading ${file.name}…`);
   const bytes = new Uint8Array(await file.arrayBuffer());
-  type Got = { bodies: { brep: string; solid: boolean; path?: string; colour?: string }[]; meshes: { name: string; colour?: string; triangles: Float32Array }[]; notes: string[]; counts: Record<string, number>; unit: string | null; main: string | null; refused?: string };
-  let got: Got;
+  let got: CadGot & { refused?: string };
   try {
-    got = await app.kernel.query<Got>([], "cad", { bytes, name: file.name });
+    got = await app.kernel.query<CadGot & { refused?: string }>([], "cad", { bytes, name: file.name });
   } finally {
     app.ui.setStatus(null);
   }
   if (got.refused) throw new Error(got.refused);
+  return placeCad(app, file, ext, got);
+}
+
+/** What a CAD or building file gave: exact bodies and meshes, each with its name and colour. */
+interface CadGot {
+  bodies: { brep: string; solid: boolean; path?: string; colour?: string }[];
+  meshes: { name: string; colour?: string; triangles: Float32Array }[];
+  notes: string[];
+  counts: Record<string, number>;
+}
+
+/** The bodies and meshes read from a file put in the project, and what came in said (see insertCad). */
+async function placeCad(app: AppContext, file: File, ext: string, got: CadGot): Promise<boolean> {
+  const [{ tr }, { stlOfTriangles }] = await Promise.all([import("../i18n"), import("./moreFormats")]);
   const title = file.name.replace(/\.[^.]+$/, "");
   // (What the reader says in detail - its own words, in English - goes to the console; the page says it in short.)
   if (got.notes.length) console.info(`${file.name}:`, got.notes);
@@ -916,7 +937,7 @@ async function insertCad(app: AppContext, file: File, ext: string): Promise<bool
     return true;
   }
   const tris = got.meshes.reduce((n, m) => n + m.triangles.length / 9, 0);
-  const building = ["rvt", "rfa", "rte", "rft"].includes(ext);
+  const building = ["rvt", "rfa", "rte", "rft", "ifc"].includes(ext);
   if (tris > MESH_MAX) {
     app.ui.toast(`Could not insert ${file.name}: it has ${many(tris)} triangles, more than can be brought in (up to ${many(MESH_MAX)}).`, "error");
     return true;
@@ -938,7 +959,7 @@ async function insertCad(app: AppContext, file: File, ext: string): Promise<bool
   got.bodies.forEach((b, i) => b.colour && (colours[steps[i].id] = b.colour));
   for (const m of got.meshes) {
     const flat = Array.from({ length: m.triangles.length / 9 }, (_, t) => [0, 1, 2].map((v) => [m.triangles[t * 9 + v * 3], m.triangles[t * 9 + v * 3 + 1], m.triangles[t * 9 + v * 3 + 2]] as [number, number, number]) as [[number, number, number], [number, number, number], [number, number, number]]);
-    const step = { ...app.store.newIdentity("import", m.name), name: m.name, type: "import" as const, format: "stl" as const, fileName: m.name, data: toBase64(stlOfTriangles(flat)), apart: true, ...(building ? {} : { round: true }) } as Feature;
+    const step = { ...app.store.newIdentity("import", m.name), name: m.name, type: "import" as const, format: "stl" as const, fileName: m.name, data: toBase64(stlOfTriangles(flat)), apart: true, ...(building && ext !== "ifc" ? {} : { round: true }) } as Feature;
     steps.push(step);
     if (m.colour) colours[step.id] = m.colour;
   }

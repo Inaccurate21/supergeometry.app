@@ -1736,9 +1736,9 @@ export async function exportBodies(features: Feature[], format: ExportFormat, on
   const shapes = [...ctx.bodies.entries()].filter(([id]) => !only || only.includes(id));
   if (shapes.length === 0) throw new Error("Nothing to export");
   const names = bodyNames(features, [...ctx.bodies.keys()], numbers);
-  if (format === "mesh") {
-    // As fine as the STL (the view's own mesh is coarser, for speed).
-    const ms = printMeshesOf(shapes.map(([, s]) => s));
+  if (format === "mesh" || format === "facets") {
+    // As fine as the STL (the view's own mesh is coarser, for speed) - or facets for a building program.
+    const ms = format === "mesh" ? printMeshesOf(shapes.map(([, s]) => s)) : shapes.map(([, s]) => buildingMesh(s));
     const out = shapes.map(([id], k) => {
       const m = ms[k];
       // (Each face's run of corners, in the body's own order of faces: what is marked on a face found on the mesh.)
@@ -1782,6 +1782,21 @@ export async function exportBodies(features: Feature[], format: ExportFormat, on
  * Kept here with the body instead, for the next file made of it.
  */
 const printMeshes = new WeakMap<Shape3D, FaceMesh>();
+/**
+ * The mesh of a body for a building model (IFC): round faces in 24 facets a turn, within a two-thousandth of the
+ * body's size. Revit makes no solid of edges under about 0.8 mm, and a print mesh of a small round is all such edges.
+ */
+function buildingMesh(s: Shape3D): FaceMesh {
+  const copy = deepCopy(s);
+  const [lo, hi] = copy.boundingBox.bounds as [Vec3, Vec3];
+  const size = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+  try {
+    return meshFaces(copy, Math.min(1, Math.max(0.05, size / 2000)), Math.PI / 12);
+  } finally {
+    meshOff(copy);
+  }
+}
+
 function printMesh(s: Shape3D, most = PRINT_MOST): FaceMesh {
   let m = most === PRINT_MOST ? printMeshes.get(s) : undefined;
   if (!m) {

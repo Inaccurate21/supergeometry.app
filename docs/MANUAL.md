@@ -787,6 +787,10 @@ records, the guide text says what the buttons do.
   side by side, each the best way up - in the file only, the model stays as it is.
   Walls, Infill, Layer and Supports typed there go into the 3MF, where Bambu
   Studio and OrcaSlicer read them; left empty, the slicer's own are used.
+- **File → Export → IFC** saves the bodies as a building model (IFC4) for Revit and other
+  building programs: each body an element with its name, colour, material and volume, in
+  millimetres. Flat faces stay whole, round ones are in 24 facets a turn. In Revit: Insert →
+  Link IFC, or Open → IFC.
 - **File → Export sketch → Laser cut** is a sketch for a laser cutter, as DXF or
   SVG. It asks how wide your beam cuts (cut a 20 mm square and measure it: what is
   missing is the width) and moves outlines out by half of it and holes in, so the
@@ -814,10 +818,12 @@ records, the guide text says what the buttons do.
   exact solids FreeCAD last built, each a body by its name - without their
   history (save it from FreeCAD with *Save shapes in binary format* off, which
   is how it comes). A **BRep** file (`.brep`, `.brp`) is one such shape.
-- **glTF** (`.glb`, or a `.gltf` with its data inside it) and **IFC** (a
-  building model) come in as a mesh, in millimetres with Z up: an IFC's walls,
-  slabs, doors and the rest together, its rooms' volumes left out. The reader
-  for IFC is fetched the first time an IFC file is picked.
+- **glTF** (`.glb`, or a `.gltf` with its data inside it) comes in as a mesh,
+  in millimetres with Z up. An **IFC** (a building model) comes in with a body
+  for each wall, slab, door and the rest, by its name and in its colour, in a
+  folder for each level; the rooms' volumes are left out. (Over 3000 elements:
+  those of one kind on a level together.) The reader for IFC is fetched the
+  first time an IFC file is picked.
 - A mesh (**STL**, OBJ, glTF, IFC, the meshes in a 3MF) comes in as a solid with real
   faces, so it can be worked on: every flat side is one face, whichever way
   it leans, and the round parts are truly round - a hole, a boss, a pin, a

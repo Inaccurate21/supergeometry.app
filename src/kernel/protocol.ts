@@ -258,7 +258,8 @@ export interface ProjectedView {
 
 /** "mesh": each body as triangles, as finely as an STL (for a 3MF), JSON: { id, positions, indices }[]. */
 /** "x_t" / "x_b": XT, text or binary - exact solids, as a STEP file has them, for programs that read XT. */
-export type ExportFormat = "stl" | "step" | "mesh" | "x_t" | "x_b";
+/** "facets": as "mesh", but in few facets (24 a turn): for a building model (IFC). */
+export type ExportFormat = "stl" | "step" | "mesh" | "facets" | "x_t" | "x_b";
 
 export type Request =
   | { type: "init"; threads?: number }
