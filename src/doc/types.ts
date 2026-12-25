@@ -549,6 +549,9 @@ export interface RevolveFeature extends FeatureBase {
   angle: number;
   /** Distance moved along the axis over the whole angle (0: a plain revolve). */
   travel?: number;
+  /** How much farther from the axis it is at the end than at the start (negative: nearer): with travel a coil on a
+   *  cone, without it a flat spiral. */
+  flare?: number;
   mode: BodyMode;
   target?: string;
   /** Thin: only a wall this thick along the shape's outline - a turned cup, a pipe bend (see ExtrudeFeature). */
@@ -1016,13 +1019,20 @@ export interface DraftFeature extends FeatureBase {
   angle: number;
   /** The pull the other way. */
   flip?: boolean;
+  /** Both ways from the plane (a parting line in the middle of the part): the lean of what is behind it, in degrees,
+   *  going away from it too. Missing: one lean all through. */
+  back?: number;
 }
 
-/** Pipe (as Fusion's): a round tube along a path - solid, or hollow with walls that thick. */
+/** Pipe: a tube along a path - round, square or three-sided; solid, or hollow with walls that thick. */
 export interface PipeFeature extends FeatureBase {
   type: "pipe";
   path: PathRef;
+  /** Across: a round one's diameter, a square or three-sided one's side. */
   diameter: number;
+  section?: "square" | "triangle";
+  /** A square or three-sided one turned about its path (degrees). */
+  turn?: number;
   /** Hollow: its wall's thickness (missing: solid). */
   wall?: number;
   mode: BodyMode;

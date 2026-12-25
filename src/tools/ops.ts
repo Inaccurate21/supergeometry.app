@@ -1400,6 +1400,8 @@ export class RevolveOp extends FeatureOp<RevolveFeature> {
     return [
       this.num("Angle", "angle", "angle"),
       this.num("Travel", "travel", "length", { onInput: (v) => this.setTravel(v), inBox: true }),
+      // (A coil on a cone, or - with no travel - a flat spiral.)
+      ...(this.feature.travel || this.feature.flare || Math.abs(this.feature.angle) > 360 ? [this.num("Widens by", "flare", "length")] : []),
       ...thinItems(this.feature, () => this.update(), () => this.render()),
       ...(anyBody(this.app, this.feature.id) ? [modeChoice(() => this.feature.mode, (m) => ((this.feature.mode = m), this.update()), () => this.render(), false, () => autoAddsOrNew(this.feature.target))] : []),
     ];

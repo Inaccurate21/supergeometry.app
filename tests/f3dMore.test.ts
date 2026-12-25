@@ -119,6 +119,25 @@ await built("a torus ⌀40, its tube ⌀6, inside that diameter", [], [step(0, "
   // (Its section upright through the axis: swept round it, its area times the way round - Pappus.)
   check("a coil: 4 turns of ⌀2 round ⌀30, 6 mm a turn", h.length === 1 && Math.abs((h[0].volume ?? 0) - Math.PI * 2 * Math.PI * 15 * 4) < 3, JSON.stringify("refused" in r ? r : h.map((b) => [b.volume, b.box])));
 }
+{
+  // How far round its middle goes on a circle that widens by w over n turns: 2π n (R + w/2); the section's area times
+  // that (Pappus: only the way round counts, as the section stands upright through the axis).
+  const coil = async (what: string, more: Record<string, unknown>, want: number, box: number[], guess: number[] = [], tol = 2e-3) => {
+    const r = await make([], [step(0, "CoilFeature", { ...NEW, coilType: "PitchAndRevolutionCoilType", diameter: V(3), pitch: V(0.6), revolutions: V(4), sectionSize: V(0.2), sectionType: "CircularCoilSectionType", sectionPosition: "CenterCoilSectionPosition", ...more })], guess);
+    const h = "refused" in r ? [] : await bodyHealth(r.steps);
+    const b = h[0]?.box.flat() ?? [];
+    check(what, h.length === 1 && Math.abs((h[0].volume ?? 0) / want - 1) < tol && box.every((v, i) => Math.abs(b[i] - v) < 0.15), JSON.stringify("refused" in r ? r : [h.map((x) => x.volume), want, b, box]));
+  };
+  const PI = Math.PI, w = 24 * Math.tan(0.2);
+  const far = (out: number) => 15 + out;
+  await coil("a coil on a cone leaning out by 0.2 rad", { angle: V(0.2) }, PI * 2 * PI * 4 * (15 + w / 2), [-far((w * 7) / 8) - 1, -far((w * 15) / 16) - 1, -1, far(w) + 1, far((w * 13) / 16) + 1, 25], [], 3e-3);
+  await coil("…or in, the other way it may be meant", { angle: V(0.2) }, PI * 2 * PI * 4 * (15 - w / 2), [], [0, 1], 3e-3);
+  await coil("a flat spiral, 6 mm further out each turn", { coilType: "SpiralCoilType" }, PI * 2 * PI * 4 * (15 + 12), [-37, -38.5, -1, 40, 35.5, 1], [], 6e-3);
+  await coil("a square section", { sectionType: "SquareCoilSectionType" }, 4 * 2 * PI * 4 * 15, [-16, -16, -1, 16, 16, 25]);
+  const s3 = Math.sqrt(3);
+  await coil("a triangle, its point outwards, its side 2", { sectionType: "TriangularExternalCoilSectionType" }, s3 * 2 * PI * 4 * (15 - s3 / 6), [-15 - s3 / 2, -15 - s3 / 2, -1, 15 + s3 / 2, 15 + s3 / 2, 25]);
+  await coil("…inwards, its height 2, outside the diameter", { sectionType: "TriangularInternalCoilSectionType", sectionPosition: "OutsideCoilSectionPosition" }, (4 / s3) * 2 * PI * 4 * (16 + 1 / 3), [], [0, 1]);
+}
 await built("a pipe ⌀6, 1 mm of wall, along a line 40 long", [rect(0, 0, 0, 4, 3)], [step(1, "PipeFeature", { ...NEW, path: [{ entity: { kind: "sketch_entity", sketch_timeline_index: 0, id: "l0" } }], sectionType: "CircularPipeSectionType", sectionSize: V(0.6), isHollow: true, sectionThickness: V(0.1) })], [Math.PI * (9 - 4) * 40]);
 
 // ---- faces
@@ -127,6 +146,18 @@ await built("the top moved up 5 mm", [base], [block, step(2, "MoveFaceFeature", 
 await built("two faces offset: the top out 5 mm, and a side", [base], [block, step(2, "OffsetFacesFeature", { inputFaces: [face([1, 1, 2], [0, 0, 1]), face([4, 1, 1], [1, 0, 0])], distance: V(0.5) })], [45 * 30 * 25]);
 await built("the top put on a plane 35 mm up", [base], [step(1, "ConstructionPlane", { geometry: { type: "Plane", origin: [0, 0, 3.5], normal: [0, 0, 1], uDirection: [1, 0, 0] } }), { ...block, index: 2 }, step(3, "ReplaceFaceFeature", { sourceFaces: [face([1, 1, 2], [0, 0, 1])], targetFaces: [{ kind: "construction_plane", timeline_index: 1 }] })], [1200 * 35]);
 await built("a side leaning in 10° from the bottom", [base], [block, step(2, "DraftFeature", { inputFaces: [face([4, 1, 1], [1, 0, 0])], plane: { kind: "construction_plane", origin: "XY" }, draftDefinition: { angle: V((10 * Math.PI) / 180) } })], [B - (20 * 20 * Math.tan((10 * Math.PI) / 180) * 30) / 2]);
+{
+  // The plane half-way up (10 of the 20 mm): each half loses the wedge above (below) it, 30 deep.
+  const mid = step(1, "ConstructionPlane", { geometry: { type: "Plane", origin: [0, 0, 1], normal: [0, 0, 1], uDirection: [1, 0, 0] } });
+  const lean = (a: number) => (10 * 10 * Math.tan((a * Math.PI) / 180) * 30) / 2;
+  const side = [face([4, 1, 1.4], [1, 0, 0])];
+  const by = { kind: "construction_plane", timeline_index: 1 };
+  const R = (a: number) => V((a * Math.PI) / 180);
+  await built("a side leaning both ways from half-way up: 10° above, 5° below", [base], [mid, { ...block, index: 2 }, step(3, "DraftFeature", { inputFaces: side, plane: by, draftDefinition: { angleOne: R(10) }, _f3d_angle_two: R(5) })], [B - lean(10) - lean(5)]);
+  await built("…the same each way, from a flat parting tool, the pull given by another plane", [base], [mid, { ...block, index: 2 }, step(3, "DraftFeature", { inputFaces: side, plane: { kind: "construction_plane", origin: "XY" }, draftDefinition: { angle: R(8) }, _f3d_angle_two: R(8), _f3d_parting_tool: [by] })], [B - 2 * lean(8)]);
+}
+await built("a square pipe, 6 mm a side, 1 mm of wall, 40 long", [rect(0, 0, 0, 4, 3)], [step(1, "PipeFeature", { ...NEW, path: [{ entity: { kind: "sketch_entity", sketch_timeline_index: 0, id: "l0" } }], sectionType: "SquarePipeSectionType", sectionSize: V(0.6), isHollow: true, sectionThickness: V(0.1) })], [(36 - 16) * 40], [], [0, -3, -3, 40, 3, 3]);
+await built("a three-sided one, solid", [rect(0, 0, 0, 4, 3)], [step(1, "PipeFeature", { ...NEW, path: [{ entity: { kind: "sketch_entity", sketch_timeline_index: 0, id: "l0" } }], sectionType: "TriangularPipeSectionType", sectionSize: V(0.6), isHollow: false })], [(Math.sqrt(3) / 4) * 36 * 40]);
 await built("a wall 2 mm outside the block, the top open", [base], [block, step(2, "ShellFeature", { inputEntities: [face([1, 1, 2], [0, 0, 1])], outsideThickness: V(0.2) })], [44 * 34 * 22 - B], [], [-2, -2, -2, 42, 32, 20]);
 await built("…with none open: sealed", [base], [block, step(2, "ShellFeature", { inputEntities: [body(1)], outsideThickness: V(0.2) })], [44 * 34 * 24 - B]);
 

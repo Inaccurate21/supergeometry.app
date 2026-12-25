@@ -40,6 +40,7 @@ export class DraftOp extends FeatureOp<DraftFeature> {
   protected hint(): string {
     if (!this.feature.faces.length) return "Tap the faces to tilt (the sides of a part that comes out of a mould).";
     if (!this.planePicked) return "Now tap the fixed plane: a flat face or a plane the faces turn about (they stay where they meet it).";
+    if (this.feature.back !== undefined) return `The faces lean ${this.feature.angle}° in going one way from the plane, ${this.feature.back}° going the other.`;
     return `The faces lean ${this.feature.angle}° in going away from the fixed plane. Flip for the other way.`;
   }
 
@@ -51,10 +52,19 @@ export class DraftOp extends FeatureOp<DraftFeature> {
     const f = this.feature;
     return [
       this.num("Angle", "angle", "angle", { onInput: (v) => ((lastDraft = v), this.update()) }),
+      // (A parting line in the middle of the part: each side of the plane leans its own way.)
+      { type: "toggle", label: "Both ways from the plane", value: f.back !== undefined, onChange: (v) => ((f.back = v ? f.angle : undefined), this.render(), this.update()) },
+      ...(f.back !== undefined ? [this.num("Angle behind it", "back", "angle")] : []),
       { type: "toggle", label: "Flip", value: !!f.flip, onChange: (v) => ((f.flip = v || undefined), this.render(), this.update()) },
     ];
   }
 }
+
+const PIPE_SECTIONS = [
+  { id: "round", label: "Round tube" },
+  { id: "square", label: "Square" },
+  { id: "triangle", label: "Triangle" },
+];
 
 const PIPE_MODES = [
   { id: "new", label: "New body" },
@@ -62,7 +72,7 @@ const PIPE_MODES = [
   { id: "cut", label: "Cut" },
 ];
 
-/** Pipe: tap the path (a sketch's lines and curves, or a body's edges); its diameter, solid or hollow. */
+/** Pipe: tap the path (a sketch's lines and curves, or a body's edges); round, square or three-sided, how wide, solid or hollow. */
 export class PipeOp extends FeatureOp<PipeFeature> {
   readonly id = "pipe";
 
@@ -81,18 +91,21 @@ export class PipeOp extends FeatureOp<PipeFeature> {
   protected hint(): string {
     const f = this.feature;
     if (!this.picked()) return "Tap the path: lines and curves of a sketch, or edges of a body. Tap more to make it longer.";
+    if (f.section) return `A tube ${fmtLen(f.diameter)} across${f.wall ? `, its wall ${fmtLen(f.wall)}` : ", solid"} along the path.`;
     return `A tube Ø${fmtLen(f.diameter)}${f.wall ? `, its wall ${fmtLen(f.wall)}` : ", solid"} along the path.`;
   }
 
   protected ready(): boolean {
     const f = this.feature;
-    return this.picked() && f.diameter > 0 && (f.wall === undefined || f.wall < f.diameter / 2);
+    return this.picked() && f.diameter > 0 && (f.wall === undefined || f.wall < f.diameter / (f.section === "triangle" ? 2 * Math.sqrt(3) : 2));
   }
 
   protected items(): PanelItem[] {
     const f = this.feature;
     return [
-      this.num("Diameter", "diameter", "length", { min: 0.001 }),
+      { type: "choice", label: "Section", options: PIPE_SECTIONS, value: f.section ?? "round", onChange: (v) => ((f.section = v === "round" ? undefined : (v as PipeFeature["section"])), f.section || delete f.turn, this.render(), this.update()) },
+      this.num(f.section ? "Side" : "Diameter", "diameter", "length", { min: 0.001 }),
+      ...(f.section ? [this.num("Turned", "turn", "angle")] : []),
       { type: "toggle", label: "Hollow", value: f.wall !== undefined, onChange: (v) => ((f.wall = v ? Math.max(0.1, Math.round((f.diameter / 10) * 10) / 10) : undefined), this.render(), this.update()) },
       ...(f.wall !== undefined ? [this.num("Wall", "wall", "length", { min: 0.001 })] : []),
       { type: "choice", label: "Operation", options: PIPE_MODES, value: f.mode, onChange: (m) => ((f.mode = m as PipeFeature["mode"]), this.render(), this.update()) },

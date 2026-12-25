@@ -1204,10 +1204,10 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
         out.push({ at: at + 0.001, f: { id, name, type: "extrude", source, distance: size(h), mode, ...on, ...(start ? { start } : {}), ...(expr ? { exprs: { distance: expr } } : {}) } as Feature });
         return id;
       };
-      const spin = (entities: SketchEntity[], angle = 360, travel?: number) => {
+      const spin = (entities: SketchEntity[], angle = 360, travel?: number, flare?: number) => {
         const source = drawn(`${name} outline`, up, entities, at);
         const id = newId("revolve");
-        out.push({ at: at + 0.001, f: { id, name, type: "revolve", source, axis, angle, mode, ...on, ...(travel !== undefined ? { travel } : {}) } as Feature });
+        out.push({ at: at + 0.001, f: { id, name, type: "revolve", source, axis, angle, mode, ...on, ...(travel ? { travel } : {}), ...(flare ? { flare } : {}) } as Feature });
         return id;
       };
       const eid = (k: string) => `${newId("sketch")}-${k}`;
@@ -1242,29 +1242,46 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
         const kind = String(d.coilType ?? "");
         const [D, wire] = [size(d.diameter), size(d.sectionSize)];
         const lean = Number((d.angle as F3dParam | undefined)?.value ?? 0);
-        if (kind === "SpiralCoilType" || Math.abs(lean) > 1e-9) return { refused: `${name}: a spiral or a cone` };
+        const flat = kind === "SpiralCoilType";
+        if (Math.abs(lean) > 1.5) return { refused: `${name}: its lean` };
         let turns = Number((d.revolutions as F3dParam | undefined)?.value ?? NaN);
         let pitch = size(d.pitch);
         const h = size(d.height);
         if (kind === "RevolutionAndHeightCoilType") pitch = h / turns;
         else if (kind === "PitchAndHeightCoilType") turns = h / pitch;
-        const where = String(d.sectionPosition ?? "");
-        const R = D / 2 + (where.startsWith("Inside") ? -wire / 2 : where.startsWith("Outside") ? wire / 2 : 0);
-        if (!(turns > 0) || !(Math.abs(pitch) > 1e-9) || !(wire > 0) || !(R > wire / 2)) return { refused: `${name}: its size` };
         const section = String(d.sectionType ?? "CircularCoilSectionType");
-        if (!/^(Circular|Square)/.test(section)) return { refused: `${name}: its section` };
+        const three = /^Triangular/.test(section);
+        if (!/^(Circular|Square|Triangular)/.test(section)) return { refused: `${name}: its section` };
         // (Starting round the plane it stands on, or sitting on it.)
-        const v0 = pick(2) ? wire / 2 : 0;
-        const id = spin([section.startsWith("Circular") ? ({ id: eid("c"), kind: "circle", center: [R, v0], radius: wire / 2 } as SketchEntity) : ({ id: eid("r"), kind: "rect", center: [R, v0], w: wire, h: wire, rotation: 0 } as SketchEntity)], (d.isClockwise ? -1 : 1) * 360 * turns, pitch * turns);
-        const q = R + wire / 2;
-        made(mode, id, boxOn(pl, [[-q, -q], [q, q], [-q, q], [q, -q]], v0 - wire / 2, v0 + wire / 2 + pitch * turns), st.index ?? -1);
+        const onPlane = pick(2);
+        // (A triangle of equal sides: the size given is its side, or its height - the file does not say. Its point is
+        // away from the axis, or towards it.)
+        const side = three && pick(2) ? wire / (Math.sqrt(3) / 2) : wire;
+        const deep = three ? (side * Math.sqrt(3)) / 2 : wire;
+        const where = String(d.sectionPosition ?? "");
+        const R = D / 2 + (where.startsWith("Inside") ? -deep / 2 : where.startsWith("Outside") ? deep / 2 : 0);
+        if (!(turns > 0) || !(Math.abs(pitch) > 1e-9) || !(wire > 0) || !(R > deep / 2)) return { refused: `${name}: its size` };
+        const v0 = onPlane ? side / 2 : 0;
+        const travel = flat ? 0 : pitch * turns;
+        // On a cone: wider the higher, or the other way (which of them a lean above nought is, the file does not say).
+        const flare = flat ? pitch * turns : Math.abs(lean) > 1e-9 ? travel * Math.tan(lean) * (pick(2) ? -1 : 1) : 0;
+        if (!(R + flare > deep / 2)) return { refused: `${name}: it winds in past its axis` };
+        const tip = /Internal/.test(section) ? -1 : 1;
+        const outline: SketchEntity[] = three
+          ? [{ id: eid("t"), kind: "polyline", points: [[R - (tip * deep) / 2, v0 - side / 2], [R + (tip * deep) / 2, v0], [R - (tip * deep) / 2, v0 + side / 2]], closed: true } as SketchEntity]
+          : [section.startsWith("Circular") ? ({ id: eid("c"), kind: "circle", center: [R, v0], radius: wire / 2 } as SketchEntity) : ({ id: eid("r"), kind: "rect", center: [R, v0], w: wire, h: wire, rotation: 0 } as SketchEntity)];
+        const id = spin(outline, (d.isClockwise ? -1 : 1) * 360 * turns, travel, flare);
+        const q = Math.max(R, R + flare) + deep / 2;
+        made(mode, id, boxOn(pl, [[-q, -q], [q, q], [-q, q], [q, -q]], v0 - side / 2, v0 + side / 2 + travel), st.index ?? -1);
       }
       continue;
     }
     if (type === "PipeFeature") {
       const mode = OPS[String(d.operation)];
       if (!mode) return { refused: `${name}: ${String(d.operation ?? "its operation")}` };
-      if (d.sectionType && !/^Circular/.test(String(d.sectionType))) return { refused: `${name}: its section` };
+      const kind = String(d.sectionType ?? "Circular");
+      if (!/^(Circular|Square|Triangular)/.test(kind)) return { refused: `${name}: its section` };
+      const section = kind.startsWith("Square") ? "square" : kind.startsWith("Triangular") ? "triangle" : undefined;
       const part = (v: unknown, or: number) => Number((v as F3dParam | undefined)?.value ?? or);
       if (Math.abs(part(d.distanceOne, 1) - 1) > 1e-9 || Math.abs(part(d.distanceTwo, 0)) > 1e-9) return { refused: `${name}: its extent` };
       const path = await pathAt(d.path);
@@ -1275,23 +1292,34 @@ async function makeSteps(sketches: MadeSketch[], steps: F3dStepJson[], parameter
       const expr = formulaOf(p, known);
       if (expr) exprs.push(expr);
       const id = newId("pipe");
-      out.push({ at, f: { id, name, type: "pipe", path, diameter, ...(wall !== undefined ? { wall } : {}), mode, ...targetOf(d, mode), ...(expr ? { exprs: { diameter: expr } } : {}) } as Feature });
+      out.push({ at, f: { id, name, type: "pipe", path, diameter, ...(section ? { section, ...(section === "triangle" && pick(2) ? { turn: 180 } : {}) } : {}), ...(wall !== undefined ? { wall } : {}), mode, ...targetOf(d, mode), ...(expr ? { exprs: { diameter: expr } } : {}) } as Feature });
       const sk = path.kind === "sketch" ? [...byIndex.values()].find((b) => b.id === path.sketch)!.sketch : null;
       const pts = path.kind === "sketch" ? pathPoints(sk!, path.entities) ?? [] : path.edges.flatMap((e) => [-0.5, 0, 0.5].map((q) => e.mid.map((v, k) => v + e.dir[k] * e.length * q)));
-      if (pts.length) made(mode, id, grow([0, 1, 2].map((k) => Math.min(...pts.map((q) => q[k]))).concat([0, 1, 2].map((k) => Math.max(...pts.map((q) => q[k])))), diameter / 2), st.index ?? -1);
+      if (pts.length) made(mode, id, grow([0, 1, 2].map((k) => Math.min(...pts.map((q) => q[k]))).concat([0, 1, 2].map((k) => Math.max(...pts.map((q) => q[k])))), section ? diameter * 0.75 : diameter / 2), st.index ?? -1);
       continue;
     }
     if (type === "DraftFeature") {
-      if (Math.abs(Number((d._f3d_angle_two as F3dParam | undefined)?.value ?? 0)) > 1e-9 || (d._f3d_parting_tool as unknown[] | undefined)?.length) return { refused: `${name}: a lean each way` };
-      const def = (d.draftDefinition ?? {}) as { angle?: F3dParam; angleOne?: F3dParam };
-      const angle = (Number((def.angle ?? def.angleOne)?.value ?? NaN) * 180) / Math.PI;
+      const def = (d.draftDefinition ?? {}) as { angle?: F3dParam; angleOne?: F3dParam; angleTwo?: F3dParam; _type?: string };
+      const deg = (v: unknown) => (Number((v as F3dParam | undefined)?.value ?? NaN) * 180) / Math.PI;
+      const angle = deg(def.angle ?? def.angleOne);
       const from = await flatOf(d.plane as Parameters<typeof flatOf>[0]);
       if (!from) return { refused: `${name}: its plane` };
+      // Leaned both ways from the plane; or from a flat parting tool, square to the same pull.
+      const other = deg(d._f3d_angle_two ?? def.angleTwo);
+      const back = Number.isFinite(other) && Math.abs(other) > 1e-9 ? other : /Symmetric/.test(String(def._type ?? "")) ? angle : undefined;
+      const tools = (d._f3d_parting_tool as Parameters<typeof flatOf>[0][] | undefined) ?? [];
+      let plane = from.plane, neutral = from.face;
+      if (tools.length) {
+        const at2 = tools.length === 1 ? await flatOf(tools[0]) : null;
+        if (!at2 || Math.abs(Math.abs(dot(at2.plane.normal, from.plane.normal)) - 1) > 1e-6) return { refused: `${name}: a parting line that is not flat` };
+        plane = { ...at2.plane, normal: from.plane.normal, xDir: from.plane.xDir };
+        neutral = undefined;
+      }
       if (!(Math.abs(angle) > 1e-9)) return { refused: `${name}: its angle` };
       const faces = await facesOf((d.inputFaces as F3dFaceRef[] | undefined) ?? []);
       if (!faces) return { refused: `${name}: the faces it leans` };
       const flip = pick(2);
-      byBody(faces).forEach(([body, fs], i) => out.push({ at: at + i / 1000, f: { id: newId("draft"), name, type: "draft", body, faces: fs, plane: from.plane, ...(from.face ? { neutral: from.face } : {}), angle: flip ? -angle : angle } as Feature }));
+      byBody(faces).forEach(([body, fs], i) => out.push({ at: at + i / 1000, f: { id: newId("draft"), name, type: "draft", body, faces: fs, plane, ...(neutral ? { neutral } : {}), angle: flip ? -angle : angle, ...(back !== undefined ? { back: flip ? -back : back } : {}) } as Feature }));
       continue;
     }
     if (type === "ScaleFeature") {

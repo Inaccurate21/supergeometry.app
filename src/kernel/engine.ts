@@ -642,7 +642,7 @@ const NUMBER_NAMES: Record<string, string> = {
   "connect.bulge": "bulge", "connect.size": "size",
   "thread.pitch": "pitch", "thread.starts": "number of starts", "thread.clearance": "clearance",
   "wrap.height": "height",
-  "revolve.angle": "angle", "revolve.travel": "travel",
+  "revolve.angle": "angle", "revolve.travel": "travel", "revolve.flare": "widening",
   "sweep.scale": "end size", "sweep.twist": "twist",
   "loft.startWeight": "start's pull", "loft.endWeight": "end's pull",
   "boolean.clearance": "clearance",
@@ -2910,16 +2910,25 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       // "could not compute this"). With a Travel too: the body came out with
       // the part across the axis taken off its volume, and nothing said.
       for (const { face } of sourceFaces(f.source, ctx)) if (crossesAxis(face, axis.origin, norm(axis.dir))) throw new Error("The shape crosses the axis - it has to stay on one side of it (touching it is fine)");
-      if (f.travel && Math.abs(f.travel) > 1e-9) {
+      const rise = f.travel ?? 0, flare = f.flare ?? 0;
+      if (Math.abs(rise) > 1e-9 || Math.abs(flare) > 1e-9) {
+        const up = norm(axis.dir);
+        const outOf = (p: Vec3): Vec3 => sub(sub(p, axis.origin), scale(up, dot(sub(p, axis.origin), up)));
+        // Drawn in towards the axis: it has to stay clear of it to the end.
+        if (flare < 0) {
+          const nearest = Math.min(...sourceFaces(f.source, ctx).flatMap(({ face }) => face.edges.flatMap((e) => [0, 0.25, 0.5, 0.75, 1].map((t) => len(outOf(e.pointAt(t).toTuple() as Vec3))))));
+          if (nearest + flare <= 1e-6) throw new Error("It would wind in past the axis - widen it less, or start farther out");
+        }
         // Moving along the axis while turning: a helical sweep (threads, springs).
-        const parts = withHoles(f.source, ctx, (w) => helicalSweep(w, axis.origin, norm(axis.dir), f.angle, f.travel!, genOf(f) >= 4));
+        const parts = withHoles(f.source, ctx, (w) => helicalSweep(w, axis.origin, norm(axis.dir), f.angle, rise, genOf(f) >= 4, flare));
         // A turn or more whose travel per turn is less than the shape is tall along the axis: each turn runs into the
         // next. The body came out looking whole, its volume counted twice where they cross, and nothing said so.
         if (Math.abs(f.angle) >= 360 - 1e-6) {
-          const pitch = (Math.abs(f.travel) * 360) / Math.abs(f.angle);
+          const per = 360 / Math.abs(f.angle);
           const hit = sourceFaces(f.source, ctx).some(({ face }) => {
             try {
-              const next = face.clone().translate(scale(norm(axis.dir), pitch)) as Face;
+              const away = outOf(face.center.toTuple() as Vec3);
+              const next = face.clone().translate(add(scale(up, rise * per), len(away) > 1e-9 ? scale(norm(away), flare * per) : [0, 0, 0])) as Face;
               return trueArea(fuzzyBoolean("common", face.clone() as unknown as Shape3D, next as unknown as Shape3D)) > 1e-6 * Math.max(1e-9, trueArea(face));
             } catch {
               return false;
@@ -5264,29 +5273,27 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (!f.faces.length) throw new Error("Tap the faces to tilt");
       if (!(Math.abs(f.angle) < 89)) throw new Error("A draft is less than 90°");
       const n = norm(f.flip ? scale(plane.normal, -1) : plane.normal);
-      const oc = getOC();
-      const dir = new oc.gp_Dir(n[0], n[1], n[2]);
-      const at = new oc.gp_Pnt(plane.origin[0], plane.origin[1], plane.origin[2]);
-      const pln = new oc.gp_Pln(at, dir);
-      const algo = new oc.BRepOffsetAPI_DraftAngle(body.wrapped);
-      const progress = new oc.Message_ProgressRange();
-      try {
-        for (const ref of f.faces) {
-          const face = resolveFace(body, ref);
-          if (!["PLANE", "CYLINDRE", "CONE"].includes(face.geomType)) throw new Error("Only flat, round (cylinder) or cone faces can be drafted");
-          algo.Add(face.wrapped, dir, (f.angle * Math.PI) / 180, pln, true);
-          if (!algo.AddDone()) throw new Error("A face can't be tilted about that plane: it has to cross the plane, or meet it (not lie on it, nor run square to the pull)");
-        }
-        algo.Build(progress);
-        if (!algo.IsDone()) throw new Error("The draft could not be built - try a smaller angle, or fewer faces at once");
-        bodies.set(f.body, staysClosed(body, cast(algo.Shape()) as Shape3D));
-      } finally {
-        progress.delete();
-        algo.delete();
-        pln.delete();
-        at.delete();
-        dir.delete();
+      if (f.back === undefined) {
+        bodies.set(f.body, staysClosed(body, draftFaces(body, f.faces.map((ref) => resolveFace(body, ref)), plane.origin, n, f.angle)));
+        return;
       }
+      // Both ways: the body cut at the plane, each part leaned its own way (their faces found again on the old ones),
+      // and joined - the parting line stays as an edge all round.
+      if (!(Math.abs(f.back) < 89)) throw new Error("A draft is less than 90°");
+      const olds = f.faces.map((ref) => resolveFace(body, ref));
+      const size = Math.hypot(body.boundingBox.width, body.boundingBox.height, body.boundingBox.depth);
+      const parts = ([[n, f.angle], [scale(n, -1), f.back]] as [Vec3, number][]).map(([way, angle]) => {
+        // (What is on this side of the plane: the half behind a plane facing the other way.)
+        const part = fuzzyBoolean("cut", body.clone() as Shape3D, halfSpace({ origin: plane.origin, normal: scale(way, -1), xDir: xDirFor(way) }, body));
+        if (!(measureVolume(part) > 1e-9 * size ** 3)) throw new Error("The parting plane has to cross the part: nothing is on one side of it");
+        if (Math.abs(angle) < 1e-9) return part;
+        const faces = part.faces.filter((x) => {
+          const spots = spotsOn(part, x, 3).map(({ p }) => p);
+          return spots.length > 0 && olds.some((o) => spots.every((q) => offFace(o, q) < 1e-6 * size));
+        });
+        return faces.length ? draftFaces(part, faces, plane.origin, way, angle) : part;
+      });
+      bodies.set(f.body, staysClosed(body, checkedBoolean("fuse", parts[0], parts[1])));
       return;
     }
 
@@ -5296,9 +5303,25 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (f.wall !== undefined && !(f.wall > 0 && f.wall < f.diameter / 2)) throw new Error("The wall is thinner than half the diameter");
       const p0 = spine.startPoint.toTuple() as Vec3;
       const t0 = norm(spine.tangentAt(0).toTuple() as Vec3);
+      // A square or a triangle: standing up (its first side level) where the path starts, turned as asked. How far each
+      // side is from the middle: half a square's, a triangle's by 2√3.
+      const sides = f.section === "square" ? 4 : f.section === "triangle" ? 3 : 0;
+      if (sides && f.wall !== undefined && !(f.wall < f.diameter / (sides === 4 ? 2 : 2 * Math.sqrt(3)))) throw new Error("The wall is thinner than that: it would fill the pipe");
+      const across = norm(Math.abs(t0[2]) < 0.999 ? cross([0, 0, 1], t0) : cross(t0, [0, 1, 0]));
+      const upward = cross(t0, across);
       const tube = (r: number): Shape3D => {
-        const ring = assembleWire([makeCircle(r, p0, t0)]);
-        const made = genericSweep(ring, spine, { frenet: false, transitionMode: "round" }) as Shape3D;
+        const inset = f.diameter / 2 - r;
+        const corner = sides === 4 ? r * Math.SQRT2 : f.diameter / Math.sqrt(3) - 2 * inset;
+        const ring = sides
+          ? assembleWire(Array.from({ length: sides }, (_, k) => {
+              const at = (q: number): Vec3 => {
+                const a = ((q * 360) / sides - 90 + 180 / sides + (f.turn ?? 0)) * (Math.PI / 180);
+                return add(p0, add(scale(across, corner * Math.cos(a)), scale(upward, corner * Math.sin(a))));
+              };
+              return makeLine(at(k), at(k + 1));
+            }))
+          : assembleWire([makeCircle(r, p0, t0)]);
+        const made = genericSweep(ring, spine, { frenet: false, transitionMode: sides ? "right" : "round" }) as Shape3D;
         if (subShapes(made, "SOLID").length !== 1) throw new Error("The pipe came apart along this path - try a smaller diameter, or gentler bends");
         return made;
       };
@@ -9082,9 +9105,10 @@ function hasEdge(body: Shape3D, ref: EdgeRef): boolean {
 /**
  * A profile turned `angle` degrees about an axis while moving `travel` along
  * it: swept along a helix through the profile's centre, keeping its
- * orientation to the axis (binormal mode), as threads are made.
+ * orientation to the axis (binormal mode), as threads are made. With `flare` it also moves away from the axis by that
+ * much over the whole angle: a coil on a cone, or (no travel) a flat spiral.
  */
-function helicalSweep(wire: Wire, origin: Vec3, dir: Vec3, angle: number, travel: number, scaled = false): Shape3D {
+function helicalSweep(wire: Wire, origin: Vec3, dir: Vec3, angle: number, travel: number, scaled = false, flare = 0): Shape3D {
   const bb = wire.boundingBox;
   const c = bb.center as Vec3;
   // The helix runs through the profile's centre (or, on the axis, its far side).
@@ -9106,7 +9130,10 @@ function helicalSweep(wire: Wire, origin: Vec3, dir: Vec3, angle: number, travel
     const th = (angle * Math.PI * t) / 180;
     // Rodrigues' rotation about the axis, plus the travel so far.
     const v = add(add(scale(rel, Math.cos(th)), scale(cross(dir, rel), Math.sin(th))), scale(dir, dot(dir, rel) * (1 - Math.cos(th))));
-    pts.push(add(add(origin, v), scale(dir, travel * t)));
+    // (Its way out from the axis at this turn, as long as the widening so far makes it.)
+    const out = radial(add(origin, v));
+    const wider = flare && len(out) > 1e-9 ? scale(out, (flare * t) / len(out)) : ([0, 0, 0] as Vec3);
+    pts.push(add(add(add(origin, v), scale(dir, travel * t)), wider));
   }
   // (`scaled`, in steps made from now on: the helix is fitted, and the profile carried along it, to three millionths
   // of the shape's own size. The fit was to 0.00001 mm plus a share of the radius and the carrying to 0.0001 mm: the
@@ -9170,6 +9197,43 @@ function faceToward(body: Shape3D, e: Edge, pts: Vec3[], toward: Vec3, not?: Fac
     if (!best || d > best.d) best = { face: fc, d };
   }
   return best?.face;
+}
+
+/** How far a point is from a face. */
+function offFace(face: Face, q: Vec3): number {
+  const point = makeVertex(q);
+  const d = new (getOC().BRepExtrema_DistShapeShape)(point.wrapped, face.wrapped);
+  try {
+    return d.IsDone() ? d.Value() : Infinity;
+  } finally {
+    d.delete();
+  }
+}
+
+/** These faces of a body leaned by `angle` degrees about the plane through `at` square to `n`, in going along n. */
+function draftFaces(body: Shape3D, faces: Face[], at: Vec3, n: Vec3, angle: number): Shape3D {
+  const oc = getOC();
+  const dir = new oc.gp_Dir(n[0], n[1], n[2]);
+  const pnt = new oc.gp_Pnt(at[0], at[1], at[2]);
+  const pln = new oc.gp_Pln(pnt, dir);
+  const algo = new oc.BRepOffsetAPI_DraftAngle(body.wrapped);
+  const progress = new oc.Message_ProgressRange();
+  try {
+    for (const face of faces) {
+      if (!["PLANE", "CYLINDRE", "CONE"].includes(face.geomType)) throw new Error("Only flat, round (cylinder) or cone faces can be drafted");
+      algo.Add(face.wrapped, dir, (angle * Math.PI) / 180, pln, true);
+      if (!algo.AddDone()) throw new Error("A face can't be tilted about that plane: it has to cross the plane, or meet it (not lie on it, nor run square to the pull)");
+    }
+    algo.Build(progress);
+    if (!algo.IsDone()) throw new Error("The draft could not be built - try a smaller angle, or fewer faces at once");
+    return cast(algo.Shape()) as Shape3D;
+  } finally {
+    progress.delete();
+    algo.delete();
+    pln.delete();
+    pnt.delete();
+    dir.delete();
+  }
 }
 
 /** A body with one face swapped for another: one face alone, that face; else its faces loose (a surface body). */
