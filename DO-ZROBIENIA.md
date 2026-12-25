@@ -784,8 +784,11 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   70/70 (liczby schodów zmienione celowo, jak wyżej), cad19 50/50, przeglądarka rvt20 8/8. **Nadal nie sprawdzone na
   prawdziwym pliku .rvt.**
   **Ściany łukowe w narożnikach – ZROBIONE** (26.12, dalszy ciąg: na styk, na ukos i dwie łukowe ze sobą; reguły jak
-  dla prostych, bez prawdziwego pliku do porównania; `tests/rvtWalls.test.ts`). Zostaje: „ucięcie prosto” trzech ścian; słupki okrągłe i wygięte poza płaszczyznę ściany;
-  noski w biegach zabiegowych, wzdłuż boków stopnic, przy pochylonych podstopnicach i na krawędzi spocznika; listwa cięta
+  dla prostych, bez prawdziwego pliku do porównania; `tests/rvtWalls.test.ts`). **Słupki okrągłe i szyny
+  po łuku ściany – ZROBIONE** (26.12: promień z prostopadłościanu obrysu w pliku, wynik sprawdzany z obrysem; gdy się nie
+  zgadza – pominięte z komunikatem). **Noski wzdłuż boków stopnic – ZROBIONE** dla biegów z samych stopnic. Zostaje:
+  „ucięcie prosto” trzech ścian; słupki okrągłe wygięte;
+  noski w biegach zabiegowych, boczne przy podstopnicach, przy pochylonych podstopnicach i na krawędzi spocznika; listwa cięta
   innym elementem. Każde z komunikatem w konsoli.
 - [x] 26.12: **połączenia ścian prostych** wg pliku (lista ścian przy końcu i rodzaj połączenia): na styk – ściana
   wymieniona pierwsza biegnie do dalszej ściany drugiej, druga kończy się na bliższej; ściana kończąca się na boku

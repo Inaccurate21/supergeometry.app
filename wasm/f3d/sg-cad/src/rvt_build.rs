@@ -1121,12 +1121,67 @@ pub fn stair_run(model: &Model, b: &Building, r: &bld::StairRun, type_id: Option
         return None;
     }
     let length = dot(run, run).sqrt();
+    if let Some(m) = side_nosed_run(b, r, type_id, length, [s0[0], s0[1], base + r.bottom], d, a, width) { return Some(outward(m)); }
     let shapes = run_shapes(model, b, r, type_id, length, true, notes)?;
     // (The profile plane: x along the run from the start riser line, y up from the run's bottom; extruded across from
     // the start line's start.)
     let origin = [s0[0], s0[1], base + r.bottom];
     let m = prism(&shapes, origin, d, [0.0, 0.0, 1.0], a, 0.0, width);
     (!m.1.is_empty()).then(|| outward(m))
+}
+
+/// A straight run of treads alone, their nosing profile along their fronts and both sides: out past the run's width by
+/// the profile's reach, the corners mitred, square at the back. Each tread's section is its profile and the slab behind
+/// it as one outline; at each of its corners the tread is, in plan, a rectangle as far in from its edges as that corner
+/// is from the front. None: the run is not such a one.
+fn side_nosed_run(b: &Building, r: &bld::StairRun, type_id: Option<i64>, length: f64, origin: P3, d: P3, a: P3, width: f64) -> Option<Mesh> {
+    let parts = type_id.and_then(|t| b.stair_parts.get(&t))?;
+    let tt = parts.tread?;
+    let n = r.risers as usize;
+    if parts.monolithic || parts.riser.is_some() || parts.nosing_placement != 3 || n < 2 || r.top - r.bottom <= 1e-9 { return None; }
+    let rings = parts.nosing_profile.and_then(|p| b.symbols.get(&p)).and_then(|p| profile_rings(&p.profile_loops, [0.0, 0.0], false, false))?;
+    let far = rings[0].iter().fold(0.0f64, |m, p| m.max(p[0]));
+    let h = (r.top - r.bottom) / n as f64;
+    let whole = r.treads.len() >= n - 1 && r.treads.iter().all(|t| *t > 1e-9) && (r.treads[..n - 1].iter().sum::<f64>() - length).abs() < 1e-6;
+    let depths: Vec<f64> = if whole && r.treads.len() <= n { r.treads.clone() } else { vec![length / (n - 1) as f64; n - 1] };
+    if far <= 1e-9 || depths.iter().any(|x| *x <= far) { return None; }
+    let (mut all, mut tri): Mesh = (Vec::new(), Vec::new());
+    let mut from = 0.0;
+    for (k, depth) in depths.iter().enumerate() {
+        let back = depth + if k + 1 == n { 0.0 } else { parts.nosing.max(0.0) };
+        let slab = vec![vec![[far, -tt], [back, -tt], [back, 0.0], [far, 0.0]]];
+        let made = vec![rings[0].clone()].overlay(&slab, OverlayRule::Union, FillRule::NonZero);
+        let [shape] = &made[..] else { return None };
+        let [ring] = &shape[..] else { return None };
+        // (The outline from the back's one corner round the front to the other: in from the edge, and up.)
+        let m = ring.len();
+        let at_back = |i: usize| (ring[i % m][0] - back).abs() < 1e-7;
+        let i0 = (0..m).find(|i| at_back(*i) && !at_back(i + 1))?;
+        let i1 = (i0 + 1..i0 + m).find(|i| at_back(*i))?;
+        if i1 - i0 < 3 || (i1 + 1..i0 + m).any(|i| !at_back(i)) { return None; }
+        let chain: Vec<[f64; 2]> = (i0 + 1..i1).map(|i| ring[i % m]).collect();
+        let last = chain.len() - 1;
+        let top = (k + 1) as f64 * h;
+        let base = all.len() as u32;
+        // Per corner: the back left, front left, front right, back right of its rectangle.
+        for q in &chain {
+            let inn = q[0].min(far);
+            for (x, y) in [(back, inn - far), (q[0], inn - far), (q[0], width + far - inn), (back, width + far - inn)] {
+                all.push([0, 1, 2].map(|c| origin[c] + d[c] * (from + x) + a[c] * y + if c == 2 { top + q[1] } else { 0.0 }));
+            }
+        }
+        let v = |i: usize, j: u32| base + 4 * i as u32 + j;
+        // The front, the two sides and the back between each corner and the next; the top and the bottom.
+        for i in 0..last {
+            for j in 0..4 { let j1 = (j + 1) % 4; tri.push([v(i, j), v(i, j1), v(i + 1, j1)]); tri.push([v(i, j), v(i + 1, j1), v(i + 1, j)]); }
+        }
+        tri.push([v(0, 0), v(0, 2), v(0, 1)]);
+        tri.push([v(0, 0), v(0, 3), v(0, 2)]);
+        tri.push([v(last, 0), v(last, 1), v(last, 2)]);
+        tri.push([v(last, 0), v(last, 2), v(last, 3)]);
+        from += depth;
+    }
+    Some((all, tri))
 }
 
 /// Whether a landing the run leaves (its start on it) is the run type's own tread (its type's treads and risers taken
@@ -1970,12 +2025,67 @@ fn mullion_end(m: &bld::MullionSym, own: [f64; 2], nb: &bld::MullionSym, theirs:
     Ok(sides.iter().map(|(q, reach, _)| ([-q[0], -q[1], -q[2]], -(dot(*q, here) + reach))).collect())
 }
 
+/// A straight mullion of a round profile, placed (`path`: its two ends): the type's radius is not among the sizes the
+/// reader knows, but the box the file stores says it. A round bar of length L along t with radius r is `|t_i| L + 2 r
+/// sqrt(1 - t_i^2)` across axis i: three equations of two unknowns, taken only where they agree and the bar's middle is
+/// where the path has it. Its ends square.
+fn round_mullion(path: Vec<P3>, offset: f64, bbox: Option<[f64; 6]>) -> Result<Mesh, &'static str> {
+    let bb = bbox.ok_or("a round one whose box is not in the file is left out")?;
+    let far = sub(path[1], path[0]);
+    let t = unit(far).ok_or("its path has no length")?;
+    let e = [bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]];
+    let c: Vec<[f64; 2]> = t.iter().map(|x| [x.abs(), 2.0 * (1.0 - x * x).max(0.0).sqrt()]).collect();
+    let sum = |f: &dyn Fn(usize) -> f64| (0..3).map(f).sum::<f64>();
+    let (aa, ab, bb2) = (sum(&|k| c[k][0] * c[k][0]), sum(&|k| c[k][0] * c[k][1]), sum(&|k| c[k][1] * c[k][1]));
+    let (ea, eb) = (sum(&|k| c[k][0] * e[k]), sum(&|k| c[k][1] * e[k]));
+    let det = aa * bb2 - ab * ab;
+    // (Leaning alike on all three axes, a longer bar and a thicker one have the same box.)
+    if det.abs() < 1e-3 { return Err("a round one leaning so that its box does not say its radius is left out"); }
+    let (len, r) = ((ea * bb2 - eb * ab) / det, (aa * eb - ab * ea) / det);
+    let length = dot(far, far).sqrt();
+    if r < 1e-3 || len < 1e-3 || len > length + 2.0 * r + 1e-3 || (0..3).any(|k| (c[k][0] * len + c[k][1] * r - e[k]).abs() > 1e-3) { return Err("a round one whose box does not fit a round bar along its path is left out"); }
+    let mid = [(bb[0] + bb[3]) / 2.0, (bb[1] + bb[4]) / 2.0, (bb[2] + bb[5]) / 2.0];
+    let from = sub(mid, path[0]);
+    let at = dot(from, t);
+    let aside = sub(from, [t[0] * at, t[1] * at, t[2] * at]);
+    if dot(aside, aside).sqrt() > offset.abs() + r + 1e-3 || at < 0.0 || at > length { return Err("a round one whose box is not at its path is left out"); }
+    let x = unit(cross(t, if t[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] })).ok_or("its path has no length")?;
+    let ring: Vec<[f64; 2]> = (0..72).map(|k| { let a = std::f64::consts::TAU * k as f64 / 72.0; [r * a.cos(), r * a.sin()] }).collect();
+    Ok(outward(prism(&[vec![ring]], mid, x, cross(t, x), t, -len / 2.0, len / 2.0)))
+}
+
+/// A mullion bent out of its wall's plane - a round curtain wall's rail: an arc whose own plane holds the normal its
+/// thickness runs along, which turns with it. Swept so, and taken only where the box the file stores bears it out.
+fn bent_out(shape: &[Vec<[f64; 2]>], path: &Curve, normal: P3, place: &dyn Fn(Mesh) -> Mesh, bbox: Option<[f64; 6]>) -> Result<Mesh, &'static str> {
+    let Curve::Arc { center, x_axis, y_axis, radius, .. } = path else { return Err("a path bent out of its wall's plane that is no arc is left out") };
+    let z = unit(cross(*x_axis, *y_axis)).ok_or("its path's plane did not read")?;
+    let n = unit(normal).ok_or("its normal has no length")?;
+    let bb = bbox.ok_or("one bent out of its wall's plane whose box is not in the file is left out")?;
+    // (Towards the arc's middle or away from it: as at the end of it the stored normal is nearest to being square to.)
+    let out = [0.0, 0.5, 1.0].iter().map(|f| dot(sub(path.at(*f), *center), n) / radius).max_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.0);
+    if dot(z, n).abs() > 1e-6 || out.abs() < 0.5 { return Err("a path bent out of its wall's plane any other way than round it is left out"); }
+    let (p0, p1) = (path.at(0.499), path.at(0.501));
+    let rho = sub(path.at(0.5), *center);
+    let (s, c) = (out.signum(), dot(cross(z, rho), sub(p1, p0)).signum());
+    // (Its section: across is s c z, the thickness s ρ; the sweep's own axes are z × t = -c ρ and z.)
+    let turned: Vec<Vec<[f64; 2]>> = shape.iter().map(|r| r.iter().map(|q| [-c * s * q[1], s * c * q[0]]).collect()).collect();
+    let mesh = place(sweep_rings(&turned, &[path.clone()], z, "", &mut Vec::new()).ok_or("its sweep failed")?);
+    let off = 2e-3 * radius + 2e-3;
+    let fits = (0..3).all(|k| {
+        let lo = mesh.0.iter().fold(f64::INFINITY, |a, p| a.min(p[k]));
+        let hi = mesh.0.iter().fold(f64::NEG_INFINITY, |a, p| a.max(p[k]));
+        (lo - bb[k]).abs() < off && (hi - bb[k + 3]).abs() < off
+    });
+    if !fits { return Err("one bent out of its wall's plane comes out otherwise than its box in the file - left out"); }
+    Ok(mesh)
+}
+
 /// A curtain wall's mullion or panel (a family instance whose own symbol holds its path or cell) from its parameters
 /// (feet in, mm out), placed by the instance. A mullion: its profile along its path, its
 /// ends trimmed to its neighbours ([`mullion_end`]). A panel: its cell's
 /// loops on its plane, its thickness about its offset along y × x of the plane (the other way when its cell is
 /// flipped); an empty panel none. Else why not.
-pub fn curtain_part(b: &Building, i: &bld::Instance, notes: &mut Vec<String>) -> Option<Mesh> {
+pub fn curtain_part(b: &Building, i: &bld::Instance, bbox: Option<[f64; 6]>, notes: &mut Vec<String>) -> Option<Mesh> {
     let s = i.symbol.and_then(|s| b.symbols.get(&s))?;
     let place = |m: Mesh| -> Mesh { let pts = m.0.iter().map(|p| i.transform.map_or(*p, |t| bld::apply(&t, *p))).collect(); (pts, m.1) };
     if let Some(m) = &s.mullion {
@@ -1985,6 +2095,10 @@ pub fn curtain_part(b: &Building, i: &bld::Instance, notes: &mut Vec<String>) ->
         // its first width the way of normal × path, the second the other way (at a border both that way), its thickness
         // about the offset; a corner's rectangle of its two depths about the path; a corner's two legs. (As the
         // reader's authors checked against real projects' stored bodies: crates/rvt/README.md.)
+        if m.profile_id.is_none() && ["Circ", "Round"].iter().any(|k| m.profile.contains(k)) {
+            let made = match &path { Curve::Line { start, end } => round_mullion(place((vec![*start, *end], Vec::new())).0, m.offset, bbox), _ => Err("a bent one of a round profile is left out") };
+            return made.map_err(|why| notes.push(format!("mullion {}: {why}", i.id))).ok();
+        }
         let shape: Vec<Vec<[f64; 2]>> = if let Some(pid) = m.profile_id {
             let Some(loops) = b.symbols.get(&pid).map(|p| &p.profile_loops).filter(|l| !l.is_empty()) else { notes.push(format!("mullion {}: its profile is not in the file - left out", i.id)); return None; };
             profile_rings(loops, [0.0, m.offset], false, false)?
@@ -2012,7 +2126,15 @@ pub fn curtain_part(b: &Building, i: &bld::Instance, notes: &mut Vec<String>) ->
             // Bent in the curtain wall's own plane: its profile swept along it, its thickness along the normal all the way.
             let p = along(&path);
             let flat = unit(m.normal).filter(|n| p.iter().all(|q| dot(sub(*q, p[0]), *n).abs() < 1e-6));
-            let Some(n) = flat else { notes.push(format!("mullion {}: a path bent out of its wall's plane is left out", i.id)); return None; };
+            let Some(n) = flat else {
+                return match bent_out(&shape, &path, m.normal, &place, bbox) {
+                    Ok(mesh) => {
+                        if !m.trims.is_empty() { notes.push(format!("mullion {}: a bent one's ends are left square", i.id)); }
+                        Some(outward(mesh))
+                    }
+                    Err(why) => { notes.push(format!("mullion {}: {why}", i.id)); None }
+                };
+            };
             if !m.trims.is_empty() { notes.push(format!("mullion {}: a bent one's ends are left square", i.id)); }
             // (Across: normal × path, as a straight one's, the shape's first axis; its second along the normal.)
             return sweep_rings(&shape, &[path], n, &format!("mullion {}", i.id), notes).map(|m| outward(place(m)));

@@ -132,29 +132,29 @@ await t.step(6, "Insert file, forms.rfa: a family's forms as sketches and steps 
 await t.step(7, "Insert file, walls.rvt: an edited wall profile, three walls at a joint, round walls, mullions and rounded rails - every element one sound body", async () => {
   const n0 = (await bodies()).length;
   await insert(join(DIR, "walls.rvt"));
-  await waitBodies(n0 + 29);
+  await waitBodies(n0 + 32);
   await idle(page);
   const b = await page.evaluate(async (n0) => (await window.sg.health()).slice(n0).map((x) => ({ name: window.sg.app.store.doc.names[x.id] ?? x.name, volume: x.volume, healthy: x.healthy })), n0);
-  check(b.length === 29 && b.every((x) => x.healthy && x.volume > 0), `bodies: ${JSON.stringify(b.filter((x) => !x.healthy || !(x.volume > 0)))} of ${b.length}`);
+  check(b.length === 32 && b.every((x) => x.healthy && x.volume > 0), `bodies: ${JSON.stringify(b.filter((x) => !x.healthy || !(x.volume > 0)))} of ${b.length}`);
   for (const v of [49, 0.296, 0.24012]) check(b.some((x) => near(x.volume, v * FT3)), `none of ${v} ft³: ${b.map((x) => (x.volume / FT3).toFixed(4)).join(" ")}`);
   const s = await said();
-  check(/elementy budynku: 29/.test(s) && /elementy zbudowane z wymiarów: 29/.test(s), `said: ${s}`);
+  check(/elementy budynku: 32/.test(s) && /elementy zbudowane z wymiarów: 32/.test(s), `said: ${s}`);
   return `${b.length} bodies; ${s}`;
 });
 
 await t.step(8, "Insert file, stairs.rvt: stairs by their treads, risers and nosings, one of them on the storey above again with its rail, joined wall sweeps, a slab edge - every element one sound body", async () => {
   const n0 = (await bodies()).length;
   await insert(join(DIR, "stairs.rvt"));
-  await waitBodies(n0 + 20);
+  await waitBodies(n0 + 21);
   await idle(page);
   const b = await page.evaluate(async (n0) => (await window.sg.health()).slice(n0).map((x) => ({ name: window.sg.app.store.doc.names[x.id] ?? x.name, volume: x.volume, healthy: x.healthy })), n0);
-  check(b.length === 20 && b.every((x) => x.healthy && x.volume > 0), `bodies: ${JSON.stringify(b.filter((x) => !x.healthy || !(x.volume > 0)))} of ${b.length}`);
+  check(b.length === 21 && b.every((x) => x.healthy && x.volume > 0), `bodies: ${JSON.stringify(b.filter((x) => !x.healthy || !(x.volume > 0)))} of ${b.length}`);
   for (const [id, v, times] of [[304, 2.49344, 2], [305, 2.7815, 2], [313, 9.27749, 1], [334, 2.90625, 1], [341, 0.08, 2], [350, 0.231, 1]]) {
     const x = b.filter((y) => y.name.endsWith(`:${id}`) || y.name.endsWith(`-${id}`));
     check(x.length === times && x.every((y) => near(y.volume, v * FT3)), `${id}: ${JSON.stringify(x)} of ${times} × ${v} ft³`);
   }
   const folders = await page.evaluate(() => (window.sg.app.store.doc.folders ?? []).filter((f) => f.name.startsWith("stairs")).map((f) => [f.name, f.items.length]));
-  check(JSON.stringify(folders.map((f) => f[1]).sort((a, c) => a - c)) === "[5,15]", `folders: ${JSON.stringify(folders)}`);
+  check(JSON.stringify(folders.map((f) => f[1]).sort((a, c) => a - c)) === "[5,16]", `folders: ${JSON.stringify(folders)}`);
   const s = await said();
   check(/powtórzone na innych kondygnacjach: 5/.test(s), `said: ${s}`);
   return `${b.length} bodies in ${JSON.stringify(folders)}; ${s}`;
@@ -171,6 +171,8 @@ await t.step(9, "Insert file, linked.zip: a project with the one it links, that 
   check(JSON.stringify(folders) === JSON.stringify([["linked: Ground", 3], ["linked: linked", 5]]), `folders: ${JSON.stringify(folders)}`);
   await insert(join(DIR, "building.rvt"));
   await waitBodies(n0 + 11);
+  // (Said just after the bodies are in: a busy machine takes a while.)
+  for (let k = 0; k < 40 && !(await said()).includes("building.rvt"); k++) await sleep(250);
   const alone = await said();
   check(/ma dołączone inne pliki \.rvt, pominięte: linked\.rvt/.test(alone), `said: ${alone}`);
   return `${JSON.stringify(folders)}; ${s}`;

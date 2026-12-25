@@ -82,6 +82,9 @@ is("a spiral run of open risers: each tread on to a line parallel to the next ri
 // Upright risers down behind the treads, the first behind the landing the run leaves; five treads, the last at the top; a
 // nosing profile: the treads' first 0.1 ft with a bevel of 0.05 off its upper edge.
 is("a run with a nosing profile and a tread at its top, its first riser down behind the landing", 334, 3 * (4 * 0.15 + 0.9 * 0.15 - (5 * 0.05 ** 2) / 2 + 5 * 0.6 * 0.08), [30, -40, 0.85, 34.5, -37, 4]);
+// Treads alone, that profile along their fronts and both sides (0.1 ft out past the run's 3 ft): each 1 ft deep, 3.2
+// wide over its lower 0.1 ft, the bevel round three sides above (∫ (1 - u)(3.2 - 2u) du to 0.05).
+is("a run of open treads, the nosing profile along their fronts and sides", 373, 4 * (0.32 + 0.16 - 0.0065 + (2 * 0.05 ** 3) / 3), [40, -40.1, 0.45, 43.7, -36.9, 2.4]);
 is("…the landing on to that riser's front", 335, 0.15 * 3 * 3.1, [27, -40, 0.85, 30.1, -37, 1]);
 {
   const t = mesh("Ground", 334)!;

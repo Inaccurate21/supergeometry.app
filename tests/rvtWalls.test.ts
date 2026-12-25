@@ -96,8 +96,18 @@ is("a rail with rounded corners: one in plan, one up; its sloped end plumb", 253
 check("…the corner itself is gone: nothing of it past the arc", !has(by(253)!, [54.1, -60.1, null]));
 const plan = (r * Math.PI) / 2, rise = 2 * r * 0.5;
 is("a rail that turns and rises at once: round in plan, rising evenly", 257, 0.02 * (7 * Math.sqrt(1.25) + Math.hypot(plan, rise)), [60, -60.1, null, 64.1, -56, null], 5e-4);
-// (The file links another, linked.rvt, as all of ours of a building do: said - that note aside.)
-const said = w.notes.filter((n) => !n.startsWith("links to other .rvt files: "));
+// Round mullions: the radius is not among the sizes read, the box the file stores says it (straight ones, in 72 flats:
+// 0.13 % less than round); one whose box is no round bar's is left out and said. Rails of a round curtain wall: flat,
+// their thickness along the radius - 0.2 ft high, from 9.9 to 10.3 ft; left out where the box says otherwise.
+{
+  const bar = (len: number) => Math.PI * 0.01 * len;
+  is("a round mullion upright, set off its path", 270, bar(5.5), [69.9, -60.05, 0, 70.1, -59.85, 5.5], 2e-3);
+  is("…and one leaning", 272, bar(5), [74.92, -60.1, -0.06, 78.08, -59.9, 4.06], 2e-3);
+  is("a rail of a round curtain wall: bent with it, its thickness along the radius", 276, (Math.PI / 4) * (10.3 ** 2 - 9.9 ** 2) * 0.2, [90, -60, -0.1, 100.3, -49.7, 0.1], 2e-3);
+  check("…those whose box says otherwise left out, said", !by(274) && !by(278) && w.notes.some((n) => /^mullion 274: a round one whose box/.test(n)) && w.notes.some((n) => /^mullion 278: one bent out/.test(n)), w.notes);
+}
+// (The file links another, linked.rvt, as all of ours of a building do: said - that note aside, and the two above.)
+const said = w.notes.filter((n) => !n.startsWith("links to other .rvt files: ") && !/^mullion 27[48]:/.test(n));
 check("nothing in the file left square or left out", !said.length, said.join(" | "));
 
 // Put in the project as the app does: every element one sound body, one of two pieces (a fascia round a slab's two
