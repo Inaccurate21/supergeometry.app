@@ -606,6 +606,8 @@ export interface ShellFeature extends FeatureBase {
   thickness: number;
   /** Flat walls of another thickness (a thicker floor to screw into, a thinner lid): their outside faces, and how thick. */
   other?: { faces: FaceRef[]; thickness: number };
+  /** The wall stands outside the body: what the body was is the hollow (missing: inside it). */
+  outside?: boolean;
 }
 
 /** Move/rotate/scale/mirror/pattern bodies. With `copy`, the originals stay. */

@@ -89,8 +89,20 @@ check("an extrusion of a body's face the file gives no point of: refused, named"
 const tapered = extrude(2, "Extrude1", "NewBodyFeatureOperation", 0, ["c0", "c1", "c2", "c3"], { expression: "20 mm", value: 2 });
 (tapered.detail as any).taperAngleOne = { value: 0.1 };
 (tapered.detail as any).extentOne = { _type: "AllExtentDefinition" };
-const taper = await makeF3dSteps(sk.sketches, [tapered], parameters, newId);
-check("a taper through everything: refused, said so", "refused" in taper && /taper/.test(taper.refused), JSON.stringify(taper));
+// (Refused before; ours now: up to where the last body in its way ends.)
+const widening = structuredClone(tapered);
+(widening.detail as any).operation = "CutFeatureOperation";
+widening.index = 6;
+widening.name = "Extrude3";
+widening._f3d = { extrude: { direction: -1, direction_vector: [0, 0, 1] } };
+const plate = extrude(2, "Extrude1", "NewBodyFeatureOperation", 0, ["c0", "c1", "c2", "c3"], { expression: "20 mm", value: 2 });
+(widening.detail as any).profile = [{ kind: "profile", sketch: "s", sketch_timeline_index: 4 }];
+(widening.detail as any)._f3d_profile_loops = [{ loops: [{ outer: true, curves: [{ id: "c0" }] }] }];
+const taper = await makeF3dSteps(sk.sketches, [plate, widening], parameters, newId);
+const cone = "refused" in taper ? [] : await bodyHealth(taper.steps);
+// (r 5 on the top, growing out by tan 0.1 all the way through 20 mm.)
+const r2 = 5 + 20 * Math.tan(0.1);
+check("a taper through everything: a hole widening from r 5 through the block", cone.length === 1 && Math.abs((cone[0].volume ?? 0) - (8000 - (Math.PI * 20 * (25 + 5 * r2 + r2 * r2)) / 3)) < 0.5, JSON.stringify("refused" in taper ? taper : cone.map((b) => b.volume)));
 (tapered.detail as any).extentOne = { _type: "DistanceExtentDefinition", distance: { value: 2 } };
 (tapered.detail as any).extentType = "SymmetricFeatureExtentType";
 const symTaper = await makeF3dSteps(sk.sketches, [tapered], parameters, newId);

@@ -4,7 +4,7 @@ import { importerExts, importerFor } from "./addons";
 import { runImporter } from "./wasmImport";
 import { newId, parseProject } from "../doc/store";
 import { insertProjectInto, type Inserted } from "../doc/insertProject";
-import type { FaceRef, Feature, ImageFeature, PlaneDef, ProjectDoc, SketchEntity, SketchFeature } from "../doc/types";
+import type { EdgeRef, FaceRef, Feature, ImageFeature, PlaneDef, ProjectDoc, SketchEntity, SketchFeature } from "../doc/types";
 import { emptyDoc } from "../doc/types";
 import { GROUND } from "../geom";
 import { uid } from "../sketch/edit";
@@ -20,7 +20,7 @@ import { stepColours } from "./stepColours";
 import { withLooks } from "../doc/looks";
 import { stlBadPoint } from "../kernel/meshRound";
 import { makeF3dSketches, withF3dTexts, type F3dSketchJson, type MadeSketches } from "./f3dSketch";
-import { makeF3dSteps, sameBodies, type F3dStepJson, type FacesAt, type MadeSteps } from "./f3dSteps";
+import { makeF3dSteps, tryF3dSteps, type EdgesAt, type F3dStepJson, type FacesAt, type MadeSteps } from "./f3dSteps";
 
 /**
  * What a file picker is told to offer. On an iPad or iPhone, nothing: told a list of endings (".stl,.step,.super"),
@@ -266,7 +266,7 @@ export async function insertFile(app: AppContext, chosen?: File): Promise<void> 
         d.features.push(...steps);
         for (const s of steps) d.names = { ...d.names, [s.id]: s.name };
         // (Its bodies built by its steps: named after the file, as its exact bodies are.)
-        const made = rebuilt ? steps.filter((s) => (s.type === "extrude" || s.type === "revolve" || s.type === "loft") && s.mode === "new") : [];
+        const made = rebuilt ? steps.filter((s) => (s.type === "extrude" || s.type === "revolve" || s.type === "loft" || s.type === "sweep" || s.type === "pipe") && s.mode === "new") : [];
         made.forEach((s, i) => (d.names = { ...d.names, [s.id]: made.length > 1 ? `${title} ${i + 1}` : title }));
         for (const v of (rebuilt ?? f3d?.made)?.variables ?? []) {
           const mine = d.variables.find((x) => x.name === v.name);
@@ -1061,18 +1061,20 @@ async function f3dShapes(app: AppContext, file: File): Promise<{ shapes: ({ name
   const single = !got.missing && got.bodies.every((b) => !b.design) && (got.atHome ?? got.bodies.every((b) => !b.path && (got.sketches ?? []).every((k) => !k.path)));
   if (single && got.steps?.length && got.bodies.every((b) => b.solid)) {
     const facesAt: FacesAt = (features, spots) => app.kernel.query<(FaceRef | null)[]>(features, "facesAt", { spots });
-    const r = await makeF3dSteps(made.sketches, got.steps, got.parameters, (t) => app.store.newIdentity(t as Feature["type"]).id, facesAt);
-    if ("refused" in r) why = `a step we have nothing the same of: ${r.refused}`;
-    else {
-      app.ui.setStatus(`Building the steps of ${file.name}…`);
-      const built = await app.kernel.health(r.steps).catch(() => []);
-      if (sameBodies(built.map((b) => ({ volume: b.volume, box: b.box.flat() })), got.bodies)) {
-        rebuilt = r;
-        // (Its bodies' colours as the file shows them: each body built here given that of the file's body it is.)
-        paint = rebuiltPaint(built.map((b) => ({ id: b.id, box: b.box.flat() })), got.bodies);
-      }
-      else why = "built by our steps, its bodies did not come out as the file has them";
-    }
+    const edgesAt: EdgesAt = (features, spots) => app.kernel.query<EdgeRef[][]>(features, "edgesAt", { spots });
+    const r = await tryF3dSteps(
+      (guess) => makeF3dSteps(made.sketches, got.steps!, got.parameters, (t) => app.store.newIdentity(t as Feature["type"]).id, facesAt, { edgesAt, guess }),
+      async (steps) => {
+        app.ui.setStatus(`Building the steps of ${file.name}…`);
+        return (await app.kernel.health(steps).catch(() => [])).map((b) => ({ id: b.id, volume: b.volume, box: b.box.flat() }));
+      },
+      got.bodies,
+    );
+    if ("made" in r) {
+      rebuilt = r.made;
+      // (Its bodies' colours as the file shows them: each body built here given that of the file's body it is.)
+      paint = rebuiltPaint(r.built, got.bodies);
+    } else why = r.refused ? `a step we have nothing the same of: ${r.refused}` : "built by our steps, its bodies did not come out as the file has them";
   }
   return { shapes, made, rebuilt, why, paint };
 }

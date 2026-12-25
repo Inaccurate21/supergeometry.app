@@ -1179,6 +1179,41 @@ export async function query(features: Feature[], kind: string, args: unknown): P
         return hits.length === 1 ? hits[0] : !hits.length && inPlane.length === 1 ? inPlane[0] : null;
       });
     }
+    case "edgesAt": {
+      // {spots: [{mid, length} | {face}]}: the edge of the bodies the steps built whose middle is there and which is that
+      // long - else one that runs through there (none, where edges of two bodies do) - or every edge of the face: as
+      // edges are picked (an .f3d file's steps name edges so - see io/f3dSteps.ts).
+      const oc = getOC();
+      const refOf = (body: string, e: Edge): EdgeRef => {
+        const i = edgeInfo(e);
+        return { body, mid: i.mid, dir: i.dir, length: i.length };
+      };
+      return ((a.spots as { mid?: Vec3; length?: number; face?: FaceRef }[]) ?? []).map((spot): EdgeRef[] => {
+        if (spot.face) {
+          const on = spot.face.body;
+          return resolveFace(need(ctx.bodies, on), spot.face).edges.map((e) => refOf(on, e));
+        }
+        const hits: { ref: EdgeRef; fits: boolean }[] = [];
+        const v = makeVertex(spot.mid!);
+        try {
+          for (const [id, body] of ctx.bodies)
+            for (const e of (body as Partial<Shape3D>).edges ?? []) {
+              const ds = new oc.BRepExtrema_DistShapeShape(v.wrapped, e.wrapped);
+              try {
+                if (!ds.IsDone() || ds.Value() > 1e-3) continue;
+              } finally {
+                ds.delete();
+              }
+              const ref = refOf(id, e);
+              hits.push({ ref, fits: Math.abs(ref.length - spot.length!) < 1e-3 * Math.max(1, spot.length!) });
+            }
+        } finally {
+          v.delete();
+        }
+        const best = hits.some((h) => h.fits) ? hits.filter((h) => h.fits) : hits;
+        return best.length === 1 ? [best[0].ref] : [];
+      });
+    }
     case "edgePoints": {
       // {edges, n?}: points along each edge (the curvature comb samples them).
       const n = Math.max(8, Math.min(1000, (a.n as number) ?? 200));
@@ -4383,6 +4418,25 @@ async function apply(f: Feature, ctx: Ctx): Promise<void> {
       if (faces.length && body.faces.every((g) => faces.some((h) => h.isSame(g)))) {
         faces = [];
         editNotes.push("Every face of the body was picked, so there's no opening: it's hollow inside, sealed. Pick fewer faces for an opening.");
+      }
+      // The wall outside: grown out of the faces kept, their corners met sharp, and what the body was left hollow.
+      if (f.outside) {
+        const t = Math.abs(f.thickness);
+        let wall: Shape3D | null;
+        if (faces.length) wall = thickSolid(body, faces, -t);
+        else {
+          const off = new (getOC().BRepOffsetAPI_MakeOffsetShape)();
+          try {
+            const grown = offsetSolid(off, body, t);
+            wall = grown && checkedBoolean("cut", grown, body);
+          } finally {
+            off.delete();
+          }
+        }
+        if (!wall || !shapeValid(wall) || !(Math.abs(volumeOf(wall)) > 1e-9)) throw new Error("The walls could not be built outside this body - try them thinner");
+        bodies.set(f.body, wall);
+        ctx.freeforms.delete(f.body);
+        return;
       }
       // A freeform: drop the picked cage faces and thicken the rest inward -
       // exact, where shelling its smooth surfaces is unreliable.
