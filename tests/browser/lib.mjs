@@ -92,10 +92,37 @@ export async function reveal(page, sel) {
     } catch {
       return;
     }
-    if (!info || Math.abs(info.dy) < 1) return;
+    if (!info || Math.abs(info.dy) < 1) break;
     await page.mouse.move(info.x, info.y);
     await page.mouse.wheel(0, info.dy);
     await sleep(150);
+  }
+  // Sideways too: a word past the end of a row that scrolls sideways (the line at the bottom, when it holds more than
+  // the screen is wide) - the wheel turned over the row, as a person would, until the word is well inside it (clear of
+  // the row's arrows at its ends).
+  let lastAt = -1;
+  for (let i = 0; i < 12; i++) {
+    let info = null;
+    try {
+      info = await loc.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        let p = el.parentElement;
+        while (p && p !== document.body && !(/(auto|scroll|hidden)/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth + 1)) p = p.parentElement;
+        if (!p || p === document.body) return null;
+        const pr = p.getBoundingClientRect();
+        const dx = r.right > pr.right - 40 ? r.right - pr.right + 56 : r.left < pr.left + 40 ? r.left - pr.left - 56 : 0;
+        return { dx, at: p.scrollLeft, x: pr.left + pr.width / 2, y: pr.top + pr.height / 2 };
+      }, undefined, { timeout: 3000 });
+    } catch {
+      return;
+    }
+    if (!info || Math.abs(info.dx) < 1) return;
+    // (A row the wheel does not move - text cut with an ellipsis - is left as it is.)
+    if (i > 0 && info.at === lastAt) return;
+    lastAt = info.at;
+    await page.mouse.move(info.x, info.y);
+    await page.mouse.wheel(info.dx, 0);
+    await sleep(200);
   }
 }
 
