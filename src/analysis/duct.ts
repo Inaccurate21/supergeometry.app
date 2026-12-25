@@ -556,6 +556,23 @@ function ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOpti
       if (m > best) ((best = m), (bestAt = i));
     }
   }
+  // The lid's cubes over the wall round the hole (a whole face picked, not only its hole) let nothing through: not air to
+  // draw - a slice showed the inlet's speed all over a shut top.
+  for (const o of set.openings) {
+    const at = Math.max(...o.into.map(Math.abs));
+    for (const i of o.lid) {
+      let joined = false;
+      for (let s = 1; s <= 3 && !joined; s++) {
+        const [x, y, z] = [i % nx, Math.floor(i / nx) % ny, Math.floor(i / (nx * ny))].map((v, a) => v + Math.round((o.into[a] / at) * s));
+        const j = x + nx * (y + ny * z);
+        if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz || kind[j] === SOLID) break;
+        joined = kind[j] === AIRC;
+      }
+      if (joined) continue;
+      solid[i] = 1;
+      u.fill(0, 3 * i, 3 * i + 3);
+    }
+  }
   const res = set.openings.map((o, k) => {
     // Through the opening: the air just inside it, along the way in (negative: going out).
     // (Mass through it, as air at the room's density.)

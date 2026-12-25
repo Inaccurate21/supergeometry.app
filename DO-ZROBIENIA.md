@@ -925,3 +925,23 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   (środek ścianki o pół grubości obok – przy 0,5 mm bez znaczenia); obciążenia jako siła rozłożona po węzłach.
 - [x] Wstaw › Projekt przyjmuje pliki „….super.json” (tak zapisuje telefon) – wcześniej „aplikacja nie czyta tego
   rodzaju pliku” (thinwalls.real nr 1).
+
+## Uwagi właściciela z telefonu (25.12): Przeglądarka, materiały, przepływ, wyjaśnienia – zrobione (czeka na wydanie)
+- [x] Panel Przeglądarki po otwarciu aplikacji taki, jak był zostawiony (otwarty albo zamknięty; także gdy zamknęło go
+  narzędzie lub menu na telefonie). phone-analyses.real nr 1.
+- [x] Wytrzymałość i Analiza naprężeń: wspólna lista materiałów – 25 stali i żeliw, inne metale, 28 rodzajów drewna,
+  tworzywa lite, kompozyty, beton, szkło, kamień, materiały projektu; tworzywa z drukarki jak dotąd. Najpierw „Rodzaj”,
+  potem „Materiał”; bryła z nadanym materiałem zaczyna od niego. Drewno wzdłuż włókien, kruche materiały z ostrzeżeniem.
+  Do biblioteki doszło 30 materiałów (m.in. S275, S460, S690QL, stale na śruby, sprężynowa, 316L, duplex, modrzew, dąb).
+  stuff.test, phone-analyses.real nr 2.
+- [x] Postęp (pasek, %, sekundy, Stop) na ekranie bez otwierania menu – przepływ i analiza naprężeń, jak w Wytrzymałości.
+- [x] Przepływ: powietrze śledzone za wylotem w otoczeniu (blisko / 2 × / 4 × / 8 × długość części), prędkości strugi w
+  odległościach i gdzie spada do połowy; za bryłami w tunelu +4/+8 długości; przekrój pokolorowany prędkością, liczba
+  linii, temperatura powietrza, tempo i ilość dymu, dłuższe liczenie, „Czerwony to”, Dopasuj z powietrzem. ductroom.test
+  (pęd strugi stały do 8%, porywa powietrze z otoczenia), phone-analyses.real nr 3.
+- [x] Przy okazji: liczenie przepływu kilka razy szybsze (krok w wektorach WASM; airspeed.test), a wylot węższy od wlotu
+  daje sensowny wynik (wcześniej wychodziły bzdury albo brak liczb).
+- [x] „Co to znaczy?” – okno z wyjaśnieniami i rysunkami (unieruchomienie, naciskane, obciążenie, współczynnik
+  bezpieczeństwa, wloty, wyloty…) i karta podpowiedzi, co stuknąć; × wyłącza ją na stałe.
+- Zostaje: spadek ciśnienia na bardzo wąskim wylocie jest zaniżony (przy 4–9 komórkach w poprzek otworu o 25–60%
+  względem wzoru na ostrą krawędź) – gęstsza siatka pomaga; struga nie wraca wpływem na część (liczona osobno).

@@ -7,6 +7,7 @@ import { settings } from "../settings";
 import { hitToSel, type AppContext, type Sel, type Tool } from "../tools/tool";
 import type { ToolPointer } from "../view/input";
 import { fmtLen } from "../units";
+import { tr } from "../i18n";
 import { el } from "../ui/ui";
 import { explain, guideCard } from "../ui/workCard";
 import { materialOf } from "../bim/materials";
@@ -249,7 +250,7 @@ export class StrengthTool implements Tool {
   private draw(): void {
     const r = this.result;
     if (r && this.body && this.fine) {
-      const said = strengthWords(r, this.stuff, last.stays, (mm) => fmtLen(mm, 2));
+      const said = strengthWords(r, this.stuff, last.stays, (mm) => (mm < 0.005 ? tr("less than {0}").replace("{0}", fmtLen(0.01, 2)) : fmtLen(mm, 2)));
       this.says = said.lines;
       this.level = said.level;
       // Bent as far as shows: a tenth of the part's size at most.

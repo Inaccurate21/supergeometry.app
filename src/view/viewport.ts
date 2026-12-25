@@ -1311,6 +1311,11 @@ export class Viewport {
     this.cam.fit(this.bounds(), animate, this.coveredInsets());
   }
 
+  /** Zoom to this box, in the part of the screen the tools leave free. */
+  fitBox(box: Box3): void {
+    if (!box.isEmpty()) this.cam.fit(box, true, this.coveredInsets());
+  }
+
   /** Zoom to one face (Space over it): the face filling the free part of the screen. */
   zoomToFace(body: string, face: number): boolean {
     const d = this.body(body);

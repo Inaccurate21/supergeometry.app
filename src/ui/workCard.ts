@@ -3,7 +3,14 @@
 // tap and why, until it is put away. Used by Stress Analysis and Airflow (Strength has its own, made the same).
 
 import { tr } from "../i18n";
-import { el } from "./ui";
+
+// (Of its own, not ui.ts's: that one wants a page at once, and tests take the tools' sums without one.)
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
 
 interface Work {
   el: HTMLElement;
