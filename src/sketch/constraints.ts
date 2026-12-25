@@ -870,7 +870,10 @@ function solveGroup(entities: SketchEntity[], live: SketchConstraint[], opts: So
   // Then the joined tangents made exact, from that answer. (Measured so from the start, the solver found its way
   // to joins folded back on themselves: a slot given a bigger end round came out with two spikes, or was refused.)
   const j = joins(r.entities);
-  if (!j.size || exact(r.entities, j) < 1e-10 * scale) return r;
+  // (While a point is dragged, a join already as near as is taken is left for the solve when it is let go: made exact
+  // on every frame as well, a drag of a sketch of three linked outlines took 25 ms a frame instead of 8 - it fell
+  // behind the finger. Further off than that, it is made exact on the frame too, as before.)
+  if (!j.size || exact(r.entities, j) < (opts.drag?.length ? 1e-6 : 1e-10) * scale) return r;
   // (Not from an arc squeezed to a point: Tangent says nothing about one, and made round again it slipped past the
   // check that no curve vanishes. A slot's end round made small again came out a speck with a spike.)
   const round = new Map(r.entities.map((e) => [e.id, e]));
