@@ -140,20 +140,22 @@ check("…door and window themselves (only their boxes known) left out and count
   check("…wall 62 ends on wall 60's side: y −6 to −0.25, 28.75 ft³", !!tw && near(vol(tw.triangles), 28.75 * FT ** 3, 5e-5) && boxIs(box(tw.triangles), [74.75 * FT, -6 * FT, 0, 75.25 * FT, -0.25 * FT, 10 * FT]), show(c));
   check("…nothing said of the joints", !c.notes.some((n) => /wall 6[012]/.test(n)), show(c));
   // Stairs (26.12), no geometry kept, built from their parameters. A monolithic U: run 67 from x 90 to 97 (4 ft wide),
-  // 8 risers of 0.625 ft up to 5 ft, treads 1 ft; its type's structural depth 1 ft square to the nosing line (slope
-  // 0.625, through each tread's front) - the steps' area 0.625 · (1 + … + 7) less what lies under the underside (from
-  // where it meets the floor to x 7), × 4 ft; landing 68, 4 × 8 ft, 1 ft thick under its top at 5 ft; run 69 the same
-  // back, 5 to 10 ft. Stair 72: 5 risers of 0.6 ft, treads 0.9 deep, 0.15 thick reaching 0.1 over the riser below,
-  // risers 0.08 thick reaching down behind the tread below: 4 · 1.0 · 0.15 · 3 + (0.45 + 3 · 0.6 + 0.75) · 0.08 · 3.
-  const h = 0.625, slope = 0.625, under = (x: number) => h + slope * x - Math.hypot(1, slope), x0 = (Math.hypot(1, slope) - h) / slope;
+  // 8 risers of 0.625 ft up to 5 ft, treads 1 ft; its type's structural depth 1 ft square to the line through its risers'
+  // bases (slope 0.625; as the reader's authors found it on a real project - till 26.12 taken from the treads' fronts,
+  // a riser higher) - the steps' area 0.625 · (1 + … + 7) less what lies under the underside (from where it meets the
+  // floor to x 7), × 4 ft; landing 68, 4 × 8 ft, 1 ft thick under its top at 5 ft; run 69 the same
+  // back, 5 to 10 ft. Stair 72: 5 risers of 0.6 ft, treads 0.9 deep, 0.15 thick, their fronts on the riser lines,
+  // risers 0.08 thick, 0.1 behind them, reaching down behind the tread below and up to the next one's underside (the
+  // last too): 4 · 1.0 · 0.15 · 3 + (0.45 + 4 · 0.6) · 0.08 · 3.
+  const h = 0.625, slope = 0.625, under = (x: number) => slope * x - Math.hypot(1, slope), x0 = Math.hypot(1, slope) / slope;
   const runWant = (0.625 * 28 - 0.5 * (7 - x0) * under(7)) * 4 * FT ** 3;
   const r1 = by(c, 67), ld = by(c, 68), r2 = by(c, 69), rb = by(c, 73);
-  check(`…stair run 67: ${(vol(r1?.triangles ?? new Float32Array()) / FT ** 3).toFixed(4)} ft³ of ${(runWant / FT ** 3).toFixed(4)}, x 90 to 97, y 0 to 4, up to 5 ft`, !!r1 && near(vol(r1.triangles), runWant, 1e-5) && boxIs(box(r1.triangles), [90 * FT, 0, 0, 97 * FT, 4 * FT, 5 * FT]), show(c));
+  check(`…stair run 67: ${(vol(r1?.triangles ?? new Float32Array()) / FT ** 3).toFixed(4)} ft³ of ${(runWant / FT ** 3).toFixed(4)}, x 90 to 97, y 0 to 4, up to its last tread at 4.375 ft`, !!r1 && near(vol(r1.triangles), runWant, 1e-5) && boxIs(box(r1.triangles), [90 * FT, 0, 0, 97 * FT, 4 * FT, 4.375 * FT]), show(c));
   check("…its steps: a tread's front at each riser line, 0.625 ft up per tread", !!r1 && [1, 2, 3, 4, 5, 6, 7].every((k) => { const t = r1.triangles; for (let i = 0; i < t.length; i += 3) if (Math.abs(t[i] - (90 + k - 1) * FT) < 0.01 && Math.abs(t[i + 2] - k * h * FT) < 0.01) return true; return false; }), show(c));
   check("…landing 68: 4 × 8 × 1 ft under its top at 5 ft", !!ld && near(vol(ld.triangles), 32 * FT ** 3, 1e-5) && boxIs(box(ld.triangles), [97 * FT, 0, 4 * FT, 101 * FT, 8 * FT, 5 * FT]), show(c));
-  check("…run 69 the same, back from the landing, 5 to 10 ft", !!r2 && near(vol(r2.triangles), runWant, 1e-5) && boxIs(box(r2.triangles), [90 * FT, 4 * FT, 5 * FT, 97 * FT, 8 * FT, 10 * FT]), show(c));
+  check("…run 69 the same, back from the landing, 5 to 9.375 ft", !!r2 && near(vol(r2.triangles), runWant, 1e-5) && boxIs(box(r2.triangles), [90 * FT, 4 * FT, 5 * FT, 97 * FT, 8 * FT, 9.375 * FT]), show(c));
   // (34 m out, its volume within 5e-5 as the joints'.)
-  check("…stair 72's treads and risers, one solid: 2.52 ft³, from x 109.9 (the first nosing) to 113.68 (the last riser's back)", !!rb && near(vol(rb.triangles), 2.52 * FT ** 3, 5e-5) && boxIs(box(rb.triangles), [109.9 * FT, 0, 0, 113.68 * FT, 3 * FT, 3 * FT]), show(c));
+  check("…stair 72's treads and risers, one solid: 2.484 ft³, from x 110 (the first tread's front) to 113.78 (the last riser's back), up to 2.85 ft", !!rb && near(vol(rb.triangles), 2.484 * FT ** 3, 5e-5) && boxIs(box(rb.triangles), [110 * FT, 0, 0, 113.78 * FT, 3 * FT, 2.85 * FT]), show(c));
   check("…all closed and facing out; the stairs themselves counted as built by their parts, nothing said", [r1, ld, r2, rb].every((m) => !!m && closed(m.triangles) && vol(m.triangles) > 0) && c.counts["stairs (built as their runs and landings)"] === 4 && !c.notes.some((n) => /stair|landing/.test(n)), show(c));
   // A rail (26.12): its type's profile - a 0.2 × 0.15 ft rectangle about its origin less a 0.1 × 0.05 one, 0.025 ft² -
   // swept along its path from (90, -0.5, 3.625) up to (97, -0.5, 8), on to (101.5, -0.5, 8), round to (101.5, 8, 8),
@@ -203,13 +205,13 @@ check("…door and window themselves (only their boxes known) left out and count
   check("…both closed and facing out, nothing said of them", [ws, se].every((m) => !!m && closed(m.triangles) && vol(m.triangles) > 0) && !c.notes.some((n) => /wall sweep|slab edge/.test(n)), `${ws?.name}; ${se?.name}; ${c.notes.filter((n) => /sweep|edge|84|87/.test(n)).join(" | ")}`);
   // A spiral run (26.12), of the monolithic run type (structural depth 1 ft): about (170, 0), radii 1 and 4 ft, 7 risers
   // from 0 to 4.2 ft, 180° counter-clockwise in 30° treads. Its side outline as a straight run's along its middle line
-  // (radius 2.5: π·2.5 ft long) - treads (k + 1)·0.6 ft up, the underside 1 ft below the nosing line (square to it), cut
+  // (radius 2.5: π·2.5 ft long) - treads (k + 1)·0.6 ft up, the underside 1 ft below the line through its risers' bases (square to it), cut
   // at the bottom - bent round: volume = the outline's area × (4² − 1²) / 2 / 2.5, less what the 5° chords cut off
   // (× sin 5° / 5°; the climbing faces in four triangles round their middles, so they keep to it).
   {
     const h = 0.6, rise = 4.2, rw = 2.5, L = Math.PI * rw, m = (rise - h) / L, dd = Math.sqrt(1 + m * m);
-    const x0 = (dd - h) / m;
-    const area = (h * L / 6) * 21 - 0.5 * (L - x0) * (rise - dd);
+    const x0 = dd / m;
+    const area = (h * L / 6) * 21 - 0.5 * (L - x0) * (rise - h - dd);
     const d5 = (5 * Math.PI) / 180;
     const want = ((area * (16 - 1)) / 2 / rw) * (Math.sin(d5) / d5);
     const sp = by(c, 91);

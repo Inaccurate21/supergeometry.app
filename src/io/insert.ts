@@ -989,7 +989,9 @@ async function placeCad(app: AppContext, file: File, ext: string, got: CadGot): 
   got.bodies.forEach((b, i) => b.colour && (colours[steps[i].id] = b.colour));
   for (const m of got.meshes) {
     const flat = Array.from({ length: m.triangles.length / 9 }, (_, t) => [0, 1, 2].map((v) => [m.triangles[t * 9 + v * 3], m.triangles[t * 9 + v * 3 + 1], m.triangles[t * 9 + v * 3 + 2]] as [number, number, number]) as [[number, number, number], [number, number, number], [number, number, number]]);
-    const step = { ...app.store.newIdentity("import", m.name), name: m.name, type: "import" as const, format: "stl" as const, fileName: m.name, data: toBase64(stlOfTriangles(flat)), apart: true, ...(building && ext !== "ifc" ? {} : { round: true }) } as Feature;
+    // (Its flat faces made whole and its round parts round. An element of a building stays one body, whatever pieces it
+    // has: read as a mesh only, one of two pieces - a fascia round a slab's two edges - was a body of no volume.)
+    const step = { ...app.store.newIdentity("import", m.name), name: m.name, type: "import" as const, format: "stl" as const, fileName: m.name, data: toBase64(stlOfTriangles(flat)), ...(building && ext !== "ifc" ? {} : { apart: true }), round: true } as Feature;
     steps.push(step);
     if (m.colour) colours[step.id] = m.colour;
   }
@@ -1028,6 +1030,7 @@ async function placeCad(app: AppContext, file: File, ext: string, got: CadGot): 
   if (building && c.levels) parts.push(tr("levels: {0}").replace("{0}", String(c.levels)));
   if (c["built from their parameters"]) parts.push(tr("elements built from their dimensions: {0}").replace("{0}", String(c["built from their parameters"])));
   // (Doors', windows' and openings' cuts in walls built from their dimensions; why one is not cut is in the console.)
+  if (c["repeated up the storeys"]) parts.push(tr("repeated on other storeys: {0}").replace("{0}", String(c["repeated up the storeys"])));
   if (c["openings cut"]) parts.push(tr("openings cut in walls: {0}").replace("{0}", String(c["openings cut"])));
   const uncut = got.notes.filter((n) => /^(insert|opening) \d+ in wall \d+: /.test(n)).length;
   if (uncut) parts.push(tr("openings that could not be cut: {0}").replace("{0}", String(uncut)));

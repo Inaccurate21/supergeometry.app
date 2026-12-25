@@ -99,10 +99,10 @@ await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out,
   const last = (id) => b.filter((x) => x.name.endsWith(`:${id}`)).at(-1);
   check(b.length === n0 + 28, `bodies: ${b.length - n0} more`);
   check([60, 61].every((id) => !!last(id) && near(last(id).volume, 50 * FT3)) && !!last(62) && near(last(62).volume, 28.75 * FT3), `joints: ${JSON.stringify([60, 61, 62].map(last))}`);
-  // (The stairs: two monolithic runs of 0.625 · 28 − ½ · (7 − x0) · u(7) ft² × 4 ft, a 32 ft³ landing, 2.52 ft³ of
+  // (The stairs: two monolithic runs of 0.625 · 28 − ½ · (7 − x0) · u(7) ft² × 4 ft, a 32 ft³ landing, 2.484 ft³ of
   // treads and risers - as rvt20.test works them out.)
-  const sl = 0.625, u7 = sl + sl * 7 - Math.hypot(1, sl), x0 = (Math.hypot(1, sl) - sl) / sl, runV = (0.625 * 28 - 0.5 * (7 - x0) * u7) * 4 * FT3;
-  check([67, 69].every((id) => !!last(id) && near(last(id).volume, runV)) && !!last(68) && near(last(68).volume, 32 * FT3) && !!last(73) && near(last(73).volume, 2.52 * FT3), `stairs: ${JSON.stringify([67, 68, 69, 73].map(last))}`);
+  const sl = 0.625, u7 = sl * 7 - Math.hypot(1, sl), x0 = Math.hypot(1, sl) / sl, runV = (0.625 * 28 - 0.5 * (7 - x0) * u7) * 4 * FT3;
+  check([67, 69].every((id) => !!last(id) && near(last(id).volume, runV)) && !!last(68) && near(last(68).volume, 32 * FT3) && !!last(73) && near(last(73).volume, 2.484 * FT3), `stairs: ${JSON.stringify([67, 68, 69, 73].map(last))}`);
   check(!!last(77) && near(last(77).volume, 0.025 * (Math.hypot(7, 4.375) + 4.5 + 8.5) * FT3), `rail: ${JSON.stringify(last(77))}`);
   check(!!last(78) && near(last(78).volume, 2.4 * FT3) && !!last(80) && near(last(80).volume, 0.48 * FT3) && !!last(82) && near(last(82).volume, 0.32 * FT3), `curtain parts: ${JSON.stringify([78, 80, 82].map(last))}`);
   const s = await said();
@@ -127,6 +127,37 @@ await t.step(6, "Insert file, forms.rfa: a family's forms as sketches and steps 
   const s = await said();
   check(/formy rodziny zbudowane jako kroki: 7/.test(s) && /wycięte pustki: 1/.test(s) && /nie dało się zbudować, pominięte: 2/.test(s) && !/elementy budynku/.test(s), `said: ${s}`);
   return `${b.map((x) => x.name).join(", ")}; ${s}`;
+});
+
+await t.step(7, "Insert file, walls.rvt: an edited wall profile, three walls at a joint, mullions and rounded rails - every element one sound body", async () => {
+  const n0 = (await bodies()).length;
+  await insert(join(DIR, "walls.rvt"));
+  await waitBodies(n0 + 22);
+  await idle(page);
+  const b = await page.evaluate(async (n0) => (await window.sg.health()).slice(n0).map((x) => ({ name: window.sg.app.store.doc.names[x.id] ?? x.name, volume: x.volume, healthy: x.healthy })), n0);
+  check(b.length === 22 && b.every((x) => x.healthy && x.volume > 0), `bodies: ${JSON.stringify(b.filter((x) => !x.healthy || !(x.volume > 0)))} of ${b.length}`);
+  for (const v of [49, 0.296, 0.24012]) check(b.some((x) => near(x.volume, v * FT3)), `none of ${v} ft³: ${b.map((x) => (x.volume / FT3).toFixed(4)).join(" ")}`);
+  const s = await said();
+  check(/elementy budynku: 22/.test(s) && /elementy zbudowane z wymiarów: 22/.test(s), `said: ${s}`);
+  return `${b.length} bodies; ${s}`;
+});
+
+await t.step(8, "Insert file, stairs.rvt: stairs by their treads, risers and nosings, one of them on the storey above again with its rail, joined wall sweeps, a slab edge - every element one sound body", async () => {
+  const n0 = (await bodies()).length;
+  await insert(join(DIR, "stairs.rvt"));
+  await waitBodies(n0 + 20);
+  await idle(page);
+  const b = await page.evaluate(async (n0) => (await window.sg.health()).slice(n0).map((x) => ({ name: window.sg.app.store.doc.names[x.id] ?? x.name, volume: x.volume, healthy: x.healthy })), n0);
+  check(b.length === 20 && b.every((x) => x.healthy && x.volume > 0), `bodies: ${JSON.stringify(b.filter((x) => !x.healthy || !(x.volume > 0)))} of ${b.length}`);
+  for (const [id, v, times] of [[304, 2.49344, 2], [305, 2.7815, 2], [313, 9.27749, 1], [334, 2.90625, 1], [341, 0.08, 2], [350, 0.231, 1]]) {
+    const x = b.filter((y) => y.name.endsWith(`:${id}`) || y.name.endsWith(`-${id}`));
+    check(x.length === times && x.every((y) => near(y.volume, v * FT3)), `${id}: ${JSON.stringify(x)} of ${times} × ${v} ft³`);
+  }
+  const folders = await page.evaluate(() => (window.sg.app.store.doc.folders ?? []).filter((f) => f.name.startsWith("stairs")).map((f) => [f.name, f.items.length]));
+  check(JSON.stringify(folders.map((f) => f[1]).sort((a, c) => a - c)) === "[5,15]", `folders: ${JSON.stringify(folders)}`);
+  const s = await said();
+  check(/powtórzone na innych kondygnacjach: 5/.test(s), `said: ${s}`);
+  return `${b.length} bodies in ${JSON.stringify(folders)}; ${s}`;
 });
 
 const failed = t.finish(errors);

@@ -14,6 +14,10 @@
 //!   building.rvt, house.rvt: its building project (two levels, two walls with a material, a floor with a hole, a
 //!   chair known by its box only) and its house (a roof, a third wall, a door and a window besides); curved.rvt: the
 //!   house with a curved wall (half a circle) and a door in it besides.
+//! - walls.rvt: walls of an edited profile, three at a joint (butt, mitre), mullions in a mitre and bent
+//!   (what each is: testfile::building::walls).
+//! - stairs.rvt: stairs by their types' treads, risers and nosings, one repeated a storey up with its rail
+//!   (what each is: testfile::building::stairs_file).
 //! - forms.rfa: a family of ten forms, sketches and boxes only (what each is: testfile::forms_family).
 //! - sample.3dm: the reader's sample model (cm): a box, a cylinder, a plate with a hole, an extrusion, a mesh, a
 //!   curve, a block placed twice.
@@ -71,6 +75,8 @@ fn main() {
     fs::write(out.join("building.rvt"), mitcad_rvt::testfile::building::project()).unwrap();
     fs::write(out.join("house.rvt"), mitcad_rvt::testfile::building::house()).unwrap();
     fs::write(out.join("curved.rvt"), mitcad_rvt::testfile::building::curved()).unwrap();
+    fs::write(out.join("walls.rvt"), mitcad_rvt::testfile::building::walls()).unwrap();
+    fs::write(out.join("stairs.rvt"), mitcad_rvt::testfile::building::stairs_file()).unwrap();
     fs::write(out.join("sample.3dm"), mitcad_3dm::testfile::sample()).unwrap();
 }
 

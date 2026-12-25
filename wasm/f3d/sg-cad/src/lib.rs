@@ -265,7 +265,32 @@ fn read_rvt(f: &Files, got: &mut Got) {
         None
     };
     let mut cache = rvt_mesh::Cache::default();
-    let skip = std::collections::HashSet::new();
+    // Why an element is not brought in by itself, None for one that is.
+    let left_out = |e: &mitcad_rvt::elements::Element| -> Option<&'static str> {
+        if e.partition.is_none() { Some("no records") }
+            else if e.is_type { Some("types") }
+            else if e.owner_view.is_some() { Some("view-specific (annotations)") }
+            else if e.class.as_deref() == Some("ElementGroup") { Some("groups") }
+            else if e.unplaced_owner.is_some() { Some("in a group's definition") }
+            else if !e.category.is_some_and(categories::is_model) { Some("not a building element") }
+            else { None }
+    };
+    // (What another element's geometry places that is an element of its own - a stair's runs, a railing's balusters, a
+    // rail's supports: brought in once, by itself.)
+    let skip: std::collections::HashSet<i64> = model.elements.iter().filter(|e| left_out(e).is_none()).map(|e| e.id).collect();
+    // A stair repeated up the storeys: how far up each copy of what belongs to it is, and on which level.
+    let copies = |id: i64| -> Vec<(f64, String)> {
+        let b = &model.building;
+        let mut at = id;
+        for _ in 0..6 {
+            if let Some(m) = b.multistory.get(&at) {
+                let Some(base) = model.level(m.base_level).map(|l| l.elevation) else { return Vec::new() };
+                return m.levels.iter().filter_map(|l| model.level(*l)).map(|l| (l.elevation - base, l.name.clone())).filter(|(up, _)| up.abs() > 1e-6).collect();
+            }
+            match b.owners.get(&at) { Some(o) if *o != at => at = *o, _ => return Vec::new() }
+        }
+        Vec::new()
+    };
     let mut tris_total = 0usize;
     // (A family: its forms, whatever their category, handed over to be built as steps.)
     let family = file.kind == mitcad_rvt::Kind::Family;
@@ -304,14 +329,10 @@ fn read_rvt(f: &Files, got: &mut Got) {
                 got.meshes.push((e.type_name.clone().or(e.name.clone()).unwrap_or_else(|| e.display_name()), tri, material_of(e), here.clone()));
             }
         }
-        let why: Option<&'static str> = if e.partition.is_none() { Some("no records") }
-            else if e.is_type { Some("types") }
-            else if e.owner_view.is_some() { Some("view-specific (annotations)") }
-            else if e.class.as_deref() == Some("ElementGroup") { Some("groups") }
-            else if e.unplaced_owner.is_some() { Some("in a group's definition") }
-            else if !e.category.is_some_and(categories::is_model) { Some("not a building element") }
-            else { None };
-        if let Some(w) = why { got.count(w); continue; }
+        if let Some(w) = left_out(e) { got.count(w); continue; }
+        // (A rail's support the rail does not list: an earlier layout's, that nothing places.)
+        if model.building.owners.get(&e.id).and_then(|o| model.building.sweeps.get(o)).is_some_and(|r| r.path3d.is_some() && !r.supports.contains(&e.id)) { got.count("supports of an earlier layout"); continue; }
+        let mut stored = false;
         let mut tri: Vec<f32> = Vec::new();
         match rvt_mesh::element_mesh(&model, e.id, &mut cache, &skip) {
             Some(Ok(m)) => {
@@ -323,16 +344,17 @@ fn read_rvt(f: &Files, got: &mut Got) {
                 }
             }
         }
+        stored |= !tri.is_empty();
         if tri.is_empty() {
             // (No geometry kept: a wall or floor from its parameters.)
             let b = &model.building;
             let mut said = Vec::new();
             let base = e.level.and_then(|l| model.level(l)).map(|l| l.elevation).unwrap_or(0.0);
             let made = b.walls.get(&e.id).and_then(|w| rvt_build::wall(&model, b, w, &mut said)).or_else(|| b.slabs.get(&e.id).and_then(|s| rvt_build::slab(b, s).or_else(|| rvt_build::roof(&model, b, s, &mut said))))
-                .or_else(|| b.stair_runs.get(&e.id).and_then(|r| rvt_build::stair_run(b, r, e.type_id, base, &mut said)))
-                .or_else(|| b.landings.get(&e.id).and_then(|l| rvt_build::landing(b, l, e.type_id, base, &mut said)))
+                .or_else(|| b.stair_runs.get(&e.id).and_then(|r| rvt_build::stair_run(&model, b, r, e.type_id, base, &mut said)))
+                .or_else(|| b.landings.get(&e.id).and_then(|l| rvt_build::landing(&model, b, l, e.type_id, base, &mut said)))
                 .or_else(|| b.sweeps.get(&e.id).filter(|s| s.path3d.is_some()).and_then(|s| rvt_build::rail(b, s, &mut said)))
-                .or_else(|| b.sweeps.get(&e.id).filter(|s| s.path3d.is_none() && !s.paths.is_empty()).and_then(|s| rvt_build::profile_sweep(b, s, &mut said)))
+                .or_else(|| b.sweeps.get(&e.id).filter(|s| s.path3d.is_none() && !s.paths.is_empty()).and_then(|s| rvt_build::profile_sweep(b, s, e.bbox, &mut said)))
                 .or_else(|| b.instances.get(&e.id).and_then(|i| rvt_build::curtain_part(b, i, &mut said)));
             // (A stair itself: its runs and landings are elements of their own.)
             if made.is_none() && e.class.as_deref() == Some("StairsElement") { got.count("stairs (built as their runs and landings)"); continue; }
@@ -348,7 +370,16 @@ fn read_rvt(f: &Files, got: &mut Got) {
         let level = level_name(e);
         let name = if level.is_empty() { e.display_name() } else { format!("{level} / {}", e.display_name()) };
         got.count("elements");
-        got.meshes.push((name, tri, material_of(e), vec![[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]]));
+        // (A rail's and a railing's own geometry holds its copies up the storeys already.)
+        let again = if stored && (model.building.sweeps.get(&e.id).is_some_and(|r| r.path3d.is_some()) || e.class.as_deref().is_some_and(|c| c.contains("Railing"))) { Vec::new() } else { copies(e.id) };
+        for (up, on) in again {
+            tris_total += tri.len() / 9;
+            let up = (up * FOOT_MM) as f32;
+            let moved: Vec<f32> = tri.iter().enumerate().map(|(i, v)| if i % 3 == 2 { v + up } else { *v }).collect();
+            got.count("repeated up the storeys");
+            got.meshes.push((format!("{on} / {}", e.display_name()), moved, material_of(e), here.clone()));
+        }
+        got.meshes.push((name, tri, material_of(e), here.clone()));
     }
     got.count_by("levels", model.levels.len());
     if got.meshes.is_empty() && got.forms.is_empty() { got.note("no element with a shape: none the file keeps geometry of, nor walls or floors to build"); }

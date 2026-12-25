@@ -119,8 +119,8 @@ pub fn element_mesh(
 ) -> Option<Result<ElementMesh, String>> {
     let g = model.geometry.get(&id)?;
     let mut out = ElementMesh::default();
-    let mut seen = skip.clone();
-    add_grep(model, g, &IDENTITY, 0, &mut seen, cache, &mut out);
+    let mut seen = HashSet::new();
+    add_grep(model, g, &IDENTITY, 0, skip, &mut seen, cache, &mut out);
     if out.triangles.is_empty() {
         let why = out
             .notes
@@ -269,6 +269,7 @@ fn add_grep(
     g: &GRep,
     t: &Trf,
     depth: usize,
+    skip: &HashSet<i64>,
     seen: &mut HashSet<i64>,
     cache: &mut Cache,
     out: &mut ElementMesh,
@@ -319,13 +320,13 @@ fn add_grep(
         out.placed += 1;
         let placed = compose(t, &p.transform);
         if let Some(e) = &p.embedded {
-            add_grep(model, e, &placed, depth + 1, seen, cache, out);
+            add_grep(model, e, &placed, depth + 1, skip, seen, cache, out);
         }
         if let Some(sym) = p.symbol {
             match model.geometry.get(&sym) {
                 // (A type placing itself would not end.)
-                Some(sg) if seen.insert(sym) => {
-                    add_grep(model, sg, &placed, depth + 1, seen, cache, out);
+                Some(sg) if !skip.contains(&sym) && seen.insert(sym) => {
+                    add_grep(model, sg, &placed, depth + 1, skip, seen, cache, out);
                     seen.remove(&sym);
                 }
                 Some(_) => {}

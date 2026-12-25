@@ -737,7 +737,27 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   0,5 mm) – żeberko 0,4 mm zmierzone jako 0,35, żeberko 0,9 mm nie zgłoszone; 70 ms.
 
 ## Z etapu 20 (23.12.2026) – .rvt/.rfa: co zostało
-- Ściany i stropy bez zapisanej geometrii budowane z wymiarów: profil edytowany ściany pominięty.
+- [x] 26.12: **reguły sprawdzone przez autorów czytnika na prawdziwych projektach** (opis: wasm/f3d/crates/rvt/README.md)
+  zamiast naszych wcześniejszych założeń „bez prawdziwej próbki” – jeśli wpis niżej mówi inaczej, obowiązuje ten:
+  - ściany: profil edytowany (obrys z otworami), połączenia trzech i więcej ścian (na styk i na ukos);
+  - ściany kurtynowe: słupki brzegowe, o nierównych szerokościach, narożne (prostokątny i z dwóch ramion), końce na ukos,
+    słupek wygięty w płaszczyźnie ściany;
+  - poręcze: zaokrąglone narożniki (też wznoszące się), wszystkie pętle ścieżki, wolne końce pionowo;
+  - schody: przód stopnicy na linii podstopnicy, podstopnica za nim o nosek; ostatnia podstopnica do spodu stopnicy nad
+    nią; podstopnice pochylone; profil noska z przodu stopnic; stopnica na górze biegu; bieg monolityczny – spód
+    o głębokość konstrukcji pod linią przez dolne końce podstopnic (dotąd o jedną podstopnicę za wysoko, czyli bieg był
+    za cienki: w curved.rvt 23,29 ft³ zamiast 37,32); bieg kręcony – tył stopnicy równoległy do następnej linii;
+  - spocznik z biegów: grubość ich stopnicy, krawędź przedłużona pod pierwszą podstopnicę biegu, który z niego wychodzi;
+  - schody powtórzone na kolejnych kondygnacjach: biegi, spoczniki, poręcze i ich wsporniki na każdej z nich; wsporniki
+    ze starszego układu poręczy pomijane;
+  - listwy ścian połączone ze sobą – na ukos w dwusiecznej; krawędź stropu po tej stronie, po której leży jej obrys;
+  - każdy element jedną bryłą (też z dwóch kawałków – dotąd taka krawędź stropu wchodziła bez objętości).
+  Nowe pliki próbne walls.rvt i stairs.rvt (z naszego generatora): rvtWalls.test 25/25, rvtStairs.test 20/20, rvt20.test
+  70/70 (liczby schodów zmienione celowo, jak wyżej), cad19 50/50, przeglądarka rvt20 8/8. **Nadal nie sprawdzone na
+  prawdziwym pliku .rvt.**
+  Zostaje: ściany łukowe – końce proste; „ucięcie prosto” trzech ścian; słupki okrągłe i wygięte poza płaszczyznę ściany;
+  noski w biegach zabiegowych, wzdłuż boków stopnic, przy pochylonych podstopnicach i na krawędzi spocznika; listwa cięta
+  innym elementem. Każde z komunikatem w konsoli.
 - [x] 26.12: **połączenia ścian prostych** wg pliku (lista ścian przy końcu i rodzaj połączenia): na styk – ściana
   wymieniona pierwsza biegnie do dalszej ściany drugiej, druga kończy się na bliższej; ściana kończąca się na boku
   innej – do jej bliższej ściany; na ukos (mitre) – cięcie przez punkty, gdzie spotykają się ściany wewnętrzne
@@ -841,7 +861,7 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   własne pola form (czy to pustka, kąty) – szukane po nazwach w schemacie zapisanym w pliku; gdy żadna nie pasuje, forma
   wchodzi jako bryła i jest o tym komunikat. rvtForms.test 36/36, przeglądarka rvt20 nr 6. **Sprawdzone na pliku
   próbnym napisanym przez nas, nie na prawdziwej rodzinie** (brak próbki na wolnej licencji).
-- Elementy przychodzą jako siatki (nie bryły dokładne); linki do innych plików .rvt pominięte.
+- Elementy przychodzą jako siatki z zaokrąglonymi ścianami (nie bryły dokładne); linki do innych plików .rvt pominięte.
 - Sprawdzone tylko na plikach próbnych z testów czytnika (prawdziwych plików .rvt brak na wolnej licencji do testów).
 
 ## Z etapu 19 (23.12.2026) – inne pliki CAD: co zostało
