@@ -392,8 +392,9 @@ const EXPECTN = {
   209: { "Cofnięcie narożnika": /three or more rounded edges/ },
   // (No overhang on the box's own faces: the supports go under the lying cylinder only.)
   // (The top face turned round its own front edge while moving along it: the edge stays on the axis the whole way,
-  // and the solid it sweeps is pinched there - the app says it would damage the body.)
-  172: { Przesuw: /would damage the body/ },
+  // and the solid it sweeps is pinched there - the app says it would damage the body, or, caught by the check
+  // before that one, that it would leave hair-thin faces: either is the same refusal, 26.12.)
+  172: { Przesuw: /would damage the body|would leave hair-thin faces/ },
 };
 /** Options after which nothing is made, rightly - and the app says why (what it shows must match). */
 const NOTHING = {
