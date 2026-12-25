@@ -4,6 +4,7 @@ import { importerExts, importerFor } from "./addons";
 import { runImporter } from "./wasmImport";
 import { newId, parseProject } from "../doc/store";
 import { insertProjectInto, type Inserted } from "../doc/insertProject";
+import type { MadeForms, RvtForm } from "./rvtForms";
 import type { EdgeRef, FaceRef, Feature, ImageFeature, PlaneDef, ProjectDoc, SketchEntity, SketchFeature } from "../doc/types";
 import { emptyDoc } from "../doc/types";
 import { GROUND } from "../geom";
@@ -918,9 +919,11 @@ async function insertCad(app: AppContext, file: File, ext: string): Promise<bool
 /** What a CAD or building file gave: exact bodies and meshes, each with its name and colour. */
 interface CadGot {
   bodies: { brep: string; solid: boolean; path?: string; colour?: string }[];
-  meshes: { name: string; colour?: string; triangles: Float32Array }[];
+  /** `form`: the shape of a family's form of that id; `whole`: a family type's whole shape. */
+  meshes: { name: string; colour?: string; triangles: Float32Array; form?: number; whole?: boolean }[];
   notes: string[];
   counts: Record<string, number>;
+  forms?: RvtForm[];
 }
 
 /** The bodies and meshes read from a file put in the project, and what came in said (see insertCad). */
@@ -932,8 +935,35 @@ async function placeCad(app: AppContext, file: File, ext: string, got: CadGot): 
   // (A .3dm with no solid to make exact - meshes only, or nothing it can read: read as before, mesh by mesh, with its
   // layers.)
   if (ext === "3dm" && !got.bodies.length) return false;
-  if (!got.bodies.length && !got.meshes.length) {
-    app.ui.toast(`Could not insert ${file.name}: ${tr(cadRefusal(got.notes))}`, "error");
+  // A family's forms (.rfa) as steps of ours; the shapes the file keeps of them only where they can't be.
+  let forms: MadeForms | undefined;
+  if (got.forms?.length) {
+    app.ui.setStatus(`Building the steps of ${file.name}…`);
+    try {
+      const { makeRvtForms } = await import("./rvtForms");
+      forms = await makeRvtForms(got.forms, (t) => app.store.newIdentity(t as Feature["type"]).id, async (steps) => (await app.kernel.health(steps)).map((b) => ({ id: b.id, volume: b.volume, box: b.box.flat() })), tr);
+    } finally {
+      app.ui.setStatus(null);
+    }
+    if (forms.left.length) console.info(`${file.name}:`, forms.left.map((l) => `${l.form.kind} ${l.form.id}: ${l.why}`));
+    const lost = forms.left.filter((l) => !l.void);
+    const kept = got.meshes.filter((m) => m.form !== undefined && lost.some((l) => l.form.id === m.form));
+    const whole = got.meshes.find((m) => m.whole);
+    // (A solid neither made nor kept by itself: the type's whole shape instead of a family with a part missing.)
+    if (whole && lost.some((l) => !kept.some((m) => m.form === l.form.id))) {
+      forms = { ...forms, steps: [], bodies: new Map(), hidden: [], left: [], cut: 0, unsaid: 0 };
+      got = { ...got, meshes: [...got.meshes.filter((m) => m.form === undefined && !m.whole), whole] };
+    } else {
+      got = { ...got, meshes: [...got.meshes.filter((m) => m.form === undefined && !m.whole), ...kept] };
+      forms.left = forms.left.filter((l) => l.void || !kept.some((m) => m.form === l.form.id));
+    }
+  } else if (got.meshes.some((m) => m.whole)) {
+    // (No forms: a type's whole shape, the first one's - the others are the family at other sizes.)
+    const first = got.meshes.find((m) => m.whole);
+    got = { ...got, meshes: got.meshes.filter((m) => !m.whole || m === first) };
+  }
+  if (!got.bodies.length && !got.meshes.length && !forms?.steps.length) {
+    app.ui.toast(`Could not insert ${file.name}: ${tr(got.forms?.length ? "its forms couldn't be built again from their sketches, and it keeps no shape of them" : cadRefusal(got.notes))}`, "error");
     return true;
   }
   const tris = got.meshes.reduce((n, m) => n + m.triangles.length / 9, 0);
@@ -951,7 +981,7 @@ async function placeCad(app: AppContext, file: File, ext: string, got: CadGot): 
     seen.set(base, n);
     return (count.get(base) ?? 1) > 1 ? `${base} ${n}` : base;
   };
-  const steps: Feature[] = got.bodies.map((b) => {
+  const steps: Feature[] = got.bodies.map((b): Feature => {
     const name = named(baseOf(b));
     return { ...app.store.newIdentity("import", name), name, type: "import" as const, format: "brep" as const, fileName: `${name} (${file.name})`, data: toBase64(new TextEncoder().encode(b.brep)), apart: true } as Feature;
   });
@@ -963,24 +993,38 @@ async function placeCad(app: AppContext, file: File, ext: string, got: CadGot): 
     steps.push(step);
     if (m.colour) colours[step.id] = m.colour;
   }
+  if (forms) {
+    steps.push(...forms.steps);
+    for (const f of got.forms ?? []) for (const id of forms.bodies.get(f.id) ?? []) if (f.colour) colours[id] = f.colour;
+  }
+  const made = new Set(forms?.steps.map((s) => s.id));
+  const bodies = new Set([...(forms?.bodies.values() ?? [])].flat().map((id) => id.split(":")[0]));
   const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   app.store.commit((d) => {
     d.features.push(...steps);
-    for (const s of steps) d.names = { ...d.names, [s.id]: s.name };
+    for (const s of steps) if (!made.has(s.id) || bodies.has(s.id)) d.names = { ...d.names, [s.id]: s.name };
+    if (forms?.hidden.length) d.hidden = [...new Set([...d.hidden, ...forms.hidden])];
     if (Object.keys(colours).length) d.colors = { ...d.colors, ...colours };
     if (steps.length < 2) return;
     const ids = steps.map((s) => s.id);
     d.historyGroups = [...(d.historyGroups ?? []), { id: `hgroup-${stamp}`, name: title, steps: ids }];
+    // (Of a family's steps, those that are bodies.)
+    const shown = (s: Feature) => !made.has(s.id) || bodies.has(s.id);
     // (A building's elements: a folder per level, `title: level`; else one folder.)
     const level = (s: Feature) => (building ? (/^(.+?) \/ /.exec(s.name)?.[1] ?? "") : "");
     const levels = [...new Set(steps.map(level))];
     if (levels.length > 1 || (levels.length === 1 && levels[0])) {
-      d.folders = [...(d.folders ?? []), ...levels.map((l, k) => { const items = steps.filter((s) => level(s) === l).map((s) => s.id); return { id: `folder-${stamp}-${k}`, name: l ? `${title}: ${l}` : title, items: [...items], fresh: items }; })];
-    } else d.folders = [...(d.folders ?? []), { id: `folder-${stamp}`, name: title, items: [...ids], fresh: ids }];
+      d.folders = [...(d.folders ?? []), ...levels.map((l, k) => { const items = steps.filter((s) => shown(s) && level(s) === l).map((s) => s.id); return { id: `folder-${stamp}-${k}`, name: l ? `${title}: ${l}` : title, items: [...items], fresh: items }; })];
+    } else {
+      const items = steps.filter(shown).map((s) => s.id);
+      d.folders = [...(d.folders ?? []), { id: `folder-${stamp}`, name: title, items: [...items], fresh: items }];
+    }
   });
   const c = got.counts;
-  const parts = building ? [tr("building elements: {0}").replace("{0}", String(got.meshes.length))] : [tr("bodies exact: {0}").replace("{0}", String(got.bodies.length))];
+  const parts = building ? [...(forms?.bodies.size ? [tr("family forms built as steps: {0}").replace("{0}", String(forms.bodies.size))] : []), ...(got.meshes.length || !forms?.bodies.size ? [tr("building elements: {0}").replace("{0}", String(got.meshes.length))] : [])] : [tr("bodies exact: {0}").replace("{0}", String(got.bodies.length))];
   if (got.meshes.length && !building) parts.push(tr("meshes: {0}").replace("{0}", String(got.meshes.length)));
+  if (forms?.cut) parts.push(tr("voids cut: {0}").replace("{0}", String(forms.cut)));
+  if (forms?.left.length) parts.push(tr("forms that could not be built, left out: {0}").replace("{0}", String(forms.left.length)));
   if (building && c.levels) parts.push(tr("levels: {0}").replace("{0}", String(c.levels)));
   if (c["built from their parameters"]) parts.push(tr("elements built from their dimensions: {0}").replace("{0}", String(c["built from their parameters"])));
   // (Doors', windows' and openings' cuts in walls built from their dimensions; why one is not cut is in the console.)
@@ -995,6 +1039,7 @@ async function placeCad(app: AppContext, file: File, ext: string, got: CadGot): 
   if (c.suppressed) parts.push(tr("suppressed, left out: {0}").replace("{0}", String(c.suppressed)));
   if (c.curves) parts.push(tr("curves, points or texts left out: {0}").replace("{0}", String(c.curves)));
   app.ui.toast(`${file.name}: ${parts.join(", ")}`);
+  if (forms?.unsaid && forms.bodies.size) app.ui.toast(`${file.name}: ${tr("the file doesn't say of every form whether it is a solid or a void - those came in as solids: {0}").replace("{0}", String(forms.unsaid))}`);
   const open = got.bodies.filter((b) => !b.solid).length;
   if (open) app.ui.toast(`${file.name}: bodies not closed: ${open} - they come in as surfaces`);
   const missing = got.notes.filter((n) => n.startsWith("not in the .zip: ")).map((n) => n.slice(17));

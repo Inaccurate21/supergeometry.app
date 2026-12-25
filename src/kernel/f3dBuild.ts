@@ -6,6 +6,7 @@
 // sewn and a closed shell becomes a solid. A face on a surface this can't make (or a procedural blend with no
 // approximation stored) is filled across its edges, so the body stays closed: told in the notes.
 
+import type { RvtForm } from "../io/rvtForms";
 import { cast, getOC, makeVertex, type Face, type Shape3D } from "replicad";
 import { areaProperties } from "./ocFree";
 import { stretchShape } from "./stretch";
@@ -722,7 +723,7 @@ export interface CadBody extends F3dBody {
  * Another CAD file's bodies (io/f3dRead.ts readCadBodies): each placed body as BRep text, where its assembly or
  * block puts it, with its colour; meshes (a .3dm's, or a face that would not convert) as triangles, each copy placed.
  */
-export async function readCad(bytes: Uint8Array, name: string, wasm?: Uint8Array): Promise<{ bodies: CadBody[]; meshes: { name: string; colour?: string; triangles: Float32Array }[]; notes: string[]; counts: Record<string, number>; unit: string | null; main: string | null }> {
+export async function readCad(bytes: Uint8Array, name: string, wasm?: Uint8Array): Promise<{ bodies: CadBody[]; meshes: { name: string; colour?: string; triangles: Float32Array; form?: number; whole?: boolean }[]; notes: string[]; counts: Record<string, number>; unit: string | null; main: string | null; forms?: RvtForm[] }> {
   const { readCadBodies } = await import("../io/f3dRead");
   const { measureVolume } = await import("replicad");
   const got = await readCadBodies(bytes, name, wasm);
@@ -751,7 +752,7 @@ export async function readCad(bytes: Uint8Array, name: string, wasm?: Uint8Array
     bodies.push({ brep: shape.serialize(), solid: b.solid, box: [...lo, ...hi], volume: b.solid ? measureVolume(shape as never) : 0, ...(path ? { path } : {}), ...(colour ? { colour } : {}) });
   }
   if (stretched) notes.push(`placed stretched more one way than another, left out: ${stretched}`);
-  const list = Array.isArray(got.extra.meshes) ? (got.extra.meshes as { name: string; colour: unknown; at: number[][] }[]) : [];
+  const list = Array.isArray(got.extra.meshes) ? (got.extra.meshes as { name: string; colour: unknown; at: number[][]; form?: number | null; whole?: boolean }[]) : [];
   const meshes = list.map((m, k) => {
     const src = got.meshes[k] ?? new Float32Array();
     const out = new Float32Array(src.length * Math.max(1, m.at.length));
@@ -761,7 +762,9 @@ export async function readCad(bytes: Uint8Array, name: string, wasm?: Uint8Array
         for (let a = 0; a < 3; a++) out[c * src.length + i + a] = t[a * 4] * x + t[a * 4 + 1] * y + t[a * 4 + 2] * z + t[a * 4 + 3];
       }
     });
-    return { name: m.name, ...(hex(m.colour) ? { colour: hex(m.colour) } : {}), triangles: out };
+    return { name: m.name, ...(hex(m.colour) ? { colour: hex(m.colour) } : {}), triangles: out, ...(typeof m.form === "number" ? { form: m.form } : {}), ...(m.whole ? { whole: true } : {}) };
   });
-  return { bodies, meshes, notes: [...new Set(notes)], counts: (got.extra.counts as Record<string, number>) ?? {}, unit: (got.extra.unit as string) ?? null, main: (got.extra.main as string) ?? null };
+  // (A family's forms, to be made steps: io/rvtForms.ts.)
+  const forms = Array.isArray(got.extra.forms) ? (got.extra.forms as (Omit<RvtForm, "colour"> & { colour: unknown })[]).map((f): RvtForm => ({ ...f, colour: hex(f.colour) })) : [];
+  return { bodies, meshes, ...(forms.length ? { forms } : {}), notes: [...new Set(notes)], counts: (got.extra.counts as Record<string, number>) ?? {}, unit: (got.extra.unit as string) ?? null, main: (got.extra.main as string) ?? null };
 }

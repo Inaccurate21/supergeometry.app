@@ -834,7 +834,13 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   do którego należą; pól z wymiarami i przebiegiem w zapisanych formatach nie ma, więc ich kształt byłby zgadywany.
   **Tralki i słupki balustrad** oraz same rodziny (meble, drzwi, okna) – geometria rodziny nie jest w pliku projektu,
   gdy nie została zapisana; liczone jako „znane tylko jako prostopadłościan obrysu”.
-- Plik .rfa (rodzina) zwykle nie przechowuje gotowej geometrii, tylko formy rodziny – wtedy komunikat.
+- [x] 26.12: **formy rodziny z pliku .rfa** (wyciągnięcie, połączenie kształtów, przeciągnięcie, połączenie po ścieżce, obrót – pełny
+  albo o kąt) wchodzą jako nasze szkice i kroki, które można dalej zmieniać; pustki są wycinane z brył, które spotykają.
+  Każda forma liczy się tylko wtedy, gdy zbudowana bryła zgadza się z obrysem z pliku (0,5 mm); inaczej wchodzi kształt
+  zapisany w pliku, a gdy go nie ma – komunikat, ile pominięto. Czego nie wiadomo z publicznych źródeł: jak plik nazywa
+  własne pola form (czy to pustka, kąty) – szukane po nazwach w schemacie zapisanym w pliku; gdy żadna nie pasuje, forma
+  wchodzi jako bryła i jest o tym komunikat. rvtForms.test 36/36, przeglądarka rvt20 nr 6. **Sprawdzone na pliku
+  próbnym napisanym przez nas, nie na prawdziwej rodzinie** (brak próbki na wolnej licencji).
 - Elementy przychodzą jako siatki (nie bryły dokładne); linki do innych plików .rvt pominięte.
 - Sprawdzone tylko na plikach próbnych z testów czytnika (prawdziwych plików .rvt brak na wolnej licencji do testów).
 

@@ -26,6 +26,7 @@ pub mod brep;
 pub mod building;
 pub mod categories;
 pub mod elements;
+pub mod forms;
 pub mod gzip;
 pub mod info;
 pub mod params;

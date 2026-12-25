@@ -46,6 +46,12 @@ struct Got {
     meshes: Vec<(String, Vec<f32>, Option<[f64; 3]>, Vec<[f64; 16]>)>,
     counts: HashMap<&'static str, usize>,
     unit: Option<String>,
+    /// A family's forms (an .rfa's): what the page builds them again of (see rvt_forms).
+    forms: Vec<Value>,
+    /// Meshes that are a form's own shape as the file keeps it (mesh, the form's id), and those that are a family
+    /// type's whole shape: taken only where the forms themselves can't be built.
+    of_form: HashMap<usize, i64>,
+    whole: std::collections::HashSet<usize>,
 }
 impl Got {
     fn note(&mut self, n: impl Into<String>) {
@@ -261,7 +267,43 @@ fn read_rvt(f: &Files, got: &mut Got) {
     let mut cache = rvt_mesh::Cache::default();
     let skip = std::collections::HashSet::new();
     let mut tris_total = 0usize;
+    // (A family: its forms, whatever their category, handed over to be built as steps.)
+    let family = file.kind == mitcad_rvt::Kind::Family;
+    let mut forms = std::collections::HashSet::new();
+    if family {
+        if let (Ok(declared), Ok(parts)) = (mitcad_rvt::elements::element_table(&file, &schema), file.partitions(&schema)) {
+            for f in mitcad_rvt::forms::read(&schema, &declared, &parts) {
+                forms.insert(f.id);
+                let colour = model.element(f.id).and_then(&material_of);
+                got.forms.push(form_json(&f, colour));
+            }
+        }
+        got.count_by("forms", forms.len());
+    }
+    let mesh_of = |id: i64, cache: &mut rvt_mesh::Cache| -> Vec<f32> {
+        match rvt_mesh::element_mesh(&model, id, cache, &skip) {
+            Some(Ok(m)) => m.triangles.iter().flatten().flat_map(|&i| m.points[i as usize].map(|c| c as f32)).collect(),
+            _ => Vec::new(),
+        }
+    };
+    let here = vec![[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]];
     for e in &model.elements {
+        if forms.contains(&e.id) {
+            let tri = mesh_of(e.id, &mut cache);
+            if !tri.is_empty() {
+                got.of_form.insert(got.meshes.len(), e.id);
+                got.meshes.push((e.display_name(), tri, material_of(e), here.clone()));
+            }
+            continue;
+        }
+        // (A family's type: its whole shape, where the file keeps it.)
+        if family && e.is_type && e.class.as_deref() == Some("FamilySymbol") {
+            let tri = mesh_of(e.id, &mut cache);
+            if !tri.is_empty() {
+                got.whole.insert(got.meshes.len());
+                got.meshes.push((e.type_name.clone().or(e.name.clone()).unwrap_or_else(|| e.display_name()), tri, material_of(e), here.clone()));
+            }
+        }
         let why: Option<&'static str> = if e.partition.is_none() { Some("no records") }
             else if e.is_type { Some("types") }
             else if e.owner_view.is_some() { Some("view-specific (annotations)") }
@@ -309,7 +351,26 @@ fn read_rvt(f: &Files, got: &mut Got) {
         got.meshes.push((name, tri, material_of(e), vec![[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]]));
     }
     got.count_by("levels", model.levels.len());
-    if got.meshes.is_empty() { got.note("no element with a shape: none the file keeps geometry of, nor walls or floors to build"); }
+    if got.meshes.is_empty() && got.forms.is_empty() { got.note("no element with a shape: none the file keeps geometry of, nor walls or floors to build"); }
+}
+
+/// A family's form as the page takes it, in mm: its kind, box, sketches' curves, yes/no fields and numbers.
+fn form_json(f: &mitcad_rvt::forms::Form, colour: Option<[f64; 3]>) -> Value {
+    use mitcad_rvt::{building::Curve, elements::FOOT_MM as MM, forms::Kind};
+    let at = |p: &[f64; 3]| json!([p[0] * MM, p[1] * MM, p[2] * MM]);
+    let curve = |c: &Curve| match c {
+        Curve::Line { start, end } => json!({ "k": "line", "a": at(start), "b": at(end) }),
+        Curve::Arc { center, x_axis, y_axis, radius, start, end } => json!({ "k": "arc", "c": at(center), "x": x_axis, "y": y_axis, "rx": radius * MM, "ry": radius * MM, "t0": start, "t1": end }),
+        Curve::Ellipse { center, x_axis, y_axis, rx, ry, start, end } => json!({ "k": "arc", "c": at(center), "x": x_axis, "y": y_axis, "rx": rx * MM, "ry": ry * MM, "t0": start, "t1": end }),
+        Curve::Helix { .. } => json!({ "k": "other" }),
+    };
+    json!({
+        "id": f.id,
+        "kind": match f.kind { Kind::Extrusion => "extrusion", Kind::Blend => "blend", Kind::Sweep => "sweep", Kind::SweptBlend => "sweptblend", Kind::Revolution => "revolution" },
+        "box": f.bbox.map(|b| b.map(|v| v * MM)),
+        "sketches": f.sketches.iter().map(|s| json!({ "field": s.field, "curves": s.curves.iter().map(curve).collect::<Vec<_>>() })).collect::<Vec<_>>(),
+        "flags": f.flags, "numbers": f.numbers, "unread": f.unread, "colour": colour,
+    })
 }
 
 // ---- .sldprt / .sldasm
@@ -617,9 +678,9 @@ pub fn read_cad(ext: &str, name: &str, bytes: Vec<u8>) -> Vec<u8> {
         o.str(name);
         for x in m { o.0.extend_from_slice(&x.to_le_bytes()); }
     }
-    let meshes: Vec<Value> = got.meshes.iter().filter(|m| !m.3.is_empty()).map(|(name, tris, colour, at)| json!({ "name": name, "colour": colour, "at": at.iter().map(|m| m.to_vec()).collect::<Vec<_>>(), "count": tris.len() / 9 })).collect();
+    let meshes: Vec<Value> = got.meshes.iter().enumerate().filter(|(_, m)| !m.3.is_empty()).map(|(i, (name, tris, colour, at))| json!({ "name": name, "colour": colour, "at": at.iter().map(|m| m.to_vec()).collect::<Vec<_>>(), "count": tris.len() / 9, "form": got.of_form.get(&i), "whole": got.whole.contains(&i) })).collect();
     let counts: serde_json::Map<String, Value> = got.counts.iter().map(|(k, v)| ((*k).to_owned(), Value::from(*v))).collect();
-    o.str(&json!({ "colours": got.colours, "meshes": meshes, "counts": counts, "unit": got.unit, "main": files.as_ref().map(|f| f.title.clone()) }).to_string());
+    o.str(&json!({ "colours": got.colours, "meshes": meshes, "counts": counts, "unit": got.unit, "forms": got.forms, "main": files.as_ref().map(|f| f.title.clone()) }).to_string());
     // The meshes' triangles after the JSON, each a count then float32s, in the JSON's order.
     for (_, tris, _, at) in got.meshes.iter().filter(|m| !m.3.is_empty()) {
         let _ = at;

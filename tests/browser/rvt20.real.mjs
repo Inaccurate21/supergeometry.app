@@ -110,6 +110,25 @@ await t.step(5, "Insert file, curved.rvt: the curved wall with its door cut out,
   return `${(arc.volume / FT3).toFixed(2)} ft³, on the platform ${(onIt.volume / FT3).toFixed(2)} ft³; ${s}`;
 });
 
+await t.step(6, "Insert file, forms.rfa: a family's forms as sketches and steps - seven bodies of the volumes worked out by hand, the void cut, the two that can't be built said", async () => {
+  const n0 = (await bodies()).length;
+  await insert(join(DIR, "forms.rfa"));
+  await waitBodies(n0 + 7);
+  await idle(page);
+  const b = await page.evaluate(async (n0) => (await window.sg.health()).slice(n0).map((x) => ({ name: window.sg.app.store.doc.names[x.id] ?? x.name, volume: x.volume })), n0);
+  const want = { 100: 7.75 - Math.PI / 4, 120: Math.PI * 3, 130: 7, 140: 0.96, 150: 7 / 3, 160: Math.PI * 1.5, 170: 6 };
+  for (const [id, v] of Object.entries(want)) {
+    const x = b.find((y) => y.name.endsWith(` ${id}`));
+    check(!!x && near(x.volume, v * FT3), `form ${id}: ${JSON.stringify(x)} of ${v} ft³`);
+  }
+  check(b.length === 7, `bodies: ${JSON.stringify(b)}`);
+  const doc = await page.evaluate(() => { const d = window.sg.app.store.doc; return { types: d.features.map((f) => f.type), hidden: d.features.filter((f) => f.type === "sketch").every((f) => d.hidden.includes(f.id)), folder: (d.folders ?? []).find((f) => f.name === "forms")?.items.length }; });
+  check(["extrude", "revolve", "loft", "sweep", "boolean"].every((k) => doc.types.includes(k)) && doc.hidden && doc.folder === 7, `doc: ${JSON.stringify(doc)}`);
+  const s = await said();
+  check(/formy rodziny zbudowane jako kroki: 7/.test(s) && /wycięte pustki: 1/.test(s) && /nie dało się zbudować, pominięte: 2/.test(s) && !/elementy budynku/.test(s), `said: ${s}`);
+  return `${b.map((x) => x.name).join(", ")}; ${s}`;
+});
+
 const failed = t.finish(errors);
 await browser.close();
 process.exit(failed ? 1 : 0);

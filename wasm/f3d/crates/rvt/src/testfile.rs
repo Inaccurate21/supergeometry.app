@@ -189,9 +189,16 @@ struct Tags {
     surface: u16,
     poly_mesh: u16,
     topology: u16,
+    element: u16,
+    element_id: u16,
 }
 
 fn schema(id_width: usize) -> (Vec<u8>, Tags) {
+    let (w, tags) = schema_parts(id_width);
+    (w.finish(), tags)
+}
+
+fn schema_parts(id_width: usize) -> (SchemaWriter, Tags) {
     let mut w = SchemaWriter::new();
     let identifier = w.class(
         "Identifier",
@@ -380,8 +387,10 @@ fn schema(id_width: usize) -> (Vec<u8>, Tags) {
         surface,
         poly_mesh,
         topology,
+        element,
+        element_id: id,
     };
-    (w.finish(), tags)
+    (w, tags)
 }
 
 /// An element header record: category, class, box.
@@ -652,6 +661,149 @@ pub fn family() -> Vec<u8> {
         (crate::PREVIEW_STREAM, preview()),
         ("PartAtom", PART_ATOM.as_bytes().to_vec()),
         ("TransmissionData", transmission_data()),
+    ])
+}
+
+/// (superGeometry) A family of forms with their sketches and boxes, none of
+/// them with geometry kept: written to test [`crate::forms`]. The records'
+/// fields it goes by (a curve element's curve, the header's box, the
+/// table's owners) are the files' own; the forms' own fields
+/// (`m_sketchId`, `m_isVoid`, `m_startAngle`, `m_endAngle`, ...) are named
+/// here as such fields could be, not as they are known to be. Feet:
+/// - 100: an extrusion, 4 × 2 with a hole of radius 0.5 round (2, 1), z 0 to 1;
+/// - 110: a void, 1 × 1 over 100's corner at the origin, z −1 to 2;
+/// - 120: a ring, a square x 11 to 12, z 0 to 1 all the way round x = 10;
+/// - 130: a blend, a square of 2 at z 0 (x 20) to one of 1 at z 3 over its middle;
+/// - 140: a sweep, a square of 0.4 along (30, 0) → (33, 0) → (33, 3), its
+///   profile drawn at the first line's middle;
+/// - 150: a swept blend, a square of 1 at x = 40 to one of 0.5 at x = 44;
+/// - 160: half a turn, a square x 51 to 52, z 0 to 1 round x = 50, from +x over +y to −x;
+/// - 170: an extrusion leaning 30° (its normal (0, sin 30°, cos 30°)), 2 × 1, 3 long;
+/// - 180: an extrusion whose sketch's curves can't be read;
+/// - 190: an extrusion with curves that don't fit its box.
+pub fn forms_family() -> Vec<u8> {
+    let w = 8;
+    let (mut sw, t) = schema_parts(w);
+    let eid = || object(t.element_id);
+    let ends = || ("m_endParams", array(F64, 2));
+    let line = sw.class("GLine", None, &[("m_origin", array(F64, 3)), ("m_dirVec", array(F64, 3)), ends()]);
+    let arc = sw.class("GArc", None, &[("m_center", array(F64, 3)), ("m_radius", word(F64)), ("m_xVec", array(F64, 3)), ("m_yVec", array(F64, 3)), ends()]);
+    let spline = sw.class("GNurbSpline", None, &[("m_degree", word(U32))]);
+    let driver = sw.class("CurveDriver", None, &[("m_pCrv", word(OWNED))]);
+    let curve_base = sw.class("CurveElem", Some(t.element), &[("m_pCurveDriver", word(OWNED)), ("m_sketchId", eid())]);
+    let curve = sw.class("ModelCurve", Some(curve_base), &[]);
+    let sketch = sw.class("SketchBase", Some(t.element), &[("m_planeId", eid())]);
+    let sketch = sw.class("Sketch", Some(sketch), &[]);
+    let base = sw.class("GenSweep", Some(t.element), &[("m_isVoid", word(BOOL))]);
+    let extrusion = sw.class("ExtrusionElem", Some(base), &[("m_sketchId", eid())]);
+    let blend = sw.class("BlendElem", Some(base), &[("m_bottomSketchId", eid()), ("m_topSketchId", eid())]);
+    let sweep = sw.class("SweepElem", Some(base), &[("m_pathSketchId", eid()), ("m_profileSketchId", eid())]);
+    let swept = sw.class("SweptBlendElem", Some(base), &[("m_pathSketchId", eid()), ("m_profileSketchId1", eid()), ("m_profileSketchId2", eid())]);
+    let revolution = sw.class("RevolutionElem", Some(base), &[("m_sketchId", eid()), ("m_startAngle", word(F64)), ("m_endAngle", word(F64))]);
+    let schema = sw.finish();
+
+    type V = [f64; 3];
+    let sub = |a: V, b: V| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let mut records: Vec<(i64, Vec<u8>, Vec<u8>)> = Vec::new();
+    let mut owners: Vec<(i64, i64)> = vec![(0, -1)];
+    let mut next = 1000;
+    // (Every other sketch's curves name it themselves, the others' owners are in the table.)
+    let mut put_curve = |records: &mut Vec<(i64, Vec<u8>, Vec<u8>)>, owners: &mut Vec<(i64, i64)>, in_sketch: i64, body: &dyn Fn(&mut Bytes)| {
+        next += 1;
+        let named = in_sketch % 2 == 0;
+        let mut b = Bytes::new(w, curve);
+        element(&mut b, next, -1);
+        b.pointer(driver).id(if named { in_sketch } else { -1 });
+        body(&mut b);
+        records.push((next, header(&t, w, -2_000_051, curve, None), b.out));
+        owners.push((next, if named { -1 } else { in_sketch }));
+    };
+    let mut lines = |records: &mut _, owners: &mut _, s: i64, pts: &[V], close: bool| {
+        let n = pts.len();
+        for i in 0..if close { n } else { n - 1 } {
+            let (a, d) = (pts[i], sub(pts[(i + 1) % n], pts[i]));
+            let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            put_curve(records, owners, s, &|b| {
+                b.pointer(line).f64s(&a).f64s(&[d[0] / l, d[1] / l, d[2] / l]).f64s(&[0.0, l]);
+            });
+        }
+    };
+    let mut r = Vec::new();
+    let mut o = owners.clone();
+    lines(&mut r, &mut o, 101, &[[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 2.0, 0.0], [0.0, 2.0, 0.0]], true);
+    lines(&mut r, &mut o, 112, &[[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.5, 0.5, 0.0], [-0.5, 0.5, 0.0]], true);
+    lines(&mut r, &mut o, 121, &[[11.0, 0.0, 0.0], [12.0, 0.0, 0.0], [12.0, 0.0, 1.0], [11.0, 0.0, 1.0]], true);
+    lines(&mut r, &mut o, 121, &[[10.0, 0.0, -1.0], [10.0, 0.0, 2.0]], false);
+    lines(&mut r, &mut o, 131, &[[20.0, 0.0, 0.0], [22.0, 0.0, 0.0], [22.0, 2.0, 0.0], [20.0, 2.0, 0.0]], true);
+    lines(&mut r, &mut o, 132, &[[20.5, 0.5, 3.0], [21.5, 0.5, 3.0], [21.5, 1.5, 3.0], [20.5, 1.5, 3.0]], true);
+    lines(&mut r, &mut o, 141, &[[30.0, 0.0, 0.0], [33.0, 0.0, 0.0], [33.0, 3.0, 0.0]], false);
+    lines(&mut r, &mut o, 142, &[[31.5, -0.2, -0.2], [31.5, 0.2, -0.2], [31.5, 0.2, 0.2], [31.5, -0.2, 0.2]], true);
+    lines(&mut r, &mut o, 151, &[[40.0, 0.0, 0.0], [44.0, 0.0, 0.0]], false);
+    lines(&mut r, &mut o, 152, &[[40.0, -0.5, -0.5], [40.0, 0.5, -0.5], [40.0, 0.5, 0.5], [40.0, -0.5, 0.5]], true);
+    lines(&mut r, &mut o, 153, &[[44.0, -0.25, -0.25], [44.0, 0.25, -0.25], [44.0, 0.25, 0.25], [44.0, -0.25, 0.25]], true);
+    lines(&mut r, &mut o, 161, &[[51.0, 0.0, 0.0], [52.0, 0.0, 0.0], [52.0, 0.0, 1.0], [51.0, 0.0, 1.0]], true);
+    lines(&mut r, &mut o, 161, &[[50.0, 0.0, 0.0], [50.0, 0.0, 1.0]], false);
+    let (c30, s30) = (0.75f64.sqrt(), 0.5);
+    lines(&mut r, &mut o, 171, &[[60.0, 0.0, 0.0], [62.0, 0.0, 0.0], [62.0, c30, -s30], [60.0, c30, -s30]], true);
+    lines(&mut r, &mut o, 191, &[[80.0, 0.0, 0.0], [81.0, 0.0, 0.0], [81.0, 1.0, 0.0], [80.0, 1.0, 0.0]], true);
+    // (The hole: two half circles, its owner in the table; the curve that can't be read.)
+    for (k, at) in [(5001, [0.0, std::f64::consts::PI]), (5002, [std::f64::consts::PI, std::f64::consts::TAU])] {
+        let mut b = Bytes::new(w, curve);
+        element(&mut b, k, -1);
+        b.pointer(driver).id(-1).pointer(arc).f64s(&[2.0, 1.0, 0.0]).f64s(&[0.5]).f64s(&[1.0, 0.0, 0.0]).f64s(&[0.0, 1.0, 0.0]).f64s(&at);
+        r.push((k, header(&t, w, -2_000_051, curve, None), b.out));
+        o.push((k, 101));
+    }
+    let mut b = Bytes::new(w, curve);
+    element(&mut b, 5003, -1);
+    b.pointer(driver).id(-1).pointer(spline).u32(3);
+    r.push((5003, header(&t, w, -2_000_051, curve, None), b.out));
+    o.push((5003, 181));
+    records.append(&mut r);
+    owners = o;
+    for s in [101, 112, 121, 131, 132, 141, 142, 151, 152, 153, 161, 171, 181, 191] {
+        let mut b = Bytes::new(w, sketch);
+        element(&mut b, s, -1);
+        b.id(-1);
+        records.push((s, header(&t, w, -1, sketch, None), b.out));
+        owners.push((s, -1));
+    }
+    let mut form = |id: i64, class: u16, void: bool, sketches: &[i64], angles: &[f64], bbox: [f64; 6]| {
+        let mut b = Bytes::new(w, class);
+        element(&mut b, id, -1);
+        b.flag(void);
+        for s in sketches {
+            b.id(*s);
+        }
+        b.f64s(angles);
+        records.push((id, header(&t, w, -1, class, Some(bbox)), b.out));
+        owners.push((id, -1));
+    };
+    let pi = std::f64::consts::PI;
+    form(100, extrusion, false, &[101], &[], [0.0, 0.0, 0.0, 4.0, 2.0, 1.0]);
+    form(110, extrusion, true, &[112], &[], [-0.5, -0.5, -1.0, 0.5, 0.5, 2.0]);
+    form(120, revolution, false, &[121], &[0.0, 2.0 * pi], [8.0, -2.0, 0.0, 12.0, 2.0, 1.0]);
+    form(130, blend, false, &[131, 132], &[], [20.0, 0.0, 0.0, 22.0, 2.0, 3.0]);
+    form(140, sweep, false, &[141, 142], &[], [30.0, -0.2, -0.2, 33.2, 3.0, 0.2]);
+    form(150, swept, false, &[151, 152, 153], &[], [40.0, -0.5, -0.5, 44.0, 0.5, 0.5]);
+    form(160, revolution, false, &[161], &[0.0, pi], [48.0, 0.0, 0.0, 52.0, 2.0, 1.0]);
+    form(170, extrusion, false, &[171], &[], [60.0, 0.0, -s30, 62.0, c30 + 3.0 * s30, 3.0 * c30]);
+    form(180, extrusion, false, &[181], &[], [70.0, 0.0, 0.0, 71.0, 1.0, 1.0]);
+    form(190, extrusion, false, &[191], &[], [80.0, 0.0, 0.0, 82.0, 1.0, 1.0]);
+    let mut table = Bytes::new(w, t.elem_table);
+    table.u32(owners.len() as u32);
+    for (id, owner) in &owners {
+        table.id(*id).id(*owner);
+    }
+    table.flag(false).u32(0);
+    let mut info = basic_file_info(2024, "20230308_1635(x64)");
+    info[0] = 14;
+    compound(&[
+        ("BasicFileInfo", info),
+        ("Formats/Latest", add_pages(&gzip(&schema))),
+        ("Global/ElemTable", global(0, &table.out)),
+        ("Partitions/63", add_pages(&write_partition(9, w, &records))),
+        ("PartAtom", PART_ATOM.as_bytes().to_vec()),
     ])
 }
 

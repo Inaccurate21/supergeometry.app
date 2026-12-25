@@ -2183,6 +2183,23 @@ pub(crate) fn curve_elem(schema: &Schema, record: &Record) -> Vec<Curve> {
         .collect()
 }
 
+/// (superGeometry) The curves of every `CurveLoop` a record holds, and how
+/// many of them could not be read.
+pub(crate) fn curve_loops(schema: &Schema, record: &Record) -> (Vec<Curve>, usize) {
+    let r = Reader { schema, record };
+    let mut unread = 0;
+    let mut out = Vec::new();
+    for o in record.pointees.iter().filter(|o| schema.is_a(o.class, "CurveLoop")) {
+        for c in r.list(o, "m_curves") {
+            match r.deref(c).map(|c| r.curve(c)) {
+                Some(Ok(c)) => out.push(c),
+                _ => unread += 1,
+            }
+        }
+    }
+    (out, unread)
+}
+
 /// What an element of a stair belongs to (mitcad#391, see
 /// [`Building::owners`]): the first of its `m_stairsId`, `m_hostCompId`,
 /// `m_railSystemId` and `m_ownerElemId` that names an element.
