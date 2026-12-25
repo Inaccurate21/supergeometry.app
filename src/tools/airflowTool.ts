@@ -38,7 +38,9 @@ const DUCT_GRIDS = [
 ];
 
 type Role = "in" | "out" | "open";
-type Pick = { body: string; face: number; role: Role };
+// (A sketch's shape over an opening the part leaves open - a shelled box's open end - stands for it: body "sketch:<id>",
+// face its region, and its triangles with the normal turned out of the part.)
+type Pick = { body: string; face: number; role: Role; shape?: { tris: number[]; normal: [number, number, number] } };
 
 /** The world axis a grid axis lies along, as a word (+X, −Z…); none when it lies askew. */
 function axisWord(g: Grid, row: number): string | null {
@@ -113,11 +115,21 @@ export class AirflowTool implements Tool {
   /** Through a part: a tapped face becomes an opening of the kind being picked (tapped again: dropped), or the fan's. */
   tap(p: ToolPointer): void {
     if (this.mode !== "duct") return;
-    const hit = this.app.view.pick(p.x, p.y, { edges: false, vertices: false, profiles: false, planes: false, axes: false });
-    if (hit?.kind !== "face" || !this.bodies.includes(hit.body)) return this.app.ui.toast("Tap a face of the part");
+    const h = this.app.view.pick(p.x, p.y, { edges: false, vertices: false, profiles: true, planes: false, axes: false });
+    let hit: { body: string; face: number; shape?: Pick["shape"] } | null = null;
+    if (h?.kind === "profile") {
+      const t = this.app.view.profileTris(h.sketch, h.region);
+      if (t) {
+        // Out of the part: towards the eye that looks into the opening.
+        const c = this.app.view.cam.camera.position;
+        const s = (c.x - h.point[0]) * t.normal[0] + (c.y - h.point[1]) * t.normal[1] + (c.z - h.point[2]) * t.normal[2] < 0 ? -1 : 1;
+        hit = { body: `sketch:${h.sketch}`, face: h.region, shape: { tris: t.tris, normal: [t.normal[0] * s, t.normal[1] * s, t.normal[2] * s] } };
+      }
+    } else if (h?.kind === "face" && this.bodies.includes(h.body)) hit = { body: h.body, face: h.face };
+    if (!hit) return this.app.ui.toast("Tap a face of the part, or a sketch's shape drawn over an opening");
     if (this.picking === "fan") {
       const same = this.fanAt && this.fanAt.body === hit.body && this.fanAt.face === hit.face;
-      this.fanAt = same ? null : { body: hit.body, face: hit.face, role: "open" };
+      this.fanAt = same ? null : { body: hit.body, face: hit.face, role: "open", shape: hit.shape };
       if (this.fanAt) {
         const f = this.faceOpening(this.fanAt);
         if (f) this.fanD = Math.round(fanOnFace(f).diameter * 10) / 10;
@@ -126,13 +138,14 @@ export class AirflowTool implements Tool {
       const i = this.picks.findIndex((q) => q.body === hit.body && q.face === hit.face);
       if (i >= 0 && this.picks[i].role === this.picking) this.picks.splice(i, 1);
       else if (i >= 0) this.picks[i].role = this.picking;
-      else this.picks.push({ body: hit.body, face: hit.face, role: this.picking });
+      else this.picks.push({ body: hit.body, face: hit.face, role: this.picking, shape: hit.shape });
     }
     this.show();
   }
 
   /** An opening's face as the solver takes it: its triangles and its normal. */
   private faceOpening(q: Pick): Opening | null {
+    if (q.shape) return { tris: q.shape.tris, normal: q.shape.normal, role: q.role };
     const b = this.meshes().find((m) => m.id === q.body);
     if (!b) return null;
     const [t] = faceTris(b, [q.face]);
@@ -141,7 +154,7 @@ export class AirflowTool implements Tool {
   }
 
   private lightFaces(): void {
-    const sels: Sel[] = this.mode === "duct" ? [...this.picks, ...(this.fanAt ? [this.fanAt] : [])].map((q) => ({ kind: "face", body: q.body, face: q.face })) : [];
+    const sels: Sel[] = this.mode === "duct" ? [...this.picks, ...(this.fanAt ? [this.fanAt] : [])].map((q): Sel => (q.shape ? { kind: "profile", sketch: q.body.slice(7), region: q.face } : { kind: "face", body: q.body, face: q.face })) : [];
     this.app.light(sels);
   }
 
@@ -218,7 +231,7 @@ export class AirflowTool implements Tool {
       );
     }
     this.card(this.mode === "tunnel" ? this.tunnelLines() : this.ductLines());
-    if (!has && this.mode === "duct") this.app.ui.setHint(this.picking === "fan" ? "Tap the face of the opening the fan sits in." : "Tap the faces of the part's openings: where the air comes in, where it leaves.");
+    if (!has && this.mode === "duct") this.app.ui.setHint(this.picking === "fan" ? "Tap the face of the opening the fan sits in." : "Tap the faces of the part's openings: where the air comes in, where it leaves. An open end with no face: draw a shape over it in a sketch and tap the shape.");
     else this.app.ui.setHint(null);
     this.app.ui.showPanel({ title: "Airflow", beta: true, items, onDone: () => this.app.setTool(null) });
   }

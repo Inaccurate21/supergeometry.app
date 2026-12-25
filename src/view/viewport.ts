@@ -264,6 +264,21 @@ export class Viewport {
       });
   }
 
+  /** A sketch shape's triangles in the world (9 numbers each) and its plane's normal - a shape drawn over an opening
+   *  stands for the opening (Airflow's inlets and outlets on a part that is open there). */
+  profileTris(sketch: string, region: number): { tris: number[]; normal: Vec3 } | null {
+    const m = this.profileMeshes.find((q) => q.userData.sketch === sketch && q.userData.region === region);
+    if (!m) return null;
+    const pos = m.geometry.getAttribute("position");
+    const idx = m.geometry.getIndex();
+    const v = new Vector3();
+    const tris: number[] = [];
+    const n = idx ? idx.count : pos.count;
+    for (let i = 0; i < n; i++) tris.push(...v.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(m.matrix).toArray());
+    const z = new Vector3(0, 0, 1).transformDirection(m.matrix);
+    return tris.length ? { tris, normal: z.toArray() as Vec3 } : null;
+  }
+
   get profileCount(): number {
     return this.profileMeshes.length;
   }
