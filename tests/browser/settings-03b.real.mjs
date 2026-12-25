@@ -727,7 +727,8 @@ await item(168, "Koło zębate: pierwsza strona – wiersze z bieżącymi warto�
   await gear();
   const txt = await polishOk(P(), GEAR, "Ustawienia rysunku");
   const rows = await P().locator(`${GEAR} .pop-nav:visible`).allInnerTexts();
-  for (const p of ["Jednostki i siatka", "Przyciąganie", "Wygląd"]) {
+  // (Four rows since 23.12: "3D printing & slicer" got a page of its own here, as asked for.)
+  for (const p of ["Jednostki i siatka", "Przyciąganie", "Druk 3D i slicer", "Wygląd"]) {
     await gear(p);
     await polishOk(P(), GEAR, p);
     const back = P().locator(`${GEAR} .pop-back:visible`).first();
@@ -735,7 +736,7 @@ await item(168, "Koło zębate: pierwsza strona – wiersze z bieżącymi warto�
   }
   await gearClose();
   const closed = !(await shown(GEAR));
-  check(rows.length === 3 && closed, `rows ${rows.length}; closed by its button ${closed}`);
+  check(rows.length === 4 && closed, `rows ${rows.length}; closed by its button ${closed}`);
   return `"${txt.replace(/\s+/g, " ").slice(0, 120)}"; each page opens, has ‹ Ustawienia, is Polish; the gear's button again closes it`;
 });
 

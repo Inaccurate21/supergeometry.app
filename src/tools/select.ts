@@ -346,6 +346,13 @@ export class SelectTool implements Tool {
       const under = this.app.view.pick(p.x, p.y, { edgeTolPx: 0, edges: false, vertices: false });
       if (under?.kind === "face") hit = under;
     }
+    // Waiting for a face and not a shape (Bead's sheet, Lip's rim): a sketch's closed shape lying on the face is not
+    // it - the face under it is. (A sketch with a circle on a plate's top: the tap gave the shape round it, and Bead
+    // went on waiting with the shape picked in its place - sheet7 poz. 8.)
+    if (!forced && hit?.kind === "profile" && wants && wants.includes("face") && !wants.includes("profile")) {
+      const under = this.app.view.pick(p.x, p.y, { edgeTolPx: 0, profiles: false, edges: false, vertices: false });
+      if (under?.kind === "face") hit = under;
+    }
     // Faces of several bodies in the same place (a bolt flush with the flange
     // it cuts): which one, from a list by the pointer.
     if (!forced && hit?.kind === "face" && count < 2 && !this.app.view.selectThrough) {
