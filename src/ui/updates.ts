@@ -20,6 +20,19 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-26",
+    version: "1.10.50.0",
+    added: [
+      "Strength and Stress Analysis: a body can press on another one - Load from › A body that presses. It presses where it stands or where you tap: with its own weight (Earth, Moon, Mars or your own gravity), with a force, dropped from a height or hitting at a speed. The animation shows it fall, press and bounce back.",
+      "Strength of parts that are thin in one place and thick in another: thin walls and thick places are each worked out their own way, and joined.",
+      "Air flow: the pressure lost at a narrow outlet comes out much closer to the textbook rules.",
+      "A fan given by its blades: the blades' effect on each other and the loss at their ends are counted.",
+    ],
+    fixed: [
+      "With a strength result on the screen, a tap on the part picks the face you tap, not another one or none.",
+    ],
+  },
+  {
+    date: "2026-12-26",
     version: "1.10.49.0",
     added: [
       "Air flow: the stream is followed on past the outlet - how far is a setting - with a coloured slice through the air, the number of lines, the smoke and the speed shown to set; its progress is on the page, with a Stop button.",
