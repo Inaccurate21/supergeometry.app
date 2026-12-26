@@ -1,0 +1,43 @@
+{
+ "version": "1.10.49.0",
+ "date": "2026-12-26",
+ "notes": {
+  "pl": [
+   "Przepływ powietrza: struga jest liczona dalej za wylotem – jak daleko, ustawiasz sam – z kolorowym przekrojem przez powietrze oraz ustawieniem liczby linii, dymu i tempa animacji; postęp widać na ekranie, z przyciskiem Stop.",
+   "Wytrzymałość: 30 nowych materiałów – stale konstrukcyjne, nierdzewne i wysokowytrzymałe, aluminium, drewno i inne – w obu narzędziach, oraz „Co to znaczy?”, z wyjaśnieniem, czym jest unieruchomienie.",
+   "Zaokrąglenie: osobny promień w punktach wzdłuż krawędzi i inny z każdej strony. Zwój: na stożku albo jako płaska spirala. Rura: kwadratowa lub trójkątna. Pochylenie: w obie strony od płaszczyzny. Skorupa: ścianki na zewnątrz lub w obie strony. Zastąp ścianę: na zakrzywioną.",
+   "Pliki .f3d: więcej osi czasu wchodzi jako kroki, które można zmieniać – rodzaje wymienione wyżej, gwinty w otworach, teksty na okrągłych ścianach, szyki obracające się wzdłuż ścieżki, przesunięcia z odbiciem i skalą.",
+   "Pliki .rvt: ściany łukowe łączone w narożnikach, okrągłe słupki, szyny po łuku ściany kurtynowej, noski wzdłuż boków otwartych stopni; projekt spakowany do .zip z dołączonymi plikami wchodzi z każdym na swoim miejscu.",
+   "Projekt 2D: ruchome obrazki pokazujące działanie 74 narzędzi oraz Odsunięcie w obie strony naraz.",
+   "Panel przeglądarki po ponownym uruchomieniu aplikacji zostaje taki, jak go zostawiono: otwarty albo zamknięty.",
+   "Siatka na bryłę: zaokrąglone narożniki wychodzą jako prawdziwe kule i dużo szybciej; bardzo wąskie trójkąty w STL nie zostawiają już uszkodzonej bryły.",
+   "DWG: widoki na arkuszu są przycinane do ramek, także kreskowania i wymiary; wchodzą widoki ukośne i perspektywa.",
+   "Słowa wpisywane przez rysunek są po polsku także w plikach SVG i DXF; liczby w Przesuń nadążają za Cofnij w szkicu; zamknięte rysunki nie zajmują już pamięci.",
+   "W szkicu kliknij linię, punkt lub środek okręgu, potem krawędź ścianki, na której rysujesz, i wpisz ich odległość. Odległość zostaje, gdy bryła się zmieni. Równolegle, Prostopadle, Stycznie i pozostałe też działają z krawędzią.",
+   "Szyk liniowy może iść wzdłuż linii szkicu, na przykład w dół pochyłej ścianki. Gdy obrócisz linię, szyk idzie za nią.",
+   "Każdy szkic zaczyna się od Linii przez 2 punkty, niezależnie od sposobu użytego ostatnio.",
+   "Najpierw Szyk lub Lustro, potem kliknięty mały otwór: powtarza się otwór, a nie cała bryła. Szkic, z którego go wycięto, nie przejmuje już kliknięcia.",
+   "Odległość między dwiema długimi liniami szkicu albo długą linią a krawędzią nie jest już odrzucana."
+  ],
+  "en": [
+   "Air flow: the stream is followed on past the outlet - how far is a setting - with a coloured slice through the air, the number of lines, the smoke and the speed shown to set; its progress is on the page, with a Stop button.",
+   "Strength: 30 more materials - structural, stainless and high-strength steels, aluminium, woods and more - in both strength tools, and \"What the words mean\", with what holding a face is for.",
+   "Fillet: a radius of its own at points along the edge, and a different one on each side. Coil: on a cone or as a flat spiral. Pipe: square or three-sided. Draft: both ways from a plane. Shell: walls outside or on both sides. Replace Face: onto a curved face.",
+   ".f3d files: more of the timeline comes in as steps you can change - the kinds above, threads in holes, texts raised on round faces, patterns that turn along their path, mirrored and scaled moves.",
+   ".rvt files: round walls joined at their corners, round mullions, rails that follow a round curtain wall, nosings along the sides of open treads; a project put in a .zip with the files it links comes in with each in its place.",
+   "2D design: moving pictures of what 74 tools do, and Offset to both sides at once.",
+   "The Browser panel stays as you left it, open or closed, when the app starts again.",
+   "Mesh to Solid: rounded corners come out as true balls, and much faster; hair-thin triangles in an STL no longer leave a damaged body.",
+   "DWG: the views on a sheet are cut to their frames, hatches and dimensions too; slanted and perspective views come in.",
+   "A drawing's own words are in Polish in its SVG and DXF files too; the numbers in Move follow Undo in a sketch; closed drawings no longer hold on to memory.",
+   "In a sketch, tap a line, a point or a circle's centre, then an edge of the face you are drawing on, and type how far apart they are. The distance stays when the body changes. Parallel, Perpendicular, Tangent and the others work with an edge too.",
+   "A linear pattern can run along a line of a sketch, down a slanted face for example. It follows the line when you turn it.",
+   "Every sketch starts with Line from 2 Points, whichever way was used last.",
+   "Pattern or Mirror chosen first, then a small hole tapped: the hole is repeated, not the whole body. The sketch it was cut from no longer takes the tap.",
+   "A distance between two long lines of a sketch, or a long line and an edge, is no longer refused."
+  ]
+ },
+ "zip": "supergeometry-update-1.10.49.0.zip",
+ "apk": "supergeometry.apk",
+ "apkVersion": "0.10.21.0"
+}
