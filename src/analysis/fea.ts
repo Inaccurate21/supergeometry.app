@@ -37,6 +37,8 @@ export interface FeaLoad {
   tris: ArrayLike<number>;
   /** The whole force (N), shared over the face. */
   force: Vec3;
+  /** A patch of a push spread unevenly (a body pressing): its middle. A patch smaller than the mesh goes there. */
+  at?: Vec3;
 }
 
 export interface FeaInput {
@@ -53,6 +55,8 @@ export interface FeaInput {
   progress?(f: number): void;
   /** The body's face of each triangle: with it, thin walls are solved as shells (feaShell.ts). */
   faces?: ArrayLike<number>;
+  /** Where to say what the walls do (three numbers each) instead of on the body's own corners. */
+  points?: ArrayLike<number>;
 }
 
 export interface FeaResult {
@@ -70,6 +74,8 @@ export interface FeaResult {
   /** A high percentile of the stress: the peak without the single cubes at sharp inner corners. */
   stress99: number;
   maxDisplacement: number;
+  /** What the loads do as it gives (each force times how far its place goes, N·mm): how stiff it is where it is pressed. */
+  work: number;
   safety: number;
   cells: number;
   fixedNodes: number;
@@ -290,12 +296,13 @@ export function solveFea(input: FeaInput): FeaResult {
   // Walls under two bricks thick (a shelled box, sheet metal): as shells, what is thick on the part as bricks.
   if (input.faces) {
     const part = shellOf(input, input.faces, 2 * h0);
-    const r = part ? solveShell(input, input.faces, part) : solveMixed(input, input.faces);
+    const more = { points: input.points };
+    const r = part ? solveShell(input, input.faces, part, more) : solveMixed(input, input.faces, more);
     if (r) {
       const bricks = (r as Partial<MixedResult>).bricks ?? 0;
       return {
         h: [1, 1, 1], origin: [0, 0, 0], dims: [0, 0, 0], cell: new Int32Array(0), u: new Float64Array(0), vm: new Float32Array(0),
-        maxStress: r.maxStress, stress99: r.stress99, maxDisplacement: r.maxDisplacement, safety: r.safety,
+        maxStress: r.maxStress, stress99: r.stress99, maxDisplacement: r.maxDisplacement, work: r.work, safety: r.safety,
         cells: r.triangles + bricks, fixedNodes: r.fixedNodes, loadNodes: r.loadNodes, iterations: r.iterations, converged: r.converged, loose: r.loose,
         shell: { thickness: r.thickness, triangles: r.triangles, ...(bricks ? { bricks } : {}), vertexU: r.vertexU, vertexVm: r.vertexVm },
       };
@@ -396,6 +403,26 @@ export function solveFea(input: FeaInput): FeaResult {
   let loadNodes = 0;
   for (const load of input.loads) {
     const ns = nodesOn(load.tris).filter((n) => used[n]);
+    if (load.at && ns.length < 4) {
+      // (A patch smaller than the cubes: on the corners of the one it is in or next to, by how near it is to each.)
+      let best = -1, d0 = Infinity;
+      const p = load.at.map((v, a) => (v - origin[a]) / hs[a]);
+      cellList.forEach((c, e) => {
+        const q = [c % nx, Math.floor(c / nx) % ny, Math.floor(c / (nx * ny))];
+        const d = q.reduce((s, v, a) => s + Math.max(0, v - p[a], p[a] - v - 1) ** 2, 0);
+        if (d < d0) ((d0 = d), (best = e));
+      });
+      if (best >= 0 && d0 < 4) {
+        corners(cellList[best], cn);
+        const base = nodePos(cn[0]);
+        for (const n of cn) {
+          const w = nodePos(n).reduce((m, v, a) => { const s = Math.min(1, Math.max(0, (load.at![a] - base[a]) / hs[a])); return m * (v > base[a] + 0.5 * hs[a] ? s : 1 - s); }, 1);
+          for (let c = 0; c < 3; c++) f[n * 3 + c] += load.force[c] * w;
+        }
+        loadNodes += 8;
+        continue;
+      }
+    }
     if (!ns.length) throw new Error("A loaded face is not part of the body held");
     loadNodes += ns.length;
     for (const n of ns) for (let c = 0; c < 3; c++) f[n * 3 + c] += load.force[c] / ns.length;
@@ -521,6 +548,7 @@ export function solveFea(input: FeaInput): FeaResult {
     maxStress,
     stress99,
     maxDisplacement,
+    work: f.reduce((s, x, d) => s + x * u[d], 0),
     safety: maxStress > 0 ? material.yield / maxStress : Infinity,
     cells: cellList.length,
     fixedNodes: fixedNodes.length,

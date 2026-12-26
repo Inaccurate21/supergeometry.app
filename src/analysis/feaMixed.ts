@@ -1057,6 +1057,7 @@ export function solveMixed(input: FeaInput, faceOf: ArrayLike<number>, more: { p
     maxStress,
     stress99: sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))] : 0,
     maxDisplacement,
+    work: f.reduce((s, q, d) => s + (q ? q * value(d) : 0), 0),
     safety: maxStress > 0 ? mat.yield / maxStress : Infinity,
     fixedNodes: held,
     loadNodes: loadedB.size + loadedW.size,

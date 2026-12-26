@@ -13,6 +13,8 @@ export interface StrengthInput {
   /** Triangles of the faces that are pushed, and the whole force on them (N). */
   pushed: number[];
   force: Vec3;
+  /** Instead of the faces pushed: patches (triangles, 9 numbers each), each with a force of its own (a body pressing: press.ts). */
+  loads?: { tris: ArrayLike<number>; force: Vec3; at?: Vec3 }[];
   /** Stiffness (MPa) and how much it narrows when stretched. */
   young: number;
   poisson?: number;
@@ -32,6 +34,8 @@ export interface StrengthResult {
   blocks: number;
   /** Blocks across the thinnest way: fewer than two, and the answer is rough. */
   rounds: number;
+  /** What the loads do as it gives (each force times how far its place goes, N·mm): how stiff it is where it is pressed. */
+  work: number;
   /** Worked out as thin walls this thick (thin.ts), not as blocks. */
   wall?: number;
 }
@@ -224,10 +228,10 @@ export function solveStrength(o: StrengthInput, tick?: (part: number) => void): 
     return best;
   };
   /** Places spread over some triangles, each with its share of their area. */
-  const over = (list: number[], fn: (p: number[], area: number) => void) => {
+  const over = (list: number[], fn: (p: number[], area: number) => void) => spread(P, list.map((t) => [3 * X[3 * t], 3 * X[3 * t + 1], 3 * X[3 * t + 2]]), fn);
+  const spread = (P: ArrayLike<number>, list: number[][], fn: (p: number[], area: number) => void) => {
     const fine = (Math.min(...h) * 0.7) ** 2;
-    for (const t of list) {
-      const [a, b, c] = [0, 1, 2].map((k) => 3 * X[3 * t + k]);
+    for (const [a, b, c] of list) {
       const u = [0, 1, 2].map((k) => P[b + k] - P[a + k]), v = [0, 1, 2].map((k) => P[c + k] - P[a + k]);
       const area = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
       if (!(area > 0)) continue;
@@ -254,7 +258,8 @@ export function solveStrength(o: StrengthInput, tick?: (part: number) => void): 
   if (!any) throw new StrengthError("Pick a face that is held still");
   const F = new Float64Array(3 * nodes);
   let put = 0;
-  over(o.pushed, (p, area) => {
+  let force = o.force;
+  const push = (p: number[], area: number) => {
     const n = blockAt(p);
     if (n < 0) return;
     const v0 = C[8 * n];
@@ -263,10 +268,22 @@ export function solveStrength(o: StrengthInput, tick?: (part: number) => void): 
       const w = [0, 1, 2].reduce((m, a) => m * ((q >> a) & 1 ? s[a] : 1 - s[a]), 1) * area;
       const v = C[8 * n + q];
       if (w > 0) touched[v] = 1;
-      for (let a = 0; a < 3; a++) F[3 * v + a] += w * o.force[a];
+      for (let a = 0; a < 3; a++) F[3 * v + a] += w * force[a];
     }
     put += area;
-  });
+  };
+  if (o.loads) {
+    for (const load of o.loads) {
+      const list = Array.from({ length: load.tris.length / 9 }, (_, t) => [9 * t, 9 * t + 3, 9 * t + 6]);
+      let all = 0;
+      spread(load.tris, list, (_, area) => (all += area));
+      if (!(all > 0)) continue;
+      // (Each its own force over its own area; the sum over them all is taken as one below.)
+      force = load.force.map((f) => f / all) as Vec3;
+      spread(load.tris, list, push);
+    }
+    if (put > 0) put = 1;
+  } else over(o.pushed, push);
   if (!(put > 0)) throw new StrengthError("Pick a face that is pushed");
   for (let i = 0; i < F.length; i++) F[i] /= put;
   // Pieces of the grid that no held block reaches would fly off.
@@ -498,7 +515,7 @@ export function solveStrength(o: StrengthInput, tick?: (part: number) => void): 
   }
   // At the mesh's own vertices.
   const count = P.length / 3;
-  const out: StrengthResult = { moved: new Float32Array(3 * count), stress: new Float32Array(count), layers: new Float32Array(count), most, blocks: blocks.length, rounds };
+  const out: StrengthResult = { moved: new Float32Array(3 * count), stress: new Float32Array(count), layers: new Float32Array(count), most, blocks: blocks.length, rounds, work: dot(F, u) };
   for (let i = 0; i < count; i++) {
     const q0 = [P[3 * i], P[3 * i + 1], P[3 * i + 2]];
     const n = blockAt(q0);

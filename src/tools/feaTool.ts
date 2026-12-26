@@ -13,6 +13,8 @@ import { resultCard } from "../ui/resultCard";
 import { explain, guideCard, workCard, workPart } from "../ui/workCard";
 import { materialOf } from "../bim/materials";
 import { allStuff, stuffGroups, type Stuff } from "../strength/stuff";
+import { Presser, type Push } from "../strength/pressing";
+import { refined, type FineMesh } from "../strength/refine";
 import { HELD_NOW, PUSHED_NOW, STRESS_WORDS } from "../strength/meanings";
 
 type Dir = "in" | "out" | "+x" | "-x" | "+y" | "-y" | "+z" | "-z";
@@ -79,11 +81,27 @@ export function loadsOf(b: Pick<BodyMesh, "positions" | "indices" | "faceGroups"
   });
 }
 
+/** A result with every load `k` times as large (it is linear). */
+function timesResult(r: FeaResult, k: number): FeaResult {
+  if (k === 1) return r;
+  return {
+    ...r, u: r.u.map((x) => x * k), vm: r.vm.map((x) => x * k), work: r.work * k * k,
+    maxStress: r.maxStress * k, stress99: r.stress99 * k, maxDisplacement: r.maxDisplacement * k, safety: r.safety / k,
+    ...(r.shell ? { shell: { ...r.shell, vertexU: r.shell.vertexU.map((x) => x * k), vertexVm: r.shell.vertexVm.map((x) => x * k) } } : {}),
+  };
+}
+
 export class FeaTool implements Tool {
   readonly id = "fea";
+  /** The body that presses, when the load is from one; the body drawn finer then (it bends between its corners too). */
+  private presser: Presser;
+  private pressed: string[] = [];
+  private fine: FineMesh | null = null;
+  /** The force the result shown is for (N). */
+  private solvedFor = 0;
   private fixed: number[] = [];
   private loaded: number[] = [];
-  private picking: "fixed" | "loaded" = "fixed";
+  private picking: "fixed" | "loaded" | "presser" | "spot" = "fixed";
   private material = "steel-s235";
   private force = 100;
   private dir: Dir = "-z";
@@ -102,6 +120,7 @@ export class FeaTool implements Tool {
     private app: AppContext,
     private body: string,
   ) {
+    this.presser = new Presser(app, () => (this.letGo(), this.show()));
     // (A body given a material: worked out in it.)
     const own = materialOf(app.store.doc, body);
     if (own && this.choices.some((s) => s.id === own.id)) this.material = own.id;
@@ -125,13 +144,47 @@ export class FeaTool implements Tool {
     return this.app.view.bodyList.find((b) => b.id === this.body);
   }
 
+  /** What is drawn: the body's own mesh, or the finer one. */
+  private drawn(): { positions: ArrayLike<number>; indices: ArrayLike<number> } | undefined {
+    return this.fine ?? this.mesh();
+  }
+
+  /** The pressing body changed: the answer is another one's. */
+  private letGo(): void {
+    this.stopAnimation();
+    this.worker?.terminate();
+    this.worker = null;
+    this.progress = null;
+    workCard("fea", null);
+    this.result = null;
+    this.presser.forget();
+    this.app.view.setResultMesh(null);
+    this.app.view.setGhost(false);
+  }
+
   enter(): void {
     this.app.ui.setTools([{ id: "exit", label: "Close Stress Analysis", icon: "exit", shortcut: "Esc", run: () => this.app.setTool(null) }]);
     this.show();
   }
 
   tap(p: ToolPointer): void {
-    const hit = this.app.view.pick(p.x, p.y, { edges: false, vertices: false, profiles: false, planes: false, axes: false });
+    const hit = this.app.view.pick(p.x, p.y, { edges: false, vertices: false, profiles: false, planes: false, axes: false, through: this.presser.on && this.picking !== "presser" ? (this.presser.body ?? undefined) : undefined });
+    if (hit?.kind === "face" && this.presser.on) {
+      const other = hit.body !== this.body;
+      if (this.picking === "presser" || (this.picking === "fixed" && this.fixed.length && other && !this.presser.body)) {
+        if (!other) return Presser.toast(this.app, "same");
+        this.letGo();
+        this.presser.pick(hit.body);
+        this.picking = this.fixed.length ? "spot" : "fixed";
+        return this.show();
+      }
+      if (this.picking === "spot") {
+        if (other) return Presser.toast(this.app, "part");
+        this.letGo();
+        this.presser.at(hit.point);
+        return this.show();
+      }
+    }
     if (hit?.kind !== "face" || hit.body !== this.body) return this.app.ui.toast("Tap a face of the body being analysed");
     const list = this.picking === "fixed" ? this.fixed : this.loaded;
     const other = this.picking === "fixed" ? this.loaded : this.fixed;
@@ -151,17 +204,24 @@ export class FeaTool implements Tool {
   }
 
   private show(): void {
+    const on = this.presser.on;
+    this.presser.suggest(this.body);
+    if (on ? this.picking === "loaded" : this.picking === "presser" || this.picking === "spot") this.picking = this.fixed.length ? (on ? "presser" : "loaded") : "fixed";
     this.lightFaces();
     const r = this.result;
+    if (!on) this.presser.hide();
+    else if (this.anim === null) this.presser.show(this.body, r ? this.larger() : 0);
     const mat = this.stuff;
     const all = this.choices;
     const busy = this.progress !== null;
     const words = () => explain("Stress Analysis", STRESS_WORDS);
     const items: import("../ui/ui").PanelItem[] = [
       { type: "slot", label: "Held fixed", value: this.fixed.length ? `${this.fixed.length} face${this.fixed.length > 1 ? "s" : ""}` : "Tap faces held still", active: this.picking === "fixed", filled: this.fixed.length > 0, onClick: () => ((this.picking = "fixed"), this.show()) },
+      this.presser.source(),
+      ...(on ? this.presser.items(this.picking, (s) => ((this.picking = s), this.show())) : ([
       { type: "slot", label: "Force on", value: this.loaded.length ? `${this.loaded.length} face${this.loaded.length > 1 ? "s" : ""}` : "Tap faces pushed or pulled", active: this.picking === "loaded", filled: this.loaded.length > 0, onClick: () => ((this.picking = "loaded"), this.show()) },
       { type: "number", label: "Force (N)", value: this.force, kind: "number", min: 0, onInput: (v) => (this.force = v) },
-      { type: "choice", label: "Direction", list: true, options: DIRS, value: this.dir, onChange: (v) => ((this.dir = v as Dir), this.show()) },
+      { type: "choice", label: "Direction", list: true, options: DIRS, value: this.dir, onChange: (v) => ((this.dir = v as Dir), this.show()) }] as import("../ui/ui").PanelItem[])),
       { type: "choice", label: "Kind", list: true, options: stuffGroups(all).map((id) => ({ id, label: id })), value: mat.group, onChange: (id) => id !== mat.group && ((this.material = all.find((m) => m.group === id)!.id), this.show()) },
       { type: "choice", label: "Material", list: true, options: all.filter((m) => m.group === mat.group).map((m) => ({ id: m.id, label: `${tr(m.name)} · E ${m.young >= 1000 ? `${+(m.young / 1000).toPrecision(3)} GPa` : `${+m.young.toPrecision(3)} MPa`} · ${FeaTool.limit(m)} ${+m.along.toPrecision(3)} MPa` })), value: mat.id, onChange: (v) => ((this.material = v), this.show()) },
       { type: "choice", label: "Mesh", options: MESHES, value: this.cells, onChange: (v) => ((this.cells = v), this.show()) },
@@ -170,7 +230,7 @@ export class FeaTool implements Tool {
     if (r) {
       items.push(
         { type: "choice", label: "Show", options: [{ id: "stress", label: "Stress" }, { id: "displacement", label: "Displacement" }], value: this.showing, onChange: (v) => ((this.showing = v as "stress"), this.draw(), this.show()) },
-        { type: "slider", label: "Bend shown ×", value: this.exaggerate, min: 0, max: 5, step: 0.1, show: (v) => (v ? `×${v.toFixed(1)}` : "off"), onInput: (v) => ((this.exaggerate = v), this.draw()) },
+        { type: "slider", label: "Bend shown ×", value: this.exaggerate, min: 0, max: 5, step: 0.1, show: (v) => (v ? `×${v.toFixed(1)}` : "off"), onInput: (v) => ((this.exaggerate = v), this.draw(), this.presser.on && this.presser.show(this.body, this.larger())) },
         { type: "button", label: this.anim !== null ? "Stop the animation" : "Animate the load", icon: "play", onClick: () => this.toggleAnimation() },
         // The force changing over time: the stress at every moment, from this one solve (it is linear).
         { type: "button", label: "Load over time…", icon: "play", onClick: () => void this.loadOverTime() },
@@ -185,14 +245,17 @@ export class FeaTool implements Tool {
         `${this.showing === "stress" ? `${tr("Blue 0 → red")} ${r.stress99.toFixed(1)} MPa` : `${tr("Blue 0 → red")} ${r.maxDisplacement.toPrecision(3)} mm`} · ${r.shell ? `${tr("thin walls as shells")} ${r.shell.thickness.toFixed(2)} mm, ${r.shell.triangles} ${tr("triangles")}${r.shell.bricks ? ` + ${r.shell.bricks} ${tr("bricks")}` : ""}` : `${r.cells} ${tr("bricks")}`}${r.converged ? "" : ` · ${tr("not fully converged")}`}${r.loose ? ` · ${r.loose} ${tr("loose bricks left out")}` : ""}`,
       ];
       this.app.ui.setHint(lines.join("\n"));
+      lines.splice(3, 0, ...(on ? this.pressed.map((l) => tr(l)) : []));
       // (The hint line shows only warnings now: the numbers in a window of their own.)
       resultCard("fea", "Stress Analysis", lines);
     } else {
       resultCard("fea", "Stress Analysis", null);
-      this.app.ui.setHint(this.picking === "fixed" ? "Tap the faces that are held still (bolted, clamped, standing on)." : "Tap the faces the force acts on, then set the force and Solve.");
+      this.app.ui.setHint(on && this.fixed.length ? (this.presser.missing(this.body) ?? "") : this.picking === "fixed" ? "Tap the faces that are held still (bolted, clamped, standing on)." : "Tap the faces the force acts on, then set the force and Solve.");
     }
     items.push({ type: "button", label: "What the words mean", icon: "hint", onClick: words });
-    const next = busy || r || (this.fixed.length && this.loaded.length) ? null : this.picking === "fixed" ? { name: "Held fixed", text: this.fixed.length ? "More faces that are held, or Force on and then the face it acts on." : HELD_NOW, more: words } : { name: "Force on", text: this.fixed.length ? PUSHED_NOW : "Tap the face the force acts on. Then Held fixed, and the faces that can not move.", more: words };
+    const press = on && (this.picking === "presser" || this.picking === "spot") ? Presser.now[this.picking] : null;
+    const missing = on ? this.presser.missing(this.body) : null;
+    const next = busy || r || (this.fixed.length && (on ? !missing : this.loaded.length)) ? null : press ? { name: press.name, text: this.presser.body && missing ? missing : press.text, more: words } : on && this.fixed.length ? { name: "Held fixed", text: missing ?? "", more: words } : this.picking === "fixed" ? { name: "Held fixed", text: this.fixed.length ? "More faces that are held, or Force on and then the face it acts on." : HELD_NOW, more: words } : { name: "Force on", text: this.fixed.length ? PUSHED_NOW : "Tap the face the force acts on. Then Held fixed, and the faces that can not move.", more: words };
     guideCard("fea", next);
     this.app.ui.showPanel({ title: "Stress Analysis", beta: true, items, onDone: () => this.app.setTool(null) });
   }
@@ -202,13 +265,14 @@ export class FeaTool implements Tool {
     const r = this.result;
     if (!r) return;
     const mat = this.stuff;
+    const force = +this.solvedFor.toPrecision(4);
     const got = await this.app.ui.dialog(
       "Load over time",
       [
-        { key: "p", label: "Seconds : newtons, …", value: `0:0, 1:${this.force}, 2:${Math.round(this.force * 1.5)}, 3:${this.force}, 4:0` },
+        { key: "p", label: "Seconds : newtons, …", value: `0:0, 1:${force}, 2:${Math.round(force * 1.5)}, 3:${force}, 4:0` },
         { key: "file", label: "From a file instead (CSV: seconds, newtons)", value: "", check: true },
       ],
-      `Solved at ${this.force} N: stress goes up and down with the force, so the same result gives it at every moment.`,
+      `Solved at ${force} N: stress goes up and down with the force, so the same result gives it at every moment.`,
     );
     if (!got) return;
     let text = got.p;
@@ -217,7 +281,7 @@ export class FeaTool implements Tool {
       if (!f) return;
       text = await f.text();
     }
-    const o = overTime(parseProfile(text), this.force, r.maxStress, mat.along);
+    const o = overTime(parseProfile(text), this.solvedFor, r.maxStress, mat.along);
     if (!o || o.points.length < 2) return this.app.ui.toast("No profile in that: two moments at least (seconds and newtons)", "error");
     loadChart(o, mat.along);
   }
@@ -226,18 +290,24 @@ export class FeaTool implements Tool {
     const b = this.mesh();
     if (!b) return this.app.ui.toast("The body is not there", "error");
     if (!this.fixed.length) return this.app.ui.toast("Tap at least one face that is held fixed", "error");
-    if (!this.loaded.length) return this.app.ui.toast("Tap at least one face the force acts on", "error");
+    const missing = this.presser.on ? this.presser.missing(this.body) : null;
+    if (missing) return this.app.ui.toast(missing, "error");
+    const push: Push | null = this.presser.on ? this.presser.push(this.body) : null;
+    if (!push && !this.loaded.length) return this.app.ui.toast("Tap at least one face the force acts on", "error");
     if (b.openEdges?.length) return this.app.ui.toast("The body is not closed: it has to be a solid", "error");
     const mat = this.stuff;
     const input: Omit<FeaInput, "progress"> = {
       positions: Array.from(b.positions),
       indices: Array.from(b.indices),
       fixed: faceTris(b, this.fixed).flatMap((p) => p.tris),
-      loads: loadsOf(b, this.loaded, this.force, this.dir),
+      loads: push?.loads ?? loadsOf(b, this.loaded, this.force, this.dir),
       material: { name: mat.name, E: mat.young, nu: mat.nu, yield: mat.along },
       cells: Number(this.cells),
       faces: faceOfTris(b),
     };
+    const fine = push ? refined(b, this.app.view.sizeOf(this.body) / 45) : null;
+    if (fine) input.points = fine.positions;
+    const force = this.force;
     this.worker?.terminate();
     const w = new Worker(new URL("../analysis/feaWorker.ts", import.meta.url), { type: "module" });
     this.worker = w;
@@ -260,6 +330,15 @@ export class FeaTool implements Tool {
       if (e.data.result) {
         this.stopAnimation();
         this.result = e.data.result;
+        this.solvedFor = force;
+        this.fine = fine;
+        this.pressed = [];
+        if (push) {
+          const p = this.presser.pressed(push, this.result.work);
+          this.result = timesResult(this.result, p.times);
+          this.solvedFor = p.force;
+          this.pressed = p.lines;
+        }
         this.draw();
       }
       this.show();
@@ -285,7 +364,7 @@ export class FeaTool implements Tool {
   /** Per corner of the body its displacement and the value shown (worked out once per result and choice). */
   private perCorner(): { u: Float32Array; v: Float32Array; k: number; top: number } | null {
     const r = this.result;
-    const b = this.mesh();
+    const b = this.drawn();
     if (!r || !b) return null;
     if (this.cache && this.cache.r === r && this.cache.showing === this.showing) return this.cache;
     const pos = b.positions;
@@ -316,7 +395,7 @@ export class FeaTool implements Tool {
   /** The body's surface coloured by the result, and bent (exaggerated so it shows); `phase`: how much of the load. */
   private draw(): void {
     const c = this.perCorner();
-    const b = this.mesh();
+    const b = this.drawn();
     if (!c || !b) return;
     const pos = b.positions;
     const n = pos.length / 3;
@@ -331,6 +410,11 @@ export class FeaTool implements Tool {
     this.app.view.setResultMesh({ positions: out, indices: b.indices, colors });
   }
 
+  /** How many times larger the bend is drawn. */
+  private larger(): number {
+    return (this.perCorner()?.k ?? 0) * this.exaggerate;
+  }
+
   /** The load put on and taken off, over and over (the body bending and its colours with it). */
   private toggleAnimation(): void {
     if (this.anim !== null) {
@@ -342,7 +426,12 @@ export class FeaTool implements Tool {
     }
     const t0 = performance.now();
     const step = (now: number) => {
-      this.phase = (1 - Math.cos(((now - t0) / 2400) * 2 * Math.PI)) / 2;
+      const t = ((now - t0) / 2400) % 1;
+      if (this.presser.on) {
+        const m = this.presser.moment(t, this.body);
+        this.phase = m.share;
+        this.presser.show(this.body, this.larger(), m.share, m.off);
+      } else this.phase = (1 - Math.cos(t * 2 * Math.PI)) / 2;
       this.draw();
       this.anim = requestAnimationFrame(step);
     };
@@ -369,6 +458,7 @@ export class FeaTool implements Tool {
     workCard("fea", null);
     guideCard("fea", null);
     this.app.light(null);
+    this.presser.hide();
     this.app.view.setResultMesh(null);
     this.app.view.setGhost(false);
     resultCard("fea", "Stress Analysis", null);

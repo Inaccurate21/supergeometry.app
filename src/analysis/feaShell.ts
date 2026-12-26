@@ -30,6 +30,8 @@ export interface ShellResult {
   maxStress: number;
   stress99: number;
   maxDisplacement: number;
+  /** What the loads do as it gives (each force times how far its place goes, N·mm): how stiff it is where it is pressed. */
+  work: number;
   safety: number;
   fixedNodes: number;
   loadNodes: number;
@@ -583,6 +585,23 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
   let loadNodes = 0;
   for (const load of input.loads) {
     const ns = near(load.tris).filter((i) => used[i]);
+    if (load.at && ns.length < 4) {
+      // (A patch no bigger than the triangles: on the corners of the one it is in, by how near it is to each.)
+      const at = load.at;
+      let best = -1, d0 = Infinity;
+      for (const e of elems) {
+        const d = pointTri2(at, [node(T[3 * e]), node(T[3 * e + 1]), node(T[3 * e + 2])]);
+        if (d < d0) ((d0 = d), (best = e));
+      }
+      if (best >= 0 && d0 <= (2 * Math.max(t, L)) ** 2) {
+        const c = [0, 1, 2].map((k) => node(T[3 * best + k]));
+        const [a, b] = [sub(c[1], c[0]), sub(c[2], c[0])], q = sub(at, c[0]), n = cross(a, b), nn2 = dot(n, n) || 1;
+        const w1 = Math.max(0, dot(cross(q, b), n) / nn2), w2 = Math.max(0, dot(cross(a, q), n) / nn2), w0 = Math.max(0, 1 - w1 - w2), all = w0 + w1 + w2;
+        [w0, w1, w2].forEach((w, k) => { for (let x = 0; x < 3; x++) f[6 * T[3 * best + k] + x] += (load.force[x] * w) / all; });
+        loadNodes += 3;
+        continue;
+      }
+    }
     if (!ns.length) throw new Error("A loaded face is not part of the body held");
     loadNodes += ns.length;
     const w = ns.reduce((s, i) => s + (nodeArea[i] || 1e-12), 0);
@@ -816,6 +835,7 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
     maxStress,
     stress99,
     maxDisplacement,
+    work: f.reduce((s, x, d) => s + x * u[d], 0),
     safety: maxStress > 0 ? mat.yield / maxStress : Infinity,
     fixedNodes: fixedList.length,
     loadNodes,

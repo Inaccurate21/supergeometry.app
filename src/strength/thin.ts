@@ -37,14 +37,14 @@ export function solveThin(o: StrengthInput, m: ThinInput, tick?: (part: number) 
     return out;
   };
   if (!m.held.length) throw new StrengthError("Pick a face that is held still");
-  if (!m.pushed.length) throw new StrengthError("Pick a face that is pushed");
+  if (!m.pushed.length && !o.loads?.length) throw new StrengthError("Pick a face that is pushed");
   let r: ShellResult | MixedResult | null;
   try {
     const input = {
       positions: P,
       indices: X,
       fixed: tris(m.held),
-      loads: [{ tris: tris(m.pushed), force: o.force }],
+      loads: o.loads?.map((l) => ({ tris: Array.from(l.tris), force: l.force, at: l.at })) ?? [{ tris: tris(m.pushed), force: o.force }],
       material: { name: "", E: o.young, nu: o.poisson ?? 0.35, yield: 1, density: 1 },
       cells: part ? 12000 : (o.blocks ?? 24000),
       progress: tick,
@@ -69,6 +69,7 @@ export function solveThin(o: StrengthInput, m: ThinInput, tick?: (part: number) 
     most: { moved: r.maxDisplacement, stress: most.vm, at: most.at, layers: most.pull, layersAt: most.pullAt },
     blocks: r.triangles + (bricks ?? 0),
     rounds: r.iterations,
+    work: r.work,
     wall: r.thickness,
   };
 }

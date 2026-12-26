@@ -935,9 +935,19 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 - Testy w Node: dodana zależność deweloperska wabt (Apache-2.0) do budowania przykładowego modułu .wat → .wasm.
 
 ## Pomysł właściciela (26.12): bryła naciska na bryłę
-- [ ] Wariant obciążenia w Wytrzymałości i Analizie naprężeń: zamiast wskazywać ścianę i kilogramy wybiera się bryłę,
-  która naciska na drugą w danym miejscu. Siła: z ciężaru tej bryły i pola grawitacji (Ziemia, Księżyc, własne), podana
-  wprost albo z uderzenia (prędkość lub wysokość spadku). Miejsce nacisku ze styku brył. Zwykły sposób zostaje.
+- [x] Wariant obciążenia w Wytrzymałości i Analizie naprężeń (26.12, po 1.10.49): „Obciążenie od” → „Bryła, która
+  naciska”. Wybiera się bryłę naciskającą (gdy są tylko dwie, program bierze drugą sam) i miejsce: tak jak stoi albo
+  wskazane na części. Jak mocno: własny ciężar (materiał bryły lub wpisane kg; grawitacja Ziemi, Księżyca, Marsa,
+  własna), siła w N, upadek (wysokość wzięta z projektu lub wpisana), uderzenie (prędkość). Miejsce styku ze spotkania
+  brył; nacisk nierówny, gdy bryła wystaje; ostrzeżenie, gdy by się przewróciła albo stoi na pochyłości. Uderzenie z
+  energii: im sztywniejsza część, tym większa siła; bez strat, więc z zapasem. Bryła naciskająca rysowana
+  przezroczysta, w animacji spada, naciska i odbija. Zwykły sposób zostaje. Sprawdzone: 50 N klockiem na belce 0,320 mm
+  (wzór 0,324), upadek 30 mm 32,8 N (rachunek 32,5). press.test, pressing.real nr 1–3 (nr 3 telefon).
+- [x] Przy okazji: w Wytrzymałości z wynikiem na ekranie stuknięcie w część brało złą ścianę albo żadną (numer
+  trójkąta z gęstszej, wygiętej siatki) – brana jest ściana samej bryły.
+- [ ] Bryła naciskająca liczona jest jako twarda, a część liniowo: bez wgnieceń, tarcia i ponownych uderzeń. W
+  Analizie naprężeń przy zwykłym obciążeniu ugięcie dużej płaskiej ściany widać tylko w jej narożach (gęstsza siatka
+  rysowania jest tylko z bryłą naciskającą) – zmiana wyglądu, do decyzji.
 
 ## Analiza naprężeń – cienkie ścianki (26.12)
 - [x] Ścianki cieńsze niż dwie kostki (powłoka, blacha, cienka rura) liczone jako powłoka z trójkątów płytowych

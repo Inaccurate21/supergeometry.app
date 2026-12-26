@@ -20,7 +20,7 @@ export interface Said {
 
 const percent = (x: number) => (x < 0.01 ? "under 1%" : `${Math.round(x * 100)}%`);
 
-export function strengthWords(r: Pick<StrengthResult, "most">, of: string | Stuff, stays: boolean, len: (mm: number) => string): Said {
+export function strengthWords(r: Pick<StrengthResult, "most">, of: string | Stuff, stays: boolean, len: (mm: number) => string, blow = false): Said {
   const m = madeOf(of);
   const left = stays ? m.stays : 1;
   const along = r.most.stress / (m.along * left);
@@ -38,7 +38,8 @@ export function strengthWords(r: Pick<StrengthResult, "most">, of: string | Stuf
   if (m.brittle) lines.push("This breaks without bending first, with no warning: keep under a third.");
   if (m.wood) lines.push("Wood is taken along its grain. Across the grain it takes about a twentieth: run the grain along the part.");
   if (layers && level !== "low") lines.push("It would come apart between its layers: print it another way up.");
-  lines.push(m.printed ? "Knocks, heat, screws and a bad print are not in it. Don't go by it where someone could get hurt." : "Knocks, heat, screws, welds and wear are not in it. Don't go by it where someone could get hurt.");
+  if (blow) lines.push("Only this blow is in it: not blows again and again, heat, screws, welds or a bad print. Don't go by it where someone could get hurt.");
+  else lines.push(m.printed ? "Knocks, heat, screws and a bad print are not in it. Don't go by it where someone could get hurt." : "Knocks, heat, screws, welds and wear are not in it. Don't go by it where someone could get hurt.");
   return { used, layers, level, lines };
 }
 

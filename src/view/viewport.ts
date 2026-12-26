@@ -27,6 +27,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  Triangle,
   Path,
   Plane,
   PlaneGeometry,
@@ -161,6 +162,8 @@ export function snapGlyphMaterial(kind: SnapGlyph, opts: { color: number; size: 
 }
 
 export interface PickOptions {
+  /** A body looked through: what is behind it is picked. */
+  through?: string;
   edgeTolPx?: number;
   profiles?: boolean;
   bodies?: boolean;
@@ -633,8 +636,8 @@ export class Viewport {
   private anaMat: ReturnType<typeof analysisMaterial> | null = null;
 
   /** A body coloured by a value at each of its points (0 blue to 1 red) and drawn bent, `larger` times as far (Strength). */
-  private painted: { body: string; own: BufferGeometry; base?: Float32Array; moved?: Float32Array; larger?: number } | null = null;
-  paint(p: { body: string; mesh: { positions: Float32Array; normals: Float32Array; indices: Uint32Array }; values: Float32Array; moved: Float32Array; larger: number } | null): void {
+  private painted: { body: string; own: BufferGeometry; of?: Uint32Array; base?: Float32Array; moved?: Float32Array; larger?: number } | null = null;
+  paint(p: { body: string; mesh: { positions: Float32Array; normals: Float32Array; indices: Uint32Array; of?: Uint32Array }; values: Float32Array; moved: Float32Array; larger: number } | null): void {
     const was = this.painted && this.bodies.get(this.painted.body);
     if (was) {
       was.mesh.geometry.dispose();
@@ -649,7 +652,7 @@ export class Viewport {
       g.setAttribute("normal", new BufferAttribute(p.mesh.normals, 3));
       g.setAttribute("curv", new BufferAttribute(p.values, 1));
       g.setIndex(new BufferAttribute(p.mesh.indices, 1));
-      this.painted = { body: p.body, own: b.mesh.geometry, base: p.mesh.positions, moved: p.moved, larger: p.larger };
+      this.painted = { body: p.body, own: b.mesh.geometry, of: p.mesh.of, base: p.mesh.positions, moved: p.moved, larger: p.larger };
       b.mesh.geometry = g;
     }
     this.applyAnalysis();
@@ -666,7 +669,25 @@ export class Viewport {
     const k = (p.larger ?? 1) * share;
     for (let i = 0; i < arr.length; i++) arr[i] = p.base[i] + p.moved[i] * k;
     a.needsUpdate = true;
+    // (What is tapped is looked for within it.)
+    b.mesh.geometry.boundingSphere = null;
     this.dirty = true;
+  }
+
+  /**
+   * A ray's hit on a body, on its own mesh: with Strength's answer on it what is drawn is a finer one, bent - its
+   * triangles are pieces of the body's (a tap took another face for it, or none), and its places are moved.
+   */
+  private ownHit(h: { object: Object3D; faceIndex?: number | null; point: Vector3 }): { tri: number; point: Vec3 } {
+    const p = this.painted, i = h.faceIndex ?? 0;
+    const point = h.point.toArray() as Vec3;
+    if (!p?.of || !p.base || h.object.userData.body !== p.body) return { tri: i, point };
+    const g = (h.object as Mesh).geometry;
+    const at = g.getAttribute("position"), ix = g.getIndex()!;
+    const v = [0, 1, 2].map((k) => ix.getX(3 * i + k));
+    const w = Triangle.getBarycoord(h.point, new Vector3().fromBufferAttribute(at, v[0]), new Vector3().fromBufferAttribute(at, v[1]), new Vector3().fromBufferAttribute(at, v[2]), new Vector3());
+    const share = w ? w.toArray() : [1 / 3, 1 / 3, 1 / 3];
+    return { tri: p.of[i] ?? i, point: [0, 1, 2].map((a) => share.reduce((s, x, k) => s + x * p.base![3 * v[k] + a], 0)) as Vec3 };
   }
 
   /** How big a body is, corner to corner of its box. */
@@ -762,7 +783,7 @@ export class Viewport {
 
   private matsFor(id: string): { body: MeshStandardMaterial; cap: MeshBasicMaterial } {
     const hex = bodyColor(this.bodyColors[id]);
-    const o = this.bodyOpacity[id] ?? 1;
+    const o = Math.min(this.bodyOpacity[id] ?? 1, id === this.faint ? 0.4 : 1);
     if (!hex && o >= 1) return { body: this.bodyMat, cap: this.capMat };
     const key = `${hex ?? "base"}|${o}`;
     let m = this.colorMats.get(key);
@@ -900,6 +921,19 @@ export class Viewport {
   setBodyColors(colors: Record<string, string>, opacity: Record<string, number> = {}): void {
     this.bodyColors = { ...colors };
     this.bodyOpacity = { ...opacity };
+    this.dressBodies();
+  }
+
+  /** One body drawn see-through while a tool shows something behind it (null: none). */
+  private faint: string | null = null;
+  setFaint(id: string | null): void {
+    if (this.faint === id) return;
+    this.faint = id;
+    this.dressBodies();
+    this.requestRender();
+  }
+
+  private dressBodies(): void {
     for (const [id, b] of this.bodies) {
       const m = this.matsFor(id);
       b.mesh.material = m.body;
@@ -2290,9 +2324,10 @@ export class Viewport {
       if (h.distance - hits[0].distance > near) break;
       const body = h.object.userData.body as string;
       if (h.faceIndex == null || out.some((o) => o.kind === "face" && o.body === body)) continue;
-      const tri = h.faceIndex * 3;
+      const own = this.ownHit(h);
+      const tri = own.tri * 3;
       const g = this.bodies.get(body)?.data.faceGroups.find((g) => tri >= g.start && tri < g.start + g.count);
-      if (g) out.push({ kind: "face", body, face: g.face, point: h.point.toArray() as Vec3 });
+      if (g) out.push({ kind: "face", body, face: g.face, point: own.point });
     }
     return out;
   }
@@ -2306,7 +2341,7 @@ export class Viewport {
     this.setRay(x, y);
     const hit = this.raycaster.intersectObjects(this.visibleBodies().map((b) => b.mesh), false).find((h) => this.keeps(h.point));
     if (!hit || hit.faceIndex == null) return null;
-    return { body: hit.object.userData.body as string, tri: hit.faceIndex, point: hit.point.toArray() as Vec3 };
+    return { body: hit.object.userData.body as string, ...this.ownHit(hit) };
   }
 
   pick(x: number, y: number, opts: PickOptions = {}): PickHit | null {
@@ -2330,7 +2365,7 @@ export class Viewport {
       else if (hits[0]) return { kind: "plane", id: hits[0].object.userData.plane, point: hits[0].point.toArray() as Vec3 };
     }
     const visibleBodies = bodies && settings.value.shader !== "wireframe";
-    const meshes = visibleBodies ? this.visibleBodies().map((b) => b.mesh) : [];
+    const meshes = visibleBodies ? this.visibleBodies().filter((b) => b.data.id !== o.through).map((b) => b.mesh) : [];
     const faceHit = this.raycaster.intersectObjects(meshes, false).find((h) => this.keeps(h.point));
     // Select Through: edges, corners and sketches behind the front faces can be picked.
     const faceDist = faceHit && !this.selectThrough ? faceHit.distance : Infinity;
@@ -2415,9 +2450,10 @@ export class Viewport {
     if (faceHit && faceHit.faceIndex != null) {
       const body = faceHit.object.userData.body as string;
       const data = this.bodies.get(body)!.data;
-      const tri = faceHit.faceIndex * 3;
+      const own = this.ownHit(faceHit);
+      const tri = own.tri * 3;
       const g = data.faceGroups.find((g) => tri >= g.start && tri < g.start + g.count);
-      if (g) return { kind: "face", body, face: g.face, point: faceHit.point.toArray() as Vec3 };
+      if (g) return { kind: "face", body, face: g.face, point: own.point };
     }
     // Nothing right under the tap: a corner, edge or curve just beside it is what
     // was meant (a finger, or a quick click, is rarely exactly on a thin line).
