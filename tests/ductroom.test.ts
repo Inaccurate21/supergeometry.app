@@ -68,5 +68,39 @@ check("its fastest air slows with the way", r.reach.length === 4 && r.reach[3].s
 const ends = r.lines.map((l) => toWorld(r.grid, l.pts[l.pts.length - 1])[0]);
 const starts = r.lines.map((l) => toWorld(r.grid, l.pts[0])[0]);
 check("lines go on from the hole to the far end", r.lines.length >= 20 && starts.every((x) => Math.abs(x - 60) < 2 * r.grid.h) && ends.filter((x) => x > 60 + 0.8 * L).length > r.lines.length / 2, [starts[0], Math.max(...ends), r.lines.length]);
+
+// A flat outlet followed far (26.12, an owner's part): the cubes that reach the far end were half as high as it, its rim
+// touched them all and shut it - the air stood still a hand's breadth past it. Worked out in two goes now: near it in
+// small cubes, then all the way. Its fastest air by a free jet's rule, 6.2 D/x of the speed it left with (D: as big a
+// round one's; a flat one slows sooner, and this grid is a coarse one).
+{
+  const [y0, y1, z0, z1] = [2, 38, 15, 25];
+  const flat = [box([0, 0, 0], [60, 2, 40]), box([0, 38, 0], [60, 40, 40]), box([0, 2, 0], [60, 38, 2]), box([0, 2, 38], [60, 38, 40]), box([58, 2, 2], [60, 38, z0]), box([58, 2, z1], [60, 38, 38])];
+  const rect = [60, y0, z0, 60, y1, z0, 60, y1, z1, 60, y0, z0, 60, y1, z1, 60, y0, z1];
+  const ops: Opening[] = [{ tris: square(0, 0, 40), normal: [-1, 0, 0], role: "in" }, { tris: rect, normal: [1, 0, 0], role: "out" }];
+  const d = solveDuct(boxGrid(flat.flatMap((x) => x.positions), 32), flat, ops, { speed: 3 });
+  const D = Math.sqrt((4 * 360) / Math.PI), far = 18 * D, v0 = Math.abs(d.openings[1].speed);
+  const q = solveRoom(d, flat, ops, { length: far, cells: 45000 })!;
+  const said = q.reach.map((x) => `${(x.at / D).toFixed(1)} D ${(x.speed / v0).toFixed(2)} (${Math.min(1, (6.2 * D) / x.at).toFixed(2)})`).join(", ");
+  check(`a flat outlet followed ${far.toFixed(0)} mm: its air goes on, at half a free round jet's rule or more (${said})`, !!q.far && q.reach.every((x) => { const r = x.speed / v0 / Math.min(1, (6.2 * D) / x.at); return r > 0.5 && r < 1.3; }), q.reach);
+  const reached = q.far!.lines.filter((l) => toWorld(q.far!.grid, l.pts[l.pts.length - 1])[0] > 60 + 0.9 * far).length;
+  check(`… its lines go on to the far end (${reached} of ${q.lines.length})`, reached > 0.7 * q.lines.length);
+  // Where the two parts meet: no gap in the air (what the smoke goes by).
+  let gaps = 0;
+  for (let x = 62; x < 60 + 0.97 * far; x += 2) {
+    const has = [q, q.far!].some((r) => {
+      const g = r.grid.origin.map((o, a) => Math.floor(([x, 20, 20][a] - o) / r.grid.h));
+      return g.every((v, a) => v >= 0 && v < r.dims[a]) && !r.solid[g[0] + r.dims[0] * (g[1] + r.dims[1] * g[2])];
+    });
+    if (!has) gaps++;
+  }
+  check("… no gap where the near part gives way to the far one", gaps === 0, gaps);
+}
+// The flow asked for is the flow that goes in, whatever the inlet's edge makes of the cubes (26.12: 800 asked, 681 said).
+{
+  const d = solveDuct(boxGrid(part.flatMap((x) => x.positions), 32), part, openings, { flow: 20 });
+  const by = d.drop / duct.drop / (20 / i.flow) ** 2;
+  check(`a flow of 20 m³/h asked for: ${d.openings[0].flow.toFixed(2)} in, ${(-d.openings[1].flow).toFixed(2)} out, its pressure drop to match`, Math.abs(d.openings[0].flow - 20) < 0.02 && Math.abs(d.openings[1].flow + 20) < 0.8 && Math.abs(by - 1) < 0.05, by);
+}
 check("nothing let out: no room", solveRoom({ ...duct, openings: duct.openings.map((x) => ({ ...x, flow: 0 })) }, part, openings, { length: L, cells: 90000 }) === null);
 done();

@@ -986,6 +986,16 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   daje sensowny wynik (wcześniej wychodziły bzdury albo brak liczb).
 - [x] „Co to znaczy?” – okno z wyjaśnieniami i rysunkami (unieruchomienie, naciskane, obciążenie, współczynnik
   bezpieczeństwa, wloty, wyloty…) i karta podpowiedzi, co stuknąć; × wyłącza ją na stałe.
+- [x] Struga „zatrzymuje się na niewidocznej ścianie” za wylotem (26.12, uwaga właściciela z telefonu, po 1.10.50.0): przy
+  „Najdalej” kostki sięgające końca były prawie tak duże jak otwór, dotykały jego krawędzi i zamykały go. Teraz powietrze
+  za wylotem liczone jest w dwóch częściach: blisko (8 szerokości wylotu) drobno, dalej grubiej, z obszarem idącym za
+  kierunkiem strugi; koniec liczenia, gdy przepływ się ustali. Dym jest wypuszczany także wzdłuż całej strugi (kropki
+  z wlotu ginęły po 14 s), a impulsy na liniach idą dalej bez skoku. Model właściciela, 6,8 m: linie do końca, 0,45 m/s
+  (przedtem 0,001); prosty kanał: na 5/10/15/20 średnicach 0,99/0,53/0,41/0,32 prędkości wylotu (wzór swobodnej strugi
+  1,00/0,63/0,42/0,32). Płaski wylot na grubej siatce: 0,55–0,75 wzoru – szacunek. „Prawdziwe powietrze” nie zmienia już
+  liczenia strugi za wylotem (na tak dużych kostkach struga się trzęsła), tylko przepływ w części.
+- [x] Zadany wydatek (26.12, po 1.10.50.0): przy 800 m³/h wynik podawał 681, bo kostki na brzegu wlotu wpadały w ściankę.
+  Teraz wchodzi dokładnie tyle, ile zadano (prędkości i spadek ciśnienia przeliczone).
 - [x] Spadek ciśnienia na wąskim wylocie (26.12, wydane w 1.10.50.0): struga za ostrą krawędzią jeszcze się zwęża i tam ginie
   większość ciśnienia, a liczenie kończyło się w samym wylocie. Teraz przy wylocie węższym niż 0,6 wlotu (lub
   wentylatora) liczy się razem z częścią kawałek otoczenia za nim (2 szerokości dalej, 1,5 na boki). Wobec wzoru na

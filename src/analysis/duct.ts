@@ -563,7 +563,7 @@ function ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOpti
   }
   // The size the Reynolds number goes by: the inlets' (the fan's) width.
   const widthCells = opt.fan ? opt.fan.diameter / h : Math.sqrt((4 * Math.max(1, inlets.reduce((s, o) => s + areas[set.openings.indexOf(o)], 0))) / Math.PI);
-  const reReal = (vref * widthCells * h * 1e-3) / NU;
+  let reReal = (vref * widthCells * h * 1e-3) / NU;
   const tau0 = opt.tau0 ?? (opt.real ? realTau(vref, widthCells * h, widthCells, NU, ul) : TAU0);
   const smooth = opt.smooth ?? true;
   // Real air: the law of the wall (the wall's drag from the law; the cubes' plain bounce only pushes back across it).
@@ -613,6 +613,19 @@ function ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOpti
     ...(opt.ulat ? {} : { tooFast: 0.38, ramp: Math.min(steps / 3, (2 * (nx + ny + nz)) / U0) }),
   });
   if (out.wild !== undefined) throw new TooFast(out.wild);
+  // A flow asked for is the flow that goes in: cubes at an inlet's edge that fall in its wall let nothing through (an owner
+  // asked for 800 m³/h and got 681), so the speeds are read against as much more.
+  if (opt.flow && !opt.fan && opt.speed === undefined) {
+    let got = 0;
+    set.openings.forEach((o, k) => {
+      if (o.role !== "in" || !o.inner.length) return;
+      let s = 0;
+      for (const i of o.inner) s += out.rho[i] * (out.u[3 * i] * o.into[0] + out.u[3 * i + 1] * o.into[1] + out.u[3 * i + 2] * o.into[2]);
+      got += (s / o.inner.length / ul) * vref * areas[k] * h * h * 1e-6 * 3600;
+    });
+    const more = opt.flow / got;
+    if (more > 0.5 && more < 2) ((vref *= more), (reReal *= more));
+  }
   // Pressure against the room: the open openings' level (the outlets'), as Pa at the real speed.
   const opens = set.openings.filter((o) => o.role !== "in" || opt.fan);
   let ref = 1;

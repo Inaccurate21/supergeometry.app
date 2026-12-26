@@ -18,7 +18,7 @@ import { faceTris } from "./feaTool";
 import { tr } from "../i18n";
 import { resultCard } from "../ui/resultCard";
 import { explain, guideCard, workCard, workPart, type Word } from "../ui/workCard";
-import type { RoomResult } from "../analysis/ductRoom";
+import type { RoomPart, RoomResult } from "../analysis/ductRoom";
 
 const DIRS: { id: FlowDir; label: string }[] = [
   { id: "+x", label: "Along +X" },
@@ -507,7 +507,12 @@ export class AirflowTool implements Tool {
   private fields(): FlowField[] {
     if (this.mode === "tunnel") return this.done ? [this.done.field] : [];
     const r = this.duct;
-    return r ? [{ grid: r.grid, dims: r.dims, u: r.u, solid: r.solid }, ...(this.room ? [this.room] : [])] : [];
+    return r ? [{ grid: r.grid, dims: r.dims, u: r.u, solid: r.solid }, ...this.rooms()] : [];
+  }
+
+  /** The room past the outlets: near them, and further on in bigger cubes. */
+  private rooms(): RoomPart[] {
+    return this.room ? [this.room, ...(this.room.far ? [this.room.far] : [])] : [];
   }
 
   /** The air's speed (× the reference) at a world point, along world axes; null in a solid or outside. */
@@ -643,15 +648,24 @@ export class AirflowTool implements Tool {
       this.app.view.setResultMesh({ positions, indices, colors });
     }
     // (Through a part: its own lines, then those of the room past its outlets.)
-    const sets = tunnel ? [{ grid: d!.field.grid, lines: d!.lines }] : [{ grid: r!.grid, lines: r!.lines }, ...(this.room ? [{ grid: this.room.grid, lines: this.room.lines }] : [])];
+    const sets = tunnel ? [{ grid: d!.field.grid, lines: d!.lines }] : [{ grid: r!.grid, lines: r!.lines }, ...this.rooms()];
     if (this.showLines && sets.some((s) => s.lines.length)) {
       const top = this.top();
       const pos: number[] = [];
       const col: number[] = [];
       const time: number[] = [];
+      let before: { p: Vec3; t: number }[] = [], ends: typeof before = [], set: unknown = null;
       for (const { grid, lines } of sets) for (const l of lines) {
-        // The time the air takes to each point (mm over speed, the speed × the reference).
-        const at = [0];
+        if (set !== lines) ((before = ends), (ends = []), (set = lines));
+        // The time the air takes to each point (mm over speed, the speed × the reference); a line that goes on from one
+        // of the part before it, from that one's end.
+        const p0 = toWorld(grid, l.pts[0]);
+        let from = 0, close = 3 * grid.h;
+        for (const e of before) {
+          const d = Math.hypot(e.p[0] - p0[0], e.p[1] - p0[1], e.p[2] - p0[2]);
+          if (d < close) ((close = d), (from = e.t));
+        }
+        const at = [from];
         for (let k = 1; k < l.pts.length; k++) {
           const d = Math.hypot(l.pts[k][0] - l.pts[k - 1][0], l.pts[k][1] - l.pts[k - 1][1], l.pts[k][2] - l.pts[k - 1][2]);
           at.push(at[k - 1] + (d * grid.h) / Math.max(0.05, (l.speed[k] + l.speed[k - 1]) / 2));
@@ -664,6 +678,7 @@ export class AirflowTool implements Tool {
             time.push(at[j]);
           }
         }
+        ends.push({ p: toWorld(grid, l.pts[l.pts.length - 1]), t: at[at.length - 1] });
       }
       this.lineBase = new Float32Array(col);
       this.lineTime = new Float32Array(time);
@@ -722,7 +737,18 @@ export class AirflowTool implements Tool {
     }
     this.seeds = (this.mode === "tunnel" ? (this.done?.lines ?? []) : (this.duct?.lines ?? [])).map((l) => toWorld(fs[0].grid, l.pts[0]));
     if (!this.seeds.length) return;
-    const n = Math.round((this.room ? 2500 : 1500) * kept.smokeMuch);
+    const n = Math.round((this.room ? 3500 : 1500) * kept.smokeMuch);
+    // Past the outlets the air slows so much that no speck let in at an inlet lived to see the far end (it looked as if
+    // it had met a wall): some are let go all along the lines there, more where the air stays longer.
+    this.along = [];
+    let sum = 0;
+    for (const { grid, lines } of this.rooms())
+      for (const l of lines)
+        for (let k = 1; k < l.pts.length; k++) {
+          const d = Math.hypot(l.pts[k][0] - l.pts[k - 1][0], l.pts[k][1] - l.pts[k - 1][1], l.pts[k][2] - l.pts[k - 1][2]);
+          sum += (d * grid.h) / Math.max(0.03, l.speed[k]);
+          this.along.push({ p: toWorld(grid, l.pts[k]), h: grid.h, sum });
+        }
     this.specks = new Float32Array(n * 3);
     this.ages = new Float32Array(n);
     for (let i = 0; i < n; i++) this.respawn(i, Math.random());
@@ -770,7 +796,23 @@ export class AirflowTool implements Tool {
     a.needsUpdate = true;
   }
 
+  /** Points along the lines past the outlets, each with the time the air takes as far as it, all of them added up. */
+  private along: { p: Vec3; h: number; sum: number }[] = [];
+
   private respawn(i: number, age = 0): void {
+    if (this.along.length && i % 2) {
+      const want = Math.random() * this.along[this.along.length - 1].sum;
+      let lo = 0, hi = this.along.length - 1;
+      while (lo < hi) {
+        const m = (lo + hi) >> 1;
+        if (this.along[m].sum < want) lo = m + 1;
+        else hi = m;
+      }
+      const { p, h } = this.along[lo];
+      for (let k = 0; k < 3; k++) this.specks[i * 3 + k] = p[k] + (Math.random() - 0.5) * h;
+      this.ages[i] = age || Math.random() * 0.5;
+      return;
+    }
     const s = this.seeds[Math.floor(Math.random() * this.seeds.length)];
     const d = (this.fields()[0]?.grid.h ?? 1) * 0.6;
     for (let k = 0; k < 3; k++) this.specks[i * 3 + k] = s[k] + (Math.random() - 0.5) * d;
@@ -787,7 +829,7 @@ export class AirflowTool implements Tool {
     const out = this.smokePts.geometry.getAttribute("position") as BufferAttribute;
     const col = this.smokePts.geometry.getAttribute("color") as BufferAttribute;
     const top = this.top();
-    // (Its life: long enough to cross the room past the outlets too.)
+    // (Its life: long enough to get some way into the room past the outlets too.)
     const life = this.room ? 14 : 7;
     const n = this.ages.length;
     for (let i = 0; i < n; i++) {

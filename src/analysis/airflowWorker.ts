@@ -84,8 +84,8 @@ self.onmessage = (e: MessageEvent<AirflowJob | DuctJob>) => {
       const on = (job.room ?? 0) > 0;
       const air = job.temp === undefined ? undefined : airAt(job.temp);
       const duct = solveDuct(grid, job.meshes, job.openings, { speed: job.speed, flow: job.flow, fan: job.fan, real: job.real, air, lines: job.lines, progress: on ? (f) => progress(f * 0.5) : progress });
-      const room = on ? solveRoom(duct, job.meshes, job.openings, { length: job.room!, cells: job.roomCells ?? 130000, real: job.real, air, lines: job.lines, progress: (f) => progress(0.5 + f * 0.5) }) : null;
-      (self as unknown as Worker).postMessage({ done: { duct, ...(room ? { room } : {}) } satisfies DuctDone }, [duct.u.buffer, duct.p.buffer, duct.solid.buffer, ...(room ? [room.u.buffer, room.solid.buffer] : [])]);
+      const room = on ? solveRoom(duct, job.meshes, job.openings, { length: job.room!, cells: job.roomCells ?? 130000, lines: job.lines, progress: (f) => progress(0.5 + f * 0.5) }) : null;
+      (self as unknown as Worker).postMessage({ done: { duct, ...(room ? { room } : {}) } satisfies DuctDone }, [duct.u.buffer, duct.p.buffer, duct.solid.buffer, ...[room, room?.far].flatMap((r) => (r ? [r.u.buffer, r.solid.buffer] : []))]);
       return;
     }
     const grid = tunnelFor(all, job.dir, job.n, windFrame(job.dir, job.pitch ?? 0, job.yaw ?? 0), job.behind);

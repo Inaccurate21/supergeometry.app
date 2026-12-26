@@ -5,6 +5,7 @@
  *    a kind of material (steel, wood…) and one of its own; worked out in steel, then in pine: pine bends more;
  * 3. Airflow through a part: how far it is stands on the page with no menu open, Stop stops it; then to the end, the
  *    air followed past the outlet (its lines go on a good way out of the part), and a slice through it.
+ * 4. the same followed as far as it goes: lines and smoke all the way to the far end (they stopped at the outlet).
  * The app is read from the page (read only). The project file is made here.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/phone-analyses.real.mjs   (SG_ONLY=2,3)
@@ -206,6 +207,48 @@ await step(3, "Airflow: how far it is with no menu open, Stop, then the jet past
   const w = await P.evaluate(() => innerWidth);
   check(ex > 0 && ex < w, `the far end of the air at ${ex} px of ${w}`);
   return `${said} · lines to ${Math.round(far)} mm · ${cardText}`;
+});
+
+await step(4, "Airflow followed as far as it goes: lines and smoke to the far end, no invisible wall (26.12)", async () => {
+  // (On its own: the openings picked here.)
+  if (!(await P.evaluate(() => window.sg.state().tool === "airflow"))) {
+    await more(/^\s*Przepływ/);
+    await sleep(400);
+    await choose("Powietrze", /^\s*Przez część/);
+    if (await menuOpen()) await tap(btn(/^\s*Opcje/));
+    await tapAt(...(await at([75, 30, 60])));
+    await tap(btn(/^\s*Wyloty/));
+    await tapAt(...(await at([98, 30, 30])));
+  }
+  await choose("Za wylotami", /^\s*Najdalej/);
+  if (!(await btn(/^\s*Dmuchnij/).count())) await openOptions();
+  await tap(btn(/^\s*Dmuchnij/));
+  if (await menuOpen()) await tap(btn(/^\s*Opcje/));
+  await P.waitForFunction(() => !!document.querySelector(".work-card"), null, { timeout: 20000, polling: 50 });
+  await P.waitForFunction(() => !document.querySelector(".work-card") && /Spadek ciśnienia/.test(document.body.innerText), null, { timeout: 600000, polling: 250 });
+  const text = await P.evaluate(() => document.body.innerText.match(/Za wylotem[^\n]*/)?.[0] ?? "");
+  const speeds = [...text.matchAll(/mm: ([\d.e-]+) m\/s/g)].map((m) => Number(m[1]));
+  check(speeds.length === 4 && speeds.every((v, k) => v > 0.2 * speeds[0] && (!k || v <= speeds[k - 1] * 1.05)), text);
+  await openOptions();
+  await tap(btn(/^\s*Dym\s*$/));
+  if (await menuOpen()) await tap(btn(/^\s*Opcje/));
+  await sleep(2500);
+  // (The part ends at 100, and is 100 long: followed 800 on. Specks in each quarter of that; lines nearly all the way.)
+  const s = await P.evaluate(() => {
+    const o = window.sg.app.view.overlay.children, by = (n) => o.find((c) => c.name === n)?.geometry.getAttribute("position");
+    const [l, k] = [by("airflow-lines"), by("airflow-smoke")], quarters = [0, 0, 0, 0];
+    let x = -Infinity;
+    for (let i = 0; i < (l?.count ?? 0); i++) x = Math.max(x, l.getX(i));
+    for (let i = 0; i < (k?.count ?? 0); i++) { const q = Math.floor((k.getX(i) - 100) / 200); if (q >= 0 && q < 4) quarters[q]++; }
+    return { x, quarters };
+  });
+  await openOptions();
+  await tap(btn(/^\s*Dopasuj z powietrzem/));
+  if (await menuOpen()) await tap(btn(/^\s*Opcje/));
+  await sleep(2500);
+  await P.screenshot({ path: join(SHOTS, "phone-airflow-far.png") });
+  check(s.x > 850 && s.quarters.every((n) => n > 100), JSON.stringify(s));
+  return `${text} · ${JSON.stringify(s)}`;
 });
 
 const failed = t.finish(T.errors.filter((e) => !/ERR_FAILED|ERR_/.test(e)));
