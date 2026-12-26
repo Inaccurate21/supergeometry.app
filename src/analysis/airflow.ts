@@ -9,6 +9,7 @@
 // real air at that size and speed (a low Reynolds number), so coefficients come out near, not at, a real tunnel's -
 // good to compare shapes and see where the air goes and presses.
 
+import { endLift } from "./blades";
 import { addMoments, openStep, stepPlain, vectorStep, type OpenCells } from "./latticeStep";
 
 export type Vec3 = [number, number, number];
@@ -315,7 +316,10 @@ export interface LatticeInput {
      *  direction (3 each), its radius (cubes), the blades' angle there (rad, from the turning plane), and
      *  count × chord / (2π r × thick) - the blades' share of the ring the cube sits in; ω (rad per step). Each cube
      *  is pushed by the lift and drag of the blades' section going through the air at its speed (blade elements). */
-    blades?: { round: Float32Array; r: Float32Array; beta: Float32Array; share: Float32Array; omega: number };
+    blades?: { round: Float32Array; r: Float32Array; beta: Float32Array; share: Float32Array; omega: number;
+      /** Of a lone blade's lift, what the ones beside it leave (blades.ts); how far from the end each cube is, and how
+       *  open it is past the ends. */
+      row?: Float32Array; past?: Float32Array; open?: number };
   };
   /** Forces on the solid counted over this last share of the steps (0: not counted). */
   tail?: number;
@@ -689,7 +693,8 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
         const phi = Math.atan2(ua, wt);
         const al = blades.beta[fk] - phi;
         const aa = Math.abs(al);
-        const cl = aa < 0.21 ? 2 * Math.PI * al : Math.sign(al) * 1.1 * Math.abs(Math.sin(2 * al)) * (aa < Math.PI / 2 ? 1 : -1);
+        const keeps = (blades.row ? blades.row[fk] : 1) * (blades.open ? endLift(blades.past![fk], Math.sin(phi), blades.open) : 1);
+        const cl = keeps * (aa < 0.21 ? 2 * Math.PI * al : Math.sign(al) * 1.1 * Math.abs(Math.sin(2 * al)) * (aa < Math.PI / 2 ? 1 : -1));
         const cd = 0.02 + 1.8 * Math.sin(al) ** 2;
         const q = 0.5 * rho * (ua * ua + wt * wt) * blades.share[fk] * k;
         const fa = q * (cl * Math.cos(phi) - cd * Math.sin(phi));

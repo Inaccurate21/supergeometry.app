@@ -5,7 +5,8 @@
 // opening, the flow in m³/h, the pressure drop from the inlets to the outlets, where the air goes fastest (where it is
 // choked), and for a fan the point it runs at on its curve. Plain functions: tests/duct.test.ts runs them.
 
-import { AIRC, INLET, OPEN, SOLID, TAU0, U0, AIR as SEA_AIR, realTau, solveLattice, wallDistances, mixingLengths, surfaceCells, toWorld, traceLines, voxelize, wallLinks, type Grid, type Vec3 } from "./airflow";
+import { rowLift } from "./blades";
+import { AIRC, INLET, OPEN, SOLID, TAU0, U0, AIR as SEA_AIR, realTau, solveLattice, wallDistances, mixingLengths, surfaceCells, toGrid, toWorld, traceLines, voxelize, wallLinks, type Grid, type Vec3 } from "./airflow";
 
 type Meshes = { positions: ArrayLike<number>; indices: ArrayLike<number> }[];
 
@@ -162,7 +163,7 @@ export interface DuctSetup {
   /** Per fan cube the way round its axis over its radius (cubes; spinning blades). */
   fanRound?: Float32Array;
   /** A fan from its blades: per fan cube the way it turns, radius, blade angle and the blades' share (see solveLattice). */
-  fanBlades?: { round: Float32Array; r: Float32Array; beta: Float32Array; share: Float32Array };
+  fanBlades?: { round: Float32Array; r: Float32Array; beta: Float32Array; share: Float32Array; row: Float32Array; past: Float32Array; open: number };
   fanThick: number;
   /** Cubes of the room just past the narrow outlets, worked out with the part but not part of the answer (see roomPast). */
   past?: Uint8Array;
@@ -371,6 +372,7 @@ export function ductSetup(grid: Grid, meshes: Meshes, openings: Opening[], fan?:
       const sg = Math.sign(fan.rpm);
       const round = new Float32Array(3 * cells.length), rr = new Float32Array(cells.length);
       const beta = new Float32Array(cells.length), share = new Float32Array(cells.length);
+      const row = new Float32Array(cells.length).fill(1), past = new Float32Array(cells.length);
       cells.forEach((i, k) => {
         const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
         const p = toWorld(grid, [x + 0.5, y + 0.5, z + 0.5]);
@@ -385,8 +387,32 @@ export function ductSetup(grid: Grid, meshes: Meshes, openings: Opening[], fan?:
         rr[k] = r;
         beta[k] = Math.atan((R * tanTip) / r);
         share[k] = (fan.blades!.count * (fan.blades!.chord / grid.h)) / (2 * Math.PI * r * out.fanThick);
+        row[k] = rowLift(share[k] * out.fanThick, beta[k]);
+        past[k] = (fan.blades!.count * Math.max(0, R - r)) / (2 * r);
       });
-      out.fanBlades = { round, r: rr, beta, share };
+      // How open it is round the ends: looked for outwards from the tips, all round, to a wall. One within a cube of them
+      // shuts it (the gap is smaller than the cubes tell), one a blade's width off or none leaves it open.
+      const e1 = unit(Math.abs(ax[2]) < 0.9 ? [ax[1], -ax[0], 0] : [0, ax[2], -ax[1]]);
+      const e2: Vec3 = [ax[1] * e1[2] - ax[2] * e1[1], ax[2] * e1[0] - ax[0] * e1[2], ax[0] * e1[1] - ax[1] * e1[0]];
+      const wide = Math.max(2.5, fan.blades.chord / grid.h);
+      const mid = (1.5 + out.fanThick / 2) * grid.h;
+      let open = 0;
+      const ROUND = 48;
+      for (let q = 0; q < ROUND; q++) {
+        const [c, s] = [Math.cos((2 * Math.PI * q) / ROUND), Math.sin((2 * Math.PI * q) / ROUND)];
+        let gap = wide;
+        for (let g = 0; g < wide; g += 0.25) {
+          const g0 = toGrid(grid, [0, 1, 2].map((a) => fan.center[a] + mid * ax[a] + (R + g) * grid.h * (c * e1[a] + s * e2[a])) as Vec3);
+          const [x, y, z] = g0.map(Math.floor);
+          if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) break;
+          if (kind[x + nx * (y + ny * z)] !== AIRC) {
+            gap = g;
+            break;
+          }
+        }
+        open += Math.min(1, Math.max(0, (gap - 1) / (wide - 1))) / ROUND;
+      }
+      out.fanBlades = { round, r: rr, beta, share, row, past, open };
     }
     // In grid terms (identity frame: as it is).
     out.fanDir = ax;

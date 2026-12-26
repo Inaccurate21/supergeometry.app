@@ -739,8 +739,12 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
       (bliżej środka bardziej stromy, jak śmigło o stałym skoku), szerokość, piasta, obroty i kierunek. Każda komórka
       tarczy dostaje siłę nośną i opór przekroju łopatki (cienki profil 2πα do przeciągnięcia przy 12°, dalej płaska
       płyta) od prędkości względnej powietrza; zawsze z prawdziwym powietrzem. Test: prawa podobieństwa wentylatorów –
-      2× obroty → przepływ ×1,98, ciśnienie ×3,99; 3 łopatki dają mniej niż 5; łopatki płasko nie pchają. Bez strat na
-      końcach łopatek i wzajemnego wpływu łopatek (model tarczy z elementów łopatek, nie kształt 3D łopatki).
+      2× obroty → przepływ ×1,98, ciśnienie ×3,99; 3 łopatki dają mniej niż 5; łopatki płasko nie pchają. Model
+      tarczy z elementów łopatek, nie kształt 3D łopatki.
+      Wzajemny wpływ łopatek i straty na końcach – zrobione 26.12 (po 1.10.49): siła nośna łopatki w rzędzie z dokładnego
+      wzoru dla płaskich płytek (sprawdzony rachunkiem na wirach: różnica poniżej 1%), na końcach ubytek Prandtla, gdy
+      wokół jest miejsce; ściana tuż przy końcach go znosi (szczeliny węższej niż komórka siatki nie widać). 4× więcej
+      łopatek → ciśnienie ×2,1, a nie ×4. blades.test 12/12, duct.test 29/29.
 
 ## Z etapu 17 (23.12.2026) – świadome uproszczenia
 - [x] Zagnij ponownie (L78): wynik jako bryła dokładna – zrobione 23.12 (etap 23: płyta cięta wzdłuż linii pasa gięcia,
