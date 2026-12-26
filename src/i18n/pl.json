@@ -11234,6 +11234,8 @@
  "Air flow: the pressure lost at a narrow outlet comes out much closer to the textbook rules.": "Przepływ powietrza: spadek ciśnienia na wąskim wylocie wychodzi dużo bliżej wzorów z podręczników.",
  "A fan given by its blades: the blades' effect on each other and the loss at their ends are counted.": "Wentylator podany łopatkami: liczy się wpływ łopatek na siebie i straty na ich końcach.",
  "With a strength result on the screen, a tap on the part picks the face you tap, not another one or none.": "Gdy na ekranie jest wynik wytrzymałości, dotknięcie części wybiera dotkniętą ścianę, a nie inną albo żadną.",
+ "Air flow, Behind the outlets: the stream and the smoke go on to the far end. With a far distance set they stopped just past the outlet, as if they had met a wall.": "Przepływ powietrza, „Za wylotami”: struga i dym dochodzą do samego końca. Przy dużej odległości zatrzymywały się tuż za wylotem, jakby trafiły na ścianę.",
+ "Air flow with a flow set in m³/h: exactly that much air goes in, and the result says the same number.": "Przepływ powietrza z zadanym wydatkiem w m³/h: wchodzi dokładnie tyle powietrza, ile ustawisz, i tyle samo podaje wynik.",
  "thick steady air: the pressure drop is an estimate": "gęste, spokojne powietrze: spadek ciśnienia to szacunek",
  "Tap the face of the opening the fan sits in.": "Stuknij ścianę otworu, w którym siedzi wentylator.",
  "Tap the faces of the part's openings: where the air comes in, where it leaves.": "Stuknij ściany otworów części: gdzie powietrze wchodzi i gdzie wychodzi.",

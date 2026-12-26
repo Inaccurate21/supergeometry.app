@@ -20,6 +20,14 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-26",
+    version: "1.10.51.0",
+    fixed: [
+      "Air flow, Behind the outlets: the stream and the smoke go on to the far end. With a far distance set they stopped just past the outlet, as if they had met a wall.",
+      "Air flow with a flow set in m³/h: exactly that much air goes in, and the result says the same number.",
+    ],
+  },
+  {
+    date: "2026-12-26",
     version: "1.10.50.0",
     added: [
       "Strength and Stress Analysis: a body can press on another one - Load from › A body that presses. It presses where it stands or where you tap: with its own weight (Earth, Moon, Mars or your own gravity), with a force, dropped from a height or hitting at a speed. The animation shows it fall, press and bounce back.",
