@@ -46,7 +46,7 @@ const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const len = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
 
 /** A grid of triangles' boxes, for rays and nearest points. */
-class TriGrid {
+export class TriGrid {
   private cells = new Map<number, number[]>();
   private s: number;
   private lo: Vec3;
@@ -279,7 +279,8 @@ function wallMesh(m: Mesh, faceOf: ArrayLike<number>, part: ShellPart): { X: num
 }
 
 /** Triangles cut until no side is longer than `L` (each pass halves the marked sides, the longest first: no cracks). */
-export function refine(X: number[], T: number[], L: number, maxTris = 400000): { X: number[]; T: number[] } {
+export function refine(X: number[], T: number[], L: number | ((a: Vec3, b: Vec3) => number), maxTris = 400000, tag?: number[]): { X: number[]; T: number[]; tag?: number[] } {
+  const most = typeof L === "number" ? () => L : L;
   const P = (i: number): Vec3 => [X[3 * i], X[3 * i + 1], X[3 * i + 2]];
   const elen = (a: number, b: number) => len(sub(P(a), P(b)));
   const key = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
@@ -295,7 +296,7 @@ export function refine(X: number[], T: number[], L: number, maxTris = 400000): {
     };
     for (let t = 0; t < T.length / 3; t++) {
       const [a, b] = longest(t);
-      if (elen(a, b) > L) marked.add(key(a, b));
+      if (elen(a, b) > most(P(a), P(b))) marked.add(key(a, b));
     }
     if (!marked.size) break;
     // (A triangle with any side marked has its longest marked too: the halves stay well shaped.)
@@ -321,6 +322,8 @@ export function refine(X: number[], T: number[], L: number, maxTris = 400000): {
       return m;
     };
     const out: number[] = [];
+    const tagged: number[] = [];
+    let of = 0;
     const split = (a: number, b: number, c: number) => {
       const sides: [number, number, number][] = [[a, b, c], [b, c, a], [c, a, b]];
       let pick: [number, number, number] | null = null, pl = -1;
@@ -329,17 +332,18 @@ export function refine(X: number[], T: number[], L: number, maxTris = 400000): {
           const l = elen(s[0], s[1]);
           if (l > pl) ((pl = l), (pick = s));
         }
-      if (!pick) return void out.push(a, b, c);
+      if (!pick) return void (out.push(a, b, c), tag && tagged.push(of));
       const [p, q, r] = pick;
       const m = midOf(p, q);
       split(p, m, r);
       split(m, q, r);
     };
     const before = T;
-    for (let t = 0; t < before.length / 3; t++) split(before[3 * t], before[3 * t + 1], before[3 * t + 2]);
+    for (let t = 0; t < before.length / 3; t++) ((of = tag?.[t] ?? 0), split(before[3 * t], before[3 * t + 1], before[3 * t + 2]));
     T = out;
+    if (tag) tag = tagged;
   }
-  return { X, T };
+  return { X, T, ...(tag ? { tag } : {}) };
 }
 
 // ------------------------------------------------------------------ the element
@@ -412,6 +416,83 @@ export function dktB(x: number[], y: number[], xi: number, eta: number): number[
     B[2].push((-x31 * Hxx[i] - x12 * Hxe[i] + y31 * Hyx[i] + y12 * Hye[i]) / A2);
   }
   return B;
+}
+
+/** A triangle's own frame: its axes, area and corners in it. */
+export interface Frame {
+  R: Vec3[];
+  area: number;
+  x: number[];
+  y: number[];
+}
+
+export function frameOf(a: Vec3, b: Vec3, c: Vec3): Frame {
+  const e1v = sub(b, a);
+  const nv = cross(e1v, sub(c, a));
+  const ar = len(nv) / 2;
+  const ex: Vec3 = [e1v[0] / len(e1v), e1v[1] / len(e1v), e1v[2] / len(e1v)];
+  const ez: Vec3 = [nv[0] / (2 * ar), nv[1] / (2 * ar), nv[2] / (2 * ar)];
+  const ey = cross(ez, ex);
+  const lc = (p: Vec3) => [dot(sub(p, a), ex), dot(sub(p, a), ey)];
+  const [pa, pb, pc] = [a, b, c].map(lc);
+  return { R: [ex, ey, ez], area: ar, x: [pa[0], pb[0], pc[0]], y: [pa[1], pb[1], pc[1]] };
+}
+
+/** A triangle's stiffness in world terms (Tᵀ K T, T: each corner's two 3 × 3 turns). */
+export function worldStiffness(fr: Frame, E: number, nu: number, t: number, Eb = E): Float64Array {
+  const Kl = shellStiffness(fr.x, fr.y, E, nu, t, Eb);
+  const R = fr.R;
+  const tmp = new Float64Array(18 * 18);
+  for (let i = 0; i < 18; i++)
+    for (let j = 0; j < 18; j++) {
+      // (K_l T)[i][j] = Σ_k K_l[i][k] T[k][j]; T[k][j] nonzero when k, j in the same 3-block.
+      const bj = j - (j % 3);
+      let s = 0;
+      for (let q = 0; q < 3; q++) s += Kl[i * 18 + bj + q] * R[q][j % 3];
+      tmp[i * 18 + j] = s;
+    }
+  const K = new Float64Array(18 * 18);
+  for (let i = 0; i < 18; i++)
+    for (let j = 0; j < 18; j++) {
+      const bi = i - (i % 3);
+      let s = 0;
+      for (let q = 0; q < 3; q++) s += R[q][i % 3] * tmp[(bi + q) * 18 + j];
+      K[i * 18 + j] = s;
+    }
+  return K;
+}
+
+/** The larger von Mises stress of a triangle's two sides, and the larger pull along the world's z. `g`: its corners'
+ *  moves and turns, 18 numbers in world terms. */
+export function wallStress(fr: Frame, g: ArrayLike<number>, E: number, nu: number, t: number): { vm: number; pull: number } {
+  const Dm = E / (1 - nu * nu);
+  const R = fr.R;
+  const ul: number[] = [];
+  for (let a = 0; a < 6; a++) {
+    const v: Vec3 = [g[3 * a], g[3 * a + 1], g[3 * a + 2]];
+    ul.push(dot(R[0], v), dot(R[1], v), dot(R[2], v));
+  }
+  const { x, y } = fr;
+  const A2 = 2 * fr.area;
+  const bb = [y[1] - y[2], y[2] - y[0], y[0] - y[1]], cc = [x[2] - x[1], x[0] - x[2], x[1] - x[0]];
+  let ex = 0, ey = 0, gxy = 0;
+  for (let a = 0; a < 3; a++) {
+    ex += (bb[a] * ul[6 * a]) / A2;
+    ey += (cc[a] * ul[6 * a + 1]) / A2;
+    gxy += (cc[a] * ul[6 * a] + bb[a] * ul[6 * a + 1]) / A2;
+  }
+  const B = dktB(x, y, 1 / 3, 1 / 3);
+  const wb = [0, 1, 2].flatMap((a) => [ul[6 * a + 2], ul[6 * a + 3], ul[6 * a + 4]]);
+  const k = [0, 1, 2].map((row) => B[row].reduce((s, v, j) => s + v * wb[j], 0));
+  let vm = 0, pull = 0;
+  for (const side of [1, -1]) {
+    const zz = (side * t) / 2;
+    const e1 = ex + zz * k[0], e2 = ey + zz * k[1], g2 = gxy + zz * k[2];
+    const sx = Dm * (e1 + nu * e2), sy = Dm * (e2 + nu * e1), txy = (Dm * (1 - nu) * g2) / 2;
+    vm = Math.max(vm, Math.sqrt(sx * sx - sx * sy + sy * sy + 3 * txy * txy));
+    pull = Math.max(pull, sx * R[0][2] ** 2 + sy * R[1][2] ** 2 + 2 * txy * R[0][2] * R[1][2]);
+  }
+  return { vm, pull };
 }
 
 // ------------------------------------------------------------------ solving
@@ -491,19 +572,11 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
 
   // Loads: each shared over its nodes by the area round them.
   const nodeArea = new Float64Array(nn);
-  const frames: { R: Vec3[]; area: number; x: number[]; y: number[] }[] = [];
+  const frames: Frame[] = [];
   for (let e = 0; e < ne; e++) {
-    const [a, b, c] = [0, 1, 2].map((k) => node(T[3 * e + k]));
-    const e1v = sub(b, a);
-    const nv = cross(e1v, sub(c, a));
-    const ar = len(nv) / 2;
-    const ex: Vec3 = [e1v[0] / len(e1v), e1v[1] / len(e1v), e1v[2] / len(e1v)];
-    const ez: Vec3 = [nv[0] / (2 * ar), nv[1] / (2 * ar), nv[2] / (2 * ar)];
-    const ey = cross(ez, ex);
-    const lc = (p: Vec3) => [dot(sub(p, a), ex), dot(sub(p, a), ey)];
-    const [pa, pb, pc] = [a, b, c].map(lc);
-    frames.push({ R: [ex, ey, ez], area: ar, x: [pa[0], pb[0], pc[0]], y: [pa[1], pb[1], pc[1]] });
-    for (let k = 0; k < 3; k++) nodeArea[T[3 * e + k]] += ar / 3;
+    const fr = frameOf(node(T[3 * e]), node(T[3 * e + 1]), node(T[3 * e + 2]));
+    frames.push(fr);
+    for (let k = 0; k < 3; k++) nodeArea[T[3 * e + k]] += fr.area / 3;
   }
   const N = nn * 6;
   const f = new Float64Array(N);
@@ -516,36 +589,7 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
     for (const i of ns) for (let c = 0; c < 3; c++) f[6 * i + c] += (load.force[c] * (nodeArea[i] || 1e-12)) / w;
   }
 
-  // Each element's stiffness in world terms (Tᵀ K T, T: each corner's two 3 × 3 turns).
-  const Kg: Float64Array[] = [];
-  for (const e of elems) {
-    const fr = frames[e];
-    if (!(fr.area > 1e-14)) {
-      Kg.push(new Float64Array(0));
-      continue;
-    }
-    const Kl = shellStiffness(fr.x, fr.y, mat.E * stretch, mat.nu, t, mat.E * bend);
-    // T (18 × 18, block diagonal of R): K_g = Tᵀ K_l T.
-    const R = fr.R;
-    const tmp = new Float64Array(18 * 18);
-    for (let i = 0; i < 18; i++)
-      for (let j = 0; j < 18; j++) {
-        // (K_l T)[i][j] = Σ_k K_l[i][k] T[k][j]; T[k][j] nonzero when k, j in the same 3-block.
-        const bj = j - (j % 3);
-        let s = 0;
-        for (let q = 0; q < 3; q++) s += Kl[i * 18 + bj + q] * R[q][j % 3];
-        tmp[i * 18 + j] = s;
-      }
-    const K = new Float64Array(18 * 18);
-    for (let i = 0; i < 18; i++)
-      for (let j = 0; j < 18; j++) {
-        const bi = i - (i % 3);
-        let s = 0;
-        for (let q = 0; q < 3; q++) s += R[q][i % 3] * tmp[(bi + q) * 18 + j];
-        K[i * 18 + j] = s;
-      }
-    Kg.push(K);
-  }
+  const Kg = elems.map((e) => (frames[e].area > 1e-14 ? worldStiffness(frames[e], mat.E * stretch, mat.nu, t, mat.E * bend) : new Float64Array(0)));
   const nbr: Set<number>[] = Array.from({ length: nn }, () => new Set<number>());
   for (const e of elems) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) nbr[T[3 * e + a]].add(T[3 * e + b]);
   // The free numbers in the order they are worked out, and K over them as sparse rows (lower half and diagonal,
@@ -705,40 +749,15 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
   for (let d = 0; d < N; d++) if (id[d] >= 0) u[d] = x[id[d]] * sc[id[d]];
 
   // The stress per triangle (its two sides), then per node (by area).
-  const Dm = mat.E / (1 - mat.nu * mat.nu);
   const vmE = new Float64Array(ne);
   const nodeVm = new Float64Array(nn), nodePull = new Float64Array(nn), nodeW = new Float64Array(nn);
   const vms: number[] = [];
+  const g = new Float64Array(18);
   for (const e of elems) {
     const fr = frames[e];
     if (!(fr.area > 1e-14)) continue;
-    const R = fr.R;
-    const ul: number[] = [];
-    for (let a = 0; a < 3; a++) {
-      const g = 6 * T[3 * e + a];
-      const tr: Vec3 = [u[g], u[g + 1], u[g + 2]], rot: Vec3 = [u[g + 3], u[g + 4], u[g + 5]];
-      ul.push(dot(R[0], tr), dot(R[1], tr), dot(R[2], tr), dot(R[0], rot), dot(R[1], rot), dot(R[2], rot));
-    }
-    const { x, y } = fr;
-    const A2 = 2 * fr.area;
-    const bb = [y[1] - y[2], y[2] - y[0], y[0] - y[1]], cc = [x[2] - x[1], x[0] - x[2], x[1] - x[0]];
-    let ex = 0, ey = 0, gxy = 0;
-    for (let a = 0; a < 3; a++) {
-      ex += (bb[a] * ul[6 * a]) / A2;
-      ey += (cc[a] * ul[6 * a + 1]) / A2;
-      gxy += (cc[a] * ul[6 * a] + bb[a] * ul[6 * a + 1]) / A2;
-    }
-    const B = dktB(x, y, 1 / 3, 1 / 3);
-    const wb = [0, 1, 2].flatMap((a) => [ul[6 * a + 2], ul[6 * a + 3], ul[6 * a + 4]]);
-    const k = [0, 1, 2].map((row) => B[row].reduce((s, v, j) => s + v * wb[j], 0));
-    let worst = 0, pull = 0;
-    for (const side of [1, -1]) {
-      const zz = (side * t) / 2;
-      const e1 = ex + zz * k[0], e2 = ey + zz * k[1], g = gxy + zz * k[2];
-      const sx = Dm * (e1 + mat.nu * e2), sy = Dm * (e2 + mat.nu * e1), txy = (Dm * (1 - mat.nu) * g) / 2;
-      worst = Math.max(worst, Math.sqrt(sx * sx - sx * sy + sy * sy + 3 * txy * txy));
-      pull = Math.max(pull, sx * R[0][2] ** 2 + sy * R[1][2] ** 2 + 2 * txy * R[0][2] * R[1][2]);
-    }
+    for (let a = 0; a < 3; a++) for (let c = 0; c < 6; c++) g[6 * a + c] = u[6 * T[3 * e + a] + c];
+    const { vm: worst, pull } = wallStress(fr, g, mat.E, mat.nu, t);
     vmE[e] = worst;
     vms.push(worst);
     for (let a = 0; a < 3; a++) ((nodeVm[T[3 * e + a]] += worst * fr.area), (nodePull[T[3 * e + a]] += pull * fr.area), (nodeW[T[3 * e + a]] += fr.area));
@@ -806,7 +825,7 @@ export function solveShell(input: FeaInput, faceOf: ArrayLike<number>, part: She
   };
 }
 
-function pointTri2(p: Vec3, t: Vec3[]): number {
+export function pointTri2(p: Vec3, t: Vec3[]): number {
   const [a, b, c] = t;
   const ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
   const d1 = dot(ab, ap), d2 = dot(ac, ap);

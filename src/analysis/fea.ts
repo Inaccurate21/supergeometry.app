@@ -3,6 +3,7 @@
 // not too stiffly). Faces held fixed, forces on others; the displacements found by conjugate gradients, the stress
 // of each cube from them (von Mises). Units: mm, N, MPa.
 
+import { solveMixed, type MixedResult } from "./feaMixed";
 import { shellOf, solveShell } from "./feaShell";
 
 export type Vec3 = [number, number, number];
@@ -77,8 +78,9 @@ export interface FeaResult {
   converged: boolean;
   /** Cells not joined to anything held (left out). */
   loose: number;
-  /** Thin walls solved as shells (no bricks): the result on the body's own corners. */
-  shell?: { thickness: number; triangles: number; vertexU: Float32Array; vertexVm: Float32Array };
+  /** Thin walls solved as shells (no bricks; `bricks`: those of its thick places, joined to them): the result on the
+   *  body's own corners. */
+  shell?: { thickness: number; triangles: number; bricks?: number; vertexU: Float32Array; vertexVm: Float32Array };
 }
 
 // ------------------------------------------------------------------ the element
@@ -285,16 +287,17 @@ export function solveFea(input: FeaInput): FeaResult {
   if (!(vol > 0)) throw new Error("The body is not a closed solid");
   const want = Math.max(200, input.cells ?? 12000);
   const h0 = Math.cbrt(vol / want);
-  // Walls under two bricks thick (a shelled box, sheet metal): as shells.
+  // Walls under two bricks thick (a shelled box, sheet metal): as shells, what is thick on the part as bricks.
   if (input.faces) {
     const part = shellOf(input, input.faces, 2 * h0);
-    if (part) {
-      const r = solveShell(input, input.faces, part);
+    const r = part ? solveShell(input, input.faces, part) : solveMixed(input, input.faces);
+    if (r) {
+      const bricks = (r as Partial<MixedResult>).bricks ?? 0;
       return {
         h: [1, 1, 1], origin: [0, 0, 0], dims: [0, 0, 0], cell: new Int32Array(0), u: new Float64Array(0), vm: new Float32Array(0),
         maxStress: r.maxStress, stress99: r.stress99, maxDisplacement: r.maxDisplacement, safety: r.safety,
-        cells: r.triangles, fixedNodes: r.fixedNodes, loadNodes: r.loadNodes, iterations: r.iterations, converged: r.converged, loose: r.loose,
-        shell: { thickness: r.thickness, triangles: r.triangles, vertexU: r.vertexU, vertexVm: r.vertexVm },
+        cells: r.triangles + bricks, fixedNodes: r.fixedNodes, loadNodes: r.loadNodes, iterations: r.iterations, converged: r.converged, loose: r.loose,
+        shell: { thickness: r.thickness, triangles: r.triangles, ...(bricks ? { bricks } : {}), vertexU: r.vertexU, vertexVm: r.vertexVm },
       };
     }
   }

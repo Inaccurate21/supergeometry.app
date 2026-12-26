@@ -39,7 +39,7 @@ export interface StrengthResult {
 const DOF = 24;
 
 /** A block's stiffness for a material of stiffness 1, and what gives the stress at its corners. */
-function blockOf(h: Vec3, nu: number): { K: Float64Array; S: Float64Array } {
+export function blockOf(h: Vec3, nu: number): { K: Float64Array; S: Float64Array } {
   const c = 1 / ((1 + nu) * (1 - 2 * nu));
   const D = Array.from({ length: 6 }, (_, i) => Array.from({ length: 6 }, (_, k) => (i < 3 && k < 3 ? (i === k ? 1 - nu : nu) * c : i === k ? ((1 - 2 * nu) / 2) * c : 0)));
   const corner = Array.from({ length: 8 }, (_, i) => [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1]);

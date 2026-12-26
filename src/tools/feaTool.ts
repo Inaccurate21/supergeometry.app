@@ -182,7 +182,7 @@ export class FeaTool implements Tool {
         `${tr("Von Mises stress: up to")} ${r.maxStress.toFixed(1)} MPa (${r.stress99.toFixed(1)} MPa ${tr("without the sharpest corners")})`,
         `${tr("Moves up to")} ${r.maxDisplacement < 0.01 ? r.maxDisplacement.toExponential(2) : r.maxDisplacement.toFixed(3)} mm`,
         `${tr("Safety factor")} ${Number.isFinite(safe) ? safe.toFixed(2) : "∞"} (${FeaTool.limit(mat)} ${+mat.along.toPrecision(3)} MPa)${safe < 1 ? ` - ${tr(mat.brittle || mat.wood ? "it breaks!" : "it yields!")}` : safe < 1.5 ? ` - ${tr("little margin")}` : ""}`,
-        `${this.showing === "stress" ? `${tr("Blue 0 → red")} ${r.stress99.toFixed(1)} MPa` : `${tr("Blue 0 → red")} ${r.maxDisplacement.toPrecision(3)} mm`} · ${r.shell ? `${tr("thin walls as shells")} ${r.shell.thickness.toFixed(2)} mm, ${r.cells} ${tr("triangles")}` : `${r.cells} ${tr("bricks")}`}${r.converged ? "" : ` · ${tr("not fully converged")}`}${r.loose ? ` · ${r.loose} ${tr("loose bricks left out")}` : ""}`,
+        `${this.showing === "stress" ? `${tr("Blue 0 → red")} ${r.stress99.toFixed(1)} MPa` : `${tr("Blue 0 → red")} ${r.maxDisplacement.toPrecision(3)} mm`} · ${r.shell ? `${tr("thin walls as shells")} ${r.shell.thickness.toFixed(2)} mm, ${r.shell.triangles} ${tr("triangles")}${r.shell.bricks ? ` + ${r.shell.bricks} ${tr("bricks")}` : ""}` : `${r.cells} ${tr("bricks")}`}${r.converged ? "" : ` · ${tr("not fully converged")}`}${r.loose ? ` · ${r.loose} ${tr("loose bricks left out")}` : ""}`,
       ];
       this.app.ui.setHint(lines.join("\n"));
       // (The hint line shows only warnings now: the numbers in a window of their own.)

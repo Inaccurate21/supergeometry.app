@@ -940,8 +940,13 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   najmniej jedną ścianę” (żadna kostka nie trafiała w ściankę). Sprawdzone: wspornik 100 × 20 × 0,5 – ugięcie 2% od
   teorii belki, naprężenie przy utwierdzeniu 4%, rozciąganie 2%; skrzynka 400 × 600 × 250 rozwiązana w sekundę;
   model właściciela (~7 tys. trójkątów) ok. 50 s. Testy feashell.test, thinwalls.real nr 2–3.
-- Zostaje: część mieszana (grube i cienkie miejsca naraz) idzie dalej kostkami; powłoka bierze jedną stronę ścianki
-  (środek ścianki o pół grubości obok – przy 0,5 mm bez znaczenia); obciążenia jako siła rozłożona po węzłach.
+- [x] Część mieszana (26.12, po 1.10.49): cienkie ścianki jako powłoka w środku ich grubości, grube miejsca kostkami,
+  połączone (ścianka na krawędzi trzyma się kostek przesuwem i obrotem) – w obu narzędziach (Analiza naprężeń,
+  Wytrzymałość, także wydruk z wypełnieniem). feamixed.test 11/11: płytka 1 mm z bloku −2,5% od teorii belki, z
+  połowy wysokości bloku −2,8%, blok na końcu trzymanej płytki −1,4%, słupek na płytce +2,6%, obudowa 1,5 mm z blokiem
+  w rogu −5,7% wobec 337 tys. kostek po 0,5 mm (6 minut; tu ok. 10 s). Gdy podział się nie składa, liczą same kostki, jak dotąd.
+- Zostaje: w czystej powłoce bierze się jedną stronę ścianki (środek o pół grubości obok – przy 0,5 mm bez znaczenia);
+  obciążenia jako siła rozłożona po węzłach; naprężenie tuż przy styku ścianki z blokiem to szacunek.
 - [x] Wstaw › Projekt przyjmuje pliki „….super.json” (tak zapisuje telefon) – wcześniej „aplikacja nie czyta tego
   rodzaju pliku” (thinwalls.real nr 1).
 

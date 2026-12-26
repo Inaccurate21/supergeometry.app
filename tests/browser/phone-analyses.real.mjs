@@ -140,7 +140,9 @@ await step(2, "Strength: what to tap and what held means; steel, then pine, whic
   const much = (x) => Number(x.match(/([\d.,]+)\s*(mm|µm)/)?.[1].replace(",", ".")) * (/µm/.test(x) ? 1e-3 : 1);
   check(/włókien/.test(wood) && !/drukuj|wydruk/i.test(steel + wood), `${steel} || ${wood}`);
   check(much(wood) >= much(steel), `steel ${steel} || wood ${wood}`);
-  await tap(P.locator("button.sn-x:visible, button.sn-exit:visible").or(btn(/^\s*×\s*$/)).last()).catch(() => P.keyboard.press("Escape"));
+  // (The bar's own ✕, its last button.)
+  await tap(P.locator("#sentence button.sn-end-btn:visible").last());
+  await P.waitForFunction(() => !window.sg.app.activeTool, null, { timeout: 5000 });
   await sleep(300);
   return `${steel} || ${wood}`;
 });

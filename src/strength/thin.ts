@@ -1,7 +1,9 @@
 // Strength of thin walls: a wall thinner than two blocks of the grid (a 0.5 mm shell half a metre across) falls through
-// it - the blocks hardly touch, and the sum over them never ends. Worked out as walls instead (../analysis/feaShell.ts).
+// it - the blocks hardly touch, and the sum over them never ends. Worked out as walls instead (../analysis/feaShell.ts),
+// with blocks for what is thick on it (../analysis/feaMixed.ts).
 
-import { shellOf, solveShell } from "../analysis/feaShell";
+import { solveMixed, type MixedResult } from "../analysis/feaMixed";
+import { shellOf, solveShell, type ShellResult } from "../analysis/feaShell";
 import { StrengthError, type StrengthInput, type StrengthResult } from "./solve";
 
 export interface ThinInput {
@@ -14,7 +16,7 @@ export interface ThinInput {
   pushed: number[];
 }
 
-/** Null: not thin walls (or too few of them): blocks do. */
+/** Null: no thin walls (or too few of them): blocks do. */
 export function solveThin(o: StrengthInput, m: ThinInput, tick?: (part: number) => void): StrengthResult | null {
   const { positions: P, indices: X } = m;
   let volume = 0;
@@ -26,7 +28,6 @@ export function solveThin(o: StrengthInput, m: ThinInput, tick?: (part: number) 
   if (!(volume > 1e-9)) return null;
   tick?.(0.01);
   const part = shellOf(m, m.faces, 2 * Math.cbrt(volume / (o.blocks ?? 24000)));
-  if (!part) return null;
   tick?.(0.04);
   const tris = (list: number[]) => {
     const out = new Float64Array(9 * list.length);
@@ -37,36 +38,36 @@ export function solveThin(o: StrengthInput, m: ThinInput, tick?: (part: number) 
   };
   if (!m.held.length) throw new StrengthError("Pick a face that is held still");
   if (!m.pushed.length) throw new StrengthError("Pick a face that is pushed");
-  let r;
+  let r: ShellResult | MixedResult | null;
   try {
-    r = solveShell(
-      {
-        positions: P,
-        indices: X,
-        fixed: tris(m.held),
-        loads: [{ tris: tris(m.pushed), force: o.force }],
-        material: { name: "", E: o.young, nu: o.poisson ?? 0.35, yield: 1, density: 1 },
-        cells: 12000,
-        progress: tick,
-      },
-      m.faces,
-      part,
-      { points: o.positions, ...(o.shell ? { core: { wall: o.shell.wall, soft: Math.max(0.01, Math.min(1, o.shell.infill)) ** 1.5 } } : {}) },
-    );
+    const input = {
+      positions: P,
+      indices: X,
+      fixed: tris(m.held),
+      loads: [{ tris: tris(m.pushed), force: o.force }],
+      material: { name: "", E: o.young, nu: o.poisson ?? 0.35, yield: 1, density: 1 },
+      cells: part ? 12000 : (o.blocks ?? 24000),
+      progress: tick,
+    };
+    const more = { points: o.positions, ...(o.shell ? { core: { wall: o.shell.wall, soft: Math.max(0.01, Math.min(1, o.shell.infill)) ** 1.5 } } : {}) };
+    r = part ? solveShell(input, m.faces, part, more) : solveMixed(input, m.faces, more);
   } catch (err) {
     const said = err instanceof Error ? err.message : "";
     if (said.startsWith("A loaded face")) throw new StrengthError("The part that is pushed is not joined to the part that is held");
     if (said.startsWith("Hold at least")) throw new StrengthError("Pick a face that is held still");
     throw err;
   }
+  if (!r) return null;
+  const { away, bricks } = r as Partial<MixedResult>;
+  const most = away ?? r.nodeMost;
   if (!(r.maxDisplacement > 0)) throw new StrengthError("The face that is pushed is held too: pick another");
   if (!r.converged || !Number.isFinite(r.maxDisplacement)) throw new StrengthError("This could not be worked out");
   return {
     moved: r.vertexU,
     stress: r.vertexVm,
     layers: r.vertexPull,
-    most: { moved: r.maxDisplacement, stress: r.nodeMost.vm, at: r.nodeMost.at, layers: r.nodeMost.pull, layersAt: r.nodeMost.pullAt },
-    blocks: r.triangles,
+    most: { moved: r.maxDisplacement, stress: most.vm, at: most.at, layers: most.pull, layersAt: most.pullAt },
+    blocks: r.triangles + (bricks ?? 0),
     rounds: r.iterations,
     wall: r.thickness,
   };
