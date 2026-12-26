@@ -26,6 +26,21 @@ const duct = solveDuct(boxGrid(part.flatMap((x) => x.positions), 32), part, open
 const [i, o] = duct.openings;
 check("a hole a quarter of the inlet: as much out as in, and the speed that takes", duct.u.every(Number.isFinite) && Math.abs(i.flow + o.flow) < 0.08 * i.flow && Math.abs(o.speed) > 3 * Math.abs(i.speed), duct.openings);
 
+// Its pressure drop against the sharp-edged hole's rule, ½ρv²(1 − β⁴)/0.61² (26.12: some of the room past a narrow outlet is
+// worked out with the part; with the room right at the outlet it came out a third too low). The answer ends at the
+// outlet all the same.
+{
+  const v = i.flow / 3600 / (18 * 18 * 1e-6), rule = (0.5 * 1.225 * v * v * (1 - (18 / 36) ** 4)) / 0.61 ** 2;
+  check(`a hole a quarter of the inlet: the pressure it takes, within a tenth of the rule (${duct.drop.toFixed(0)} Pa, ${rule.toFixed(0)})`, Math.abs(duct.drop / rule - 1) < 0.1);
+  const old = solveDuct(boxGrid(part.flatMap((x) => x.positions), 32), part, openings, { speed: 5, past: false, steps: 1500 });
+  const vo = old.openings[0].flow / 3600 / (18 * 18 * 1e-6);
+  check("… with the room right at the outlet a quarter too low or more", old.drop / ((0.5 * 1.225 * vo * vo * (1 - (18 / 36) ** 4)) / 0.61 ** 2) < 0.75, old.drop);
+  const [nx, ny] = duct.dims;
+  let seen = 0;
+  for (let c = 0; c < duct.solid.length; c++) if (!duct.solid[c] && ((c % nx) + 0.5) * duct.grid.h + duct.grid.origin[0] > 60 + 2.1 * duct.grid.h) seen++;
+  check("… none of that room in the answer", seen === 0 && ny > 0, seen);
+}
+
 const L = 120;
 const r = solveRoom(duct, part, openings, { length: L, cells: 60000 })!;
 check("the room past the outlet is worked out", !!r && r.u.every(Number.isFinite) && r.dims[0] * r.dims[1] * r.dims[2] < 300000, r?.dims);

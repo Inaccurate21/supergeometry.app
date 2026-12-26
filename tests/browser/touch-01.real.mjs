@@ -94,7 +94,8 @@ const topBtn = (n) => page().locator("button.text-btn:visible", { hasText: new R
 /** The top bar's button brought into sight as a person does: the bar pushed by a finger when the button is past its end
  * (the owner's wish of 25.12: whole words, the bar scrolls; it was "every button on the screen at once"). */
 async function reach(n) {
-  const at = () => topBtn(n).evaluate((el) => {
+  const button = typeof n === "string" ? topBtn(n) : n;
+  const at = () => button.evaluate((el) => {
     const b = document.getElementById("topbar").getBoundingClientRect(), r = el.getBoundingClientRect();
     return { l: r.left, r: r.right, w: r.width, bl: b.left, br: Math.min(b.right, innerWidth), y: b.top + b.height / 2 };
   });
@@ -108,7 +109,7 @@ async function reach(n) {
   }
   const p = await at();
   check(p.l >= p.bl - 1 && p.r <= p.br + 1, `${n} out of the bar after a swipe: ${p.l.toFixed(0)}…${p.r.toFixed(0)} in ${p.bl.toFixed(0)}…${p.br.toFixed(0)}`);
-  await T.spot(topBtn(n));
+  await T.spot(button);
   return by ? 1 : 0;
 }
 /** Each of them reached, and how many needed the bar pushed. */
@@ -482,6 +483,8 @@ await item(21, "Telefon › menu Plik: wszystkie pozycje na ekranie", async () =
 });
 
 await item(22, "Telefon › zmiana nazwy projektu: dotknięcie nazwy i klawiatura", async () => {
+  // (The bar was slid along to Plik: back under a finger.)
+  await reach(page().locator("#topbar .project-name").first());
   await T.tap("#topbar .project-name");
   await sleep(500);
   await page().keyboard.press("Control+A");
@@ -496,6 +499,7 @@ await item(22, "Telefon › zmiana nazwy projektu: dotknięcie nazwy i klawiatur
 await item(23, "Telefon › karty projektów (▤): nowa karta i powrót", async () => {
   const s0 = (await st()).steps;
   const tabsBtn = page().locator(".tabs-wrap button:visible").first();
+  await reach(tabsBtn);
   await T.tap(tabsBtn);
   await sleep(500);
   const add = page().locator(".menu button:visible", { hasText: /Nowy projekt w nowej karcie/ }).first();

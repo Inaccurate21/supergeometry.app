@@ -934,6 +934,11 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 - Kursy (L129): karta prowadzi i sprawdza wynik, ale nie blokuje innych stuknięć (jak samouczek ze śrubą) – celowo.
 - Testy w Node: dodana zależność deweloperska wabt (Apache-2.0) do budowania przykładowego modułu .wat → .wasm.
 
+## Pomysł właściciela (26.12): bryła naciska na bryłę
+- [ ] Wariant obciążenia w Wytrzymałości i Analizie naprężeń: zamiast wskazywać ścianę i kilogramy wybiera się bryłę,
+  która naciska na drugą w danym miejscu. Siła: z ciężaru tej bryły i pola grawitacji (Ziemia, Księżyc, własne), podana
+  wprost albo z uderzenia (prędkość lub wysokość spadku). Miejsce nacisku ze styku brył. Zwykły sposób zostaje.
+
 ## Analiza naprężeń – cienkie ścianki (26.12)
 - [x] Ścianki cieńsze niż dwie kostki (powłoka, blacha, cienka rura) liczone jako powłoka z trójkątów płytowych
   (rozciąganie + zginanie cienkiej płyty), a nie z kostek – wcześniej skrzynka 0,5 mm kończyła się „Przytrzymaj co
@@ -950,7 +955,7 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 - [x] Wstaw › Projekt przyjmuje pliki „….super.json” (tak zapisuje telefon) – wcześniej „aplikacja nie czyta tego
   rodzaju pliku” (thinwalls.real nr 1).
 
-## Uwagi właściciela z telefonu (25.12): Przeglądarka, materiały, przepływ, wyjaśnienia – zrobione (czeka na wydanie)
+## Uwagi właściciela z telefonu (25.12): Przeglądarka, materiały, przepływ, wyjaśnienia – zrobione (wydane w 1.10.49.0)
 - [x] Panel Przeglądarki po otwarciu aplikacji taki, jak był zostawiony (otwarty albo zamknięty; także gdy zamknęło go
   narzędzie lub menu na telefonie). phone-analyses.real nr 1.
 - [x] Wytrzymałość i Analiza naprężeń: wspólna lista materiałów – 25 stali i żeliw, inne metale, 28 rodzajów drewna,
@@ -967,5 +972,8 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   daje sensowny wynik (wcześniej wychodziły bzdury albo brak liczb).
 - [x] „Co to znaczy?” – okno z wyjaśnieniami i rysunkami (unieruchomienie, naciskane, obciążenie, współczynnik
   bezpieczeństwa, wloty, wyloty…) i karta podpowiedzi, co stuknąć; × wyłącza ją na stałe.
-- Zostaje: spadek ciśnienia na bardzo wąskim wylocie jest zaniżony (przy 4–9 komórkach w poprzek otworu o 25–60%
-  względem wzoru na ostrą krawędź) – gęstsza siatka pomaga; struga nie wraca wpływem na część (liczona osobno).
+- [x] Spadek ciśnienia na wąskim wylocie (26.12, po 1.10.49): struga za ostrą krawędzią jeszcze się zwęża i tam ginie
+  większość ciśnienia, a liczenie kończyło się w samym wylocie. Teraz przy wylocie węższym niż 0,6 wlotu (lub
+  wentylatora) liczy się razem z częścią kawałek otoczenia za nim (2 szerokości dalej, 1,5 na boki). Wobec wzoru na
+  ostrą krawędź (Cd 0,61): otwór 9,6 kostki −31% → −4% (prawdziwe powietrze −35% → +4%), otwór 4,8 kostki −56% → −43%
+  (prawdziwe −51% → −18%), 9 kostek przy 1/16 pola −38% → −13%. duct.test. Czas liczenia do 1,5 raza dłuższy.

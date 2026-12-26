@@ -38,6 +38,28 @@ export interface Fan {
   rpm?: number;
 }
 
+/**
+ * An outlet much narrower than the way to it: the air goes on narrowing past its edge (to about 0.6 of a sharp-edged
+ * hole), and most of the pressure is lost there - with the room right at the outlet it came out 25-60% too low. So some
+ * of the room is worked out with the part: this many of the outlet's widths on, and to each side of its middle.
+ */
+const PAST = 2, PAST_SIDE = 1.5;
+
+/** The grid made bigger by whole cubes, to hold that much of the room past these outlets. */
+function gridPast(grid: Grid, outs: Opening[]): Grid {
+  const lo = [0, 0, 0], hi = [...grid.dims];
+  for (const f of outs.map(facePlane)) {
+    const w = Math.sqrt(f.area);
+    for (const s of [0, PAST * w]) for (let a = 0; a < 3; a++) {
+      const c = (f.c[a] + s * f.n[a] - grid.origin[a]) / grid.h;
+      const side = ((Math.abs(f.t[a]) + Math.abs(f.b[a])) * PAST_SIDE * w) / grid.h;
+      lo[a] = Math.min(lo[a], Math.floor(c - side));
+      hi[a] = Math.max(hi[a], Math.ceil(c + side));
+    }
+  }
+  return { ...grid, dims: hi.map((v, a) => v - lo[a]) as [number, number, number], origin: grid.origin.map((v, a) => v + lo[a] * grid.h) as Vec3 };
+}
+
 /** The part's box in cubes: `n` along its longest side, `margin` cubes round it (identity frame). */
 export function boxGrid(positions: ArrayLike<number>, n: number, margin = 3): Grid {
   const lo: Vec3 = [Infinity, Infinity, Infinity];
@@ -142,6 +164,8 @@ export interface DuctSetup {
   /** A fan from its blades: per fan cube the way it turns, radius, blade angle and the blades' share (see solveLattice). */
   fanBlades?: { round: Float32Array; r: Float32Array; beta: Float32Array; share: Float32Array };
   fanThick: number;
+  /** Cubes of the room just past the narrow outlets, worked out with the part but not part of the answer (see roomPast). */
+  past?: Uint8Array;
 }
 
 const N6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -150,7 +174,7 @@ const N6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
  * The cubes: solid, the air inside the part, the openings' lids (air let in or out) and the air outside shut off. Throws
  * when the air gets out another way (an opening not picked) or there is no room inside.
  */
-export function ductSetup(grid: Grid, meshes: Meshes, openings: Opening[], fan?: Fan, ulat = U0, thin = false): DuctSetup {
+export function ductSetup(grid: Grid, meshes: Meshes, openings: Opening[], fan?: Fan, ulat = U0, thin = false, narrow: number[] = []): DuctSetup {
   if (!fan && !openings.some((o) => o.role === "in")) throw new Error("pick an inlet (or put in a fan)");
   if (!fan && !openings.some((o) => o.role !== "in")) throw new Error("pick an outlet: where the air leaves");
   const [nx, ny, nz] = grid.dims;
@@ -276,6 +300,33 @@ export function ductSetup(grid: Grid, meshes: Meshes, openings: Opening[], fan?:
     }
   }
   const out: DuctSetup = { grid, kind, inU, inRho, openings: res, fanThick: 2 };
+  if (narrow.length) {
+    // The room just past the narrow outlets: free cubes in front of each, open to the room where they end.
+    const past = new Uint8Array(N);
+    for (let z = 0; z < nz; z++)
+      for (let y = 0; y < ny; y++)
+        for (let x = 0; x < nx; x++) {
+          const i = x + nx * (y + ny * z);
+          if (solid[i] || kind[i] === AIRC || (kept[i] && !narrow.includes(lidOf[i]))) continue;
+          const c = toWorld(grid, [x + 0.5, y + 0.5, z + 0.5]);
+          if (narrow.some((k) => {
+            const f = planes[k], w = Math.sqrt(f.area);
+            const d: Vec3 = [c[0] - f.c[0], c[1] - f.c[1], c[2] - f.c[2]];
+            const off = dot(d, f.n);
+            return off >= -0.05 * grid.h && off <= PAST * w && Math.max(Math.abs(dot(d, f.t)), Math.abs(dot(d, f.b))) <= PAST_SIDE * w;
+          })) past[i] = 1;
+        }
+    for (let i = 0; i < N; i++) {
+      if (!past[i]) continue;
+      const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
+      const edge = x === 0 || y === 0 || z === 0 || x === nx - 1 || y === ny - 1 || z === nz - 1 ||
+        N6.some(([a, b, c]) => { const j = i + a + nx * (b + ny * c); return !solid[j] && !past[j] && kind[j] !== AIRC && kind[j] !== INLET && kind[j] !== OPEN; });
+      kind[i] = edge ? OPEN : AIRC;
+    }
+    // (The outlets' own cubes stay in the answer, as ever.)
+    for (const k of narrow) for (const i of res[k].lid) past[i] = 2;
+    out.past = past;
+  }
   if (fan) {
     const ax = unit(fan.axis);
     const cells: number[] = [];
@@ -362,6 +413,8 @@ export interface DuctOptions {
   steps?: number;
   /** The lattice speed the reference speed is run at (smaller: less squeezed air, more steps). */
   ulat?: number;
+  /** Some of the room past narrow outlets worked out with the part (default on; off: the room right at the outlet). */
+  past?: boolean;
   /** The air's density and viscosity (none: at 15 °C; see airAt). */
   air?: { rho: number; nu: number };
   /** Lines traced from the inlets or the fan (default 60). */
@@ -405,13 +458,16 @@ export interface DuctResult {
  * inside still does.
  */
 export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOptions): DuctResult {
-  if (opt.ulat) return ductOnce(grid, meshes, openings, opt, opt.ulat);
-  const wide = (role: "in" | "out") => openings.filter((o) => (role === "in" ? o.role === "in" : o.role !== "in")).reduce((s, o) => s + outlineArea(o), 0);
+    const wide = (role: "in" | "out") => openings.filter((o) => (role === "in" ? o.role === "in" : o.role !== "in")).reduce((s, o) => s + outlineArea(o), 0);
   const tight = opt.fan ? 1 : wide("in") / (wide("out") || 1);
-  let ul = Math.min(U0, 0.16 / Math.max(1e-6, tight));
+  const way = opt.fan ? (Math.PI / 4) * opt.fan.diameter ** 2 : wide("in");
+  const narrow = opt.past === false ? [] : openings.flatMap((o, k) => (o.role !== "in" && outlineArea(o) < 0.6 * way ? [k] : []));
+  if (narrow.length) grid = gridPast(grid, narrow.map((k) => openings[k]));
+  let ul = Math.min(U0, (narrow.length ? 0.12 : 0.16) / Math.max(1e-6, tight));
+  if (opt.ulat) return ductOnce(grid, meshes, openings, opt, opt.ulat, narrow);
   for (let k = 0; ; k++) {
     try {
-      return ductOnce(grid, meshes, openings, opt, ul);
+      return ductOnce(grid, meshes, openings, opt, ul, narrow);
     } catch (e) {
       if (!(e instanceof TooFast) || k > 3) throw e instanceof TooFast ? new Error("the air is choked too much somewhere for this grid: a finer grid, or wider openings") : e;
       ul *= Number.isFinite(e.speed) ? Math.min(0.6, 0.2 / e.speed) : 0.4;
@@ -430,16 +486,16 @@ function outlineArea(o: Opening): number {
   return facePlane(o).area;
 }
 
-function ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOptions, ul: number): DuctResult {
+function ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOptions, ul: number, narrow: number[]): DuctResult {
   const { rho: AIR, nu: NU } = opt.air ?? { rho: SEA_AIR, nu: 1.5e-5 };
   // (Walls thinner than a cube let the air out between the cubes' middles: then again with every cube a wall passes
   // through taken as wall.)
   let set: DuctSetup;
   try {
-    set = ductSetup(grid, meshes, openings, opt.fan, ul);
+    set = ductSetup(grid, meshes, openings, opt.fan, ul, false, narrow);
   } catch (e) {
     if (!(e instanceof Error) || !/gets out another way|no room for the air|no air behind it/.test(e.message)) throw e;
-    set = ductSetup(grid, meshes, openings, opt.fan, ul, true);
+    set = ductSetup(grid, meshes, openings, opt.fan, ul, true, narrow);
   }
   const [nx, ny, nz] = grid.dims;
   const N = nx * ny * nz;
@@ -537,7 +593,8 @@ function ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOpti
   if (opens.length) {
     let s = 0, c = 0;
     for (const o of opens) for (const i of o.inner) ((s += out.rho[i]), c++);
-    ref = c ? s / c : 1;
+    // (With the room worked out past an outlet, its pressure is the room's edges'.)
+    ref = c && !set.past ? s / c : 1;
   }
   const toPa = (drho: number) => (drho / 3 / (ul * ul)) * AIR * vref * vref;
   const u = new Float32Array(3 * N);
@@ -545,13 +602,17 @@ function ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOpti
   const solid = new Uint8Array(N);
   let best = 0, bestAt = 0;
   for (let i = 0; i < N; i++) {
+    if (set.past?.[i] === 1) {
+      solid[i] = 1;
+      continue;
+    }
     if (kind[i] !== AIRC) {
       solid[i] = kind[i] === SOLID ? 1 : 0;
       if (kind[i] === SOLID) continue;
     }
     for (let k = 0; k < 3; k++) u[3 * i + k] = out.u[3 * i + k] / ul;
     p[i] = toPa(out.rho[i] - ref);
-    if (kind[i] === AIRC) {
+    if (kind[i] === AIRC && !set.past?.[i]) {
       const m = Math.hypot(u[3 * i], u[3 * i + 1], u[3 * i + 2]);
       if (m > best) ((best = m), (bestAt = i));
     }
