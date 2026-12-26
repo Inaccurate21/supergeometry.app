@@ -305,6 +305,8 @@ export interface LatticeInput {
    *  through it (cubes² × lattice speed). `thick`: how many cubes thick the layer is along `dir`. */
   fan?: {
     cells: Int32Array;
+    /** How many cubes it has in all, where this lattice is only a part of one (latticeParts.ts). */
+    all?: number;
     dir: Vec3;
     thick: number;
     force: (flux: number) => number;
@@ -436,18 +438,35 @@ export function mixingLengths(dims: [number, number, number], kind: Uint8Array, 
   return out;
 }
 
-/** The air through the box of cubes (lattice Boltzmann, D3Q19, BGK or regularised, with Smagorinsky eddies). */
-export function solveLattice(inp: LatticeInput): LatticeOut {
+/** What a lattice's cubes are to each other, worked out once before its steps (latticePlan). */
+export interface LatticePlan {
+  /** The 19 directions lie this far apart in the flow's arrays. */
+  M: number;
+  /** Per cube next to a wall with the law of the wall its place in `wallGeo` (10 numbers each), else −1. */
+  wallK: Int32Array | null;
+  wallGeo: number[];
+  /** Cubes open to the room, with the air next to each. */
+  room: OpenCells;
+  /** Those with no air next to them: they stay as they are, at this density. */
+  lone: { at: number[]; rho: number[] };
+  /** Per cube its place in the fan (from 1), 0: none. */
+  fanMask: Int32Array | null;
+  /** The cubes with air alone on every side, in groups by where they lie. */
+  quick: { way: { yb: number; yf: number; zb: number; zf: number }; list: Int32Array }[];
+  /** The others that move: by a wall, let in, a fan's. */
+  others: Int32Array;
+  notSolid: Int32Array;
+}
+
+/** The lattice set up. `mine` (a part of a bigger one, latticeParts.ts): only these cubes are worked out here, the
+ *  others round them come from the parts they belong to. */
+export function latticePlan(inp: LatticeInput, mine?: Uint8Array): LatticePlan {
   const [nx, ny, nz] = inp.dims;
   const N = nx * ny * nz;
   const kind = inp.kind;
-  const steps = inp.steps;
-  const tau0 = inp.tau0 ?? TAU0;
   const walls = inp.walls;
   const wrap = !!inp.wrap;
   const wrapX = !!inp.wrapX;
-  const mix2 = inp.mix2;
-  const nuLam = (tau0 - 0.5) / 3;
   // The cubes next to a wall: per cube its wall's normal (into the air) and the wall's area in it (6 Σ w c·n over the
   // links that hit the wall: 1 for a flat face).
   const wallDist = inp.wallDist;
@@ -519,24 +538,12 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
   // (The 19 directions a little further apart than the cubes are many: lying a round number of KB apart, they push each
   // other out of the processor's cache.)
   const M = N + 1061;
-  let f: Float32Array = new Float32Array(19 * M);
-  let g: Float32Array = new Float32Array(19 * M);
-  const feq = (q: number, rho: number, ux: number, uy: number, uz: number) => {
-    const cu = 3 * (CX[q] * ux + CY[q] * uy + CZ[q] * uz);
-    return W[q] * rho * (1 + cu + 0.5 * cu * cu - 1.5 * (ux * ux + uy * uy + uz * uz));
-  };
-  // The air starts still and the speed let in rises smoothly over the first third (a sudden start sends pressure
-  // waves up and down the tunnel that take long to die away).
-  {
-    const [a, b, c] = inp.init ?? [0, 0, 0];
-    for (let i = 0; i < N; i++) if (kind[i] !== SOLID) for (let q = 0; q < 19; q++) f[q * M + i] = feq(q, 1, a, b, c);
-  }
-  const ramp = Math.max(1, Math.round(inp.ramp ?? steps / 3));
   const open: number[] = [];
-  for (let i = 0; i < N; i++) if (kind[i] === OPEN) open.push(i);
+  for (let i = 0; i < N; i++) if (kind[i] === OPEN && (!mine || mine[i])) open.push(i);
   // Each cube open to the room with the air next to it (six ways). One with none (an edge, a corner) stays as it is: still
   // air at the room's pressure.
   const room: OpenCells = { at: [], first: [0], next: [], rho: [] };
+  const lone: LatticePlan["lone"] = { at: [], rho: [] };
   for (const i of open) {
     const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
     const n0 = room.next.length;
@@ -551,7 +558,8 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
     }
     const r1 = inp.openRho ? inp.openRho[i] : 1;
     if (room.next.length === n0) {
-      for (let q = 0; q < 19; q++) f[q * M + i] = g[q * M + i] = feq(q, r1, 0, 0, 0);
+      lone.at.push(i);
+      lone.rho.push(r1);
       continue;
     }
     room.at.push(i);
@@ -560,19 +568,13 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
   }
   const fanMask = inp.fan ? new Int32Array(N) : null;
   if (inp.fan && fanMask) inp.fan.cells.forEach((c, k) => (fanMask[c] = k + 1));
-  const swirl = inp.fan?.swirl;
-  const blades = inp.fan?.blades;
-  const perLayer = inp.fan ? inp.fan.cells.length / inp.fan.thick : 1;
-  let fanF = 0;
-  let fanFlux = 0;
-  const forces: Vec3[] = [];
   // The cubes with air alone on every side go by the quick step (latticeStep.ts); the others by the loop here. In
   // groups by where they lie: inside, or at a side of a box wrapped round (their neighbours then at its far side).
   const groups = new Map<number, number[]>();
   const rest: number[] = [];
   for (let i = 0; i < N; i++) {
     const t = kind[i];
-    if (t === SOLID || t === OPEN) continue;
+    if (t === SOLID || t === OPEN || (mine && !mine[i])) continue;
     const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
     const side = (y === 0 ? 1 : y === ny - 1 ? 2 : 0) + 3 * (z === 0 ? 1 : z === nz - 1 ? 2 : 0);
     let easy = t === AIRC && !(fanMask && fanMask[i]) && !(wallK && wallK[i] >= 0) && x > 0 && x < nx - 1 && (!side || wrap);
@@ -587,6 +589,90 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
     const way = { yb: sy === 1 ? Y * (ny - 1) : -Y, yf: sy === 2 ? -Y * (ny - 1) : Y, zb: sz === 1 ? Z * (nz - 1) : -Z, zf: sz === 2 ? -Z * (nz - 1) : Z };
     return { way, list: Int32Array.from(list) as Int32Array };
   });
+  const notSolid = Int32Array.from({ length: N }, (_, i) => i).filter((i) => kind[i] !== SOLID && (!mine || mine[i] === 1));
+  return { M, wallK, wallGeo, room, lone, fanMask, quick, others, notSolid };
+}
+
+/** The equilibrium in direction q. */
+const feq = (q: number, rho: number, ux: number, uy: number, uz: number) => {
+  const cu = 3 * (CX[q] * ux + CY[q] * uy + CZ[q] * uz);
+  return W[q] * rho * (1 + cu + 0.5 * cu * cu - 1.5 * (ux * ux + uy * uy + uz * uz));
+};
+
+/** The speed let in as a share of its full one at step `s`: it rises smoothly (a sudden start sends pressure waves up and
+ *  down the tunnel that take long to die away). */
+export const rampAt = (s: number, ramp: number) => (s >= ramp ? 1 : Math.sin(((s / ramp) * Math.PI) / 2) ** 2);
+/** The steps the speed let in rises over. */
+export const rampOf = (inp: LatticeInput) => Math.max(1, Math.round(inp.ramp ?? inp.steps / 3));
+/** The steps at the end the forces and the mean are counted over. */
+export const tailOf = (inp: LatticeInput) => (inp.tail ? Math.max(1, Math.round(inp.steps * inp.tail)) : 0);
+
+/** What a step adds up over its cubes: the force on the solid, and the fan's flux and blades' push. */
+export type StepSums = [fx: number, fy: number, fz: number, flux: number, blades: number];
+
+/** A lattice on its way: a step at a time. */
+export interface LatticeRun {
+  plan: LatticePlan;
+  /** The flow now (19 directions, plan.M apart). */
+  f(): Float32Array;
+  /** One step on: what it added up over its cubes. */
+  step(s: number): StepSums;
+  /** What the whole lattice added up (its parts' sums together): the force kept, the fan's push for the next step. */
+  after(s: number, sum: StepSums): void;
+  /** The fastest air's speed squared (NaN: the numbers are lost). */
+  fastest(): number;
+  out(steps: number): LatticeOut;
+}
+
+/** The flow of some cubes as density and speed (lattice units), from the 19 directions of `f`. */
+export function momentsOf(f: Float32Array, M: number, i: number): [rho: number, ux: number, uy: number, uz: number] {
+  let r = 0, mx = 0, my = 0, mz = 0;
+  for (let q = 0; q < 19; q++) {
+    const v = f[q * M + i];
+    r += v;
+    mx += v * CX[q];
+    my += v * CY[q];
+    mz += v * CZ[q];
+  }
+  return [r, mx / r, my / r, mz / r];
+}
+
+/** The flow at the start: still, or at `init`. */
+export function latticeStart(inp: LatticeInput, plan: LatticePlan, f: Float32Array, g: Float32Array): void {
+  const { M, lone } = plan;
+  const [a, b, c] = inp.init ?? [0, 0, 0];
+  for (let q = 0; q < 19; q++) {
+    const v = feq(q, 1, a, b, c);
+    for (let i = 0; i < inp.kind.length; i++) if (inp.kind[i] !== SOLID) f[q * M + i] = v;
+    lone.at.forEach((i, k) => (f[q * M + i] = g[q * M + i] = feq(q, lone.rho[k], 0, 0, 0)));
+  }
+}
+
+/** The air through the box of cubes (lattice Boltzmann, D3Q19, BGK or regularised, with Smagorinsky eddies), step by step. */
+export function latticeRun(inp: LatticeInput, mine?: Uint8Array): LatticeRun {
+  const [nx, ny, nz] = inp.dims;
+  const N = nx * ny * nz;
+  const kind = inp.kind;
+  const steps = inp.steps;
+  const tau0 = inp.tau0 ?? TAU0;
+  const walls = inp.walls;
+  const wrap = !!inp.wrap;
+  const wrapX = !!inp.wrapX;
+  const mix2 = inp.mix2;
+  const nuLam = (tau0 - 0.5) / 3;
+  const plan = latticePlan(inp, mine);
+  const { M, wallK, wallGeo, room, fanMask, others, notSolid } = plan;
+  const quick = plan.quick.map((g) => ({ ...g }));
+  let f: Float32Array = new Float32Array(19 * M);
+  let g: Float32Array = new Float32Array(19 * M);
+  latticeStart(inp, plan, f, g);
+  const ramp = rampOf(inp);
+  const swirl = inp.fan?.swirl;
+  const blades = inp.fan?.blades;
+  const perLayer = inp.fan ? (inp.fan.all ?? inp.fan.cells.length) / inp.fan.thick : 1;
+  let fanF = 0;
+  let fanFlux = 0;
+  const forces: Vec3[] = [];
   // With the browser's vectors where it has them: the flow's arrays then live in their memory.
   const vec = inp.vectors === false ? null : vectorStep(M, N, quick, tau0, CS2, mix2, !!inp.regular);
   if (vec) {
@@ -596,19 +682,15 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
     g = vec.g;
     vec.left.forEach((l, k) => (quick[k].list = l));
   }
-  const notSolid = Int32Array.from({ length: N }, (_, i) => i).filter((i) => kind[i] !== SOLID);
   const pop = new Float64Array(19);
   const eq = new Float64Array(19);
-  const tail = inp.tail ? Math.max(1, Math.round(steps * inp.tail)) : 0;
+  const tail = tailOf(inp);
   const avgR = new Float64Array(tail ? N : 0);
   const avgU = new Float64Array(tail ? 3 * N : 0);
   let avgN = 0;
-  let last = NaN;
-  let calm = 0;
-  let s = 0;
-  for (; s < steps; s++) {
+  const step = (s: number): StepSums => {
     const counting = tail > 0 && s >= steps - tail;
-    const k = s >= ramp ? 1 : Math.sin(((s / ramp) * Math.PI) / 2) ** 2;
+    const k = rampAt(s, ramp);
     let fx = 0, fy = 0, fz = 0;
     let fanAcc = 0;
     let bladeAx = 0;
@@ -844,77 +926,106 @@ export function solveLattice(inp: LatticeInput): LatticeOut {
     }
     // Open to the room: the pressure held (density 1), the air leaving or coming as it does next to it.
     openStep(g, M, room);
-    if (counting) forces.push([fx, fy, fz]);
     if (counting && (steps - 1 - s) % 4 === 0) {
       // The fields averaged over the same steps (the pressure waves of the start still running up and down average
       // out), every fourth: the flow hardly changes from one step to the next.
       avgN++;
       addMoments(g, M, notSolid, avgR, avgU);
     }
-    if (inp.fan) {
-      fanFlux = fanAcc / inp.fan.thick;
-      // (Eased towards the push its flux asks for: the fan's curve and the flow settle together, without swinging.)
-      // (From blades: the mean push along the axis per fan cube, for what it lifts.)
-      if (blades) fanF = bladeAx / inp.fan.cells.length;
-      else fanF += 0.05 * (inp.fan.force(fanFlux) * k - fanF);
-    }
     const tmp = f;
     f = g;
     g = tmp;
-    if (inp.progress && s % 20 === 0) inp.progress(s / steps);
-    if (inp.tooFast && s % 200 === 199) {
-      let most = 0;
+    return [fx, fy, fz, fanAcc, bladeAx];
+  };
+  const after = (s: number, [fx, fy, fz, fanAcc, bladeAx]: StepSums): void => {
+    if (tail > 0 && s >= steps - tail) forces.push([fx, fy, fz]);
+    if (!inp.fan) return;
+    fanFlux = fanAcc / inp.fan.thick;
+    // (Eased towards the push its flux asks for: the fan's curve and the flow settle together, without swinging.)
+    // (From blades: the mean push along the axis per fan cube, for what it lifts.)
+    if (blades) fanF = bladeAx / (inp.fan.all ?? inp.fan.cells.length);
+    else fanF += 0.05 * (inp.fan.force(fanFlux) * rampAt(s, ramp) - fanF);
+  };
+  const fastest = (): number => {
+    let most = 0;
+    for (const i of notSolid) {
+      const [, ux, uy, uz] = momentsOf(f, M, i);
+      const v2 = ux * ux + uy * uy + uz * uz;
+      if (!(v2 <= most)) most = v2;
+      if (most !== most) break;
+    }
+    return most;
+  };
+  const out = (done: number): LatticeOut => {
+    const rho = new Float32Array(N);
+    const u = new Float32Array(3 * N);
+    const fan = inp.fan ? { fan: { flux: fanFlux, force: fanF } } : {};
+    if (avgN)
       for (const i of notSolid) {
-        let r = 0, mx = 0, my = 0, mz = 0;
-        for (let q = 0; q < 19; q++) {
-          const v = f[q * M + i];
-          r += v;
-          mx += v * CX[q];
-          my += v * CY[q];
-          mz += v * CZ[q];
-        }
-        const v2 = (mx * mx + my * my + mz * mz) / (r * r);
-        if (!(v2 <= most)) most = v2;
-        if (most !== most) break;
+        rho[i] = avgR[i] / avgN;
+        for (let k = 0; k < 3; k++) u[3 * i + k] = avgU[3 * i + k] / avgN;
       }
-      if (!(most <= inp.tooFast ** 2)) return { rho: new Float32Array(0), u: new Float32Array(0), forces, steps: s, wild: Math.sqrt(most) };
+    else
+      for (const i of notSolid) {
+        const [r, ux, uy, uz] = momentsOf(f, M, i);
+        rho[i] = r;
+        u[3 * i] = ux;
+        u[3 * i + 1] = uy;
+        u[3 * i + 2] = uz;
+      }
+    return { rho, u, forces, steps: done, ...fan };
+  };
+  return { plan, f: () => f, step, after, fastest, out };
+}
+
+/** Has the flow settled: `settle`'s number the same to 0.3% twice running (asked every SETTLE steps past the ramp). */
+export function calmer(): (v: number) => boolean {
+  let last = NaN, calm = 0;
+  return (v) => {
+    if (Number.isFinite(last) && Math.abs(v - last) <= 0.003 * Math.max(Math.abs(v), Math.abs(last), 1e-9)) calm++;
+    else calm = 0;
+    last = v;
+    return calm >= 2;
+  };
+}
+/** After which steps the fastest air is looked at, and whether the flow has settled. */
+export const looksFast = (inp: LatticeInput, s: number) => !!inp.tooFast && s % 200 === 199;
+export const looksCalm = (inp: LatticeInput, s: number, ramp = rampOf(inp)) => !!inp.settle && s > ramp && (s - ramp) % 250 === 0;
+/** Stopped: the air ran too fast (`most2`: its speed squared). */
+export const wentWild = (inp: LatticeInput, most2: number) => !(most2 <= inp.tooFast! ** 2);
+export const wildOut = (s: number, most2: number): LatticeOut => ({ rho: new Float32Array(0), u: new Float32Array(0), forces: [], steps: s, wild: Math.sqrt(most2) });
+
+/** The whole of it at once, on this thread. (On several cores or the graphics card: latticeFast.ts.) */
+export function solveLattice(inp: LatticeInput): LatticeOut {
+  const run = latticeRun(inp);
+  const settled = calmer();
+  let s = 0;
+  for (; s < inp.steps; s++) {
+    run.after(s, run.step(s));
+    if (inp.progress && s % 20 === 0) inp.progress(s / inp.steps);
+    if (looksFast(inp, s)) {
+      const most = run.fastest();
+      if (wentWild(inp, most)) return wildOut(s, most);
     }
-    if (inp.settle && s > ramp && (s - ramp) % 250 === 0) {
-      const v = inp.settle(f, M);
-      if (Number.isFinite(last) && Math.abs(v - last) <= 0.003 * Math.max(Math.abs(v), Math.abs(last), 1e-9)) {
-        if (++calm >= 2) {
-          s++;
-          break;
-        }
-      } else calm = 0;
-      last = v;
+    if (looksCalm(inp, s) && settled(inp.settle!(run.f(), run.plan.M))) {
+      s++;
+      break;
     }
   }
-  const rho = new Float32Array(N);
-  const u = new Float32Array(3 * N);
-  if (avgN) {
-    for (let i = 0; i < N; i++) {
-      rho[i] = avgR[i] / avgN;
-      for (let k = 0; k < 3; k++) u[3 * i + k] = avgU[3 * i + k] / avgN;
-    }
-    return { rho, u, forces, steps: s, ...(inp.fan ? { fan: { flux: fanFlux, force: fanF } } : {}) };
-  }
-  for (let i = 0; i < N; i++) {
-    if (kind[i] === SOLID) continue;
-    let r = 0, mx = 0, my = 0, mz = 0;
-    for (let q = 0; q < 19; q++) {
-      const v = f[q * M + i];
-      r += v;
-      mx += v * CX[q];
-      my += v * CY[q];
-      mz += v * CZ[q];
-    }
-    rho[i] = r;
-    u[3 * i] = mx / r;
-    u[3 * i + 1] = my / r;
-    u[3 * i + 2] = mz / r;
-  }
-  return { rho, u, forces, steps: s, ...(inp.fan ? { fan: { flux: fanFlux, force: fanF } } : {}) };
+  return run.out(s);
+}
+
+/**
+ * A piece of work that asks for lattices to be solved, one after another, and goes on with what comes out: the same work
+ * on this thread (workHere), or on several cores or the graphics card (latticeFast.ts, workOn).
+ */
+export type LatticeWork<T> = Generator<LatticeInput, T, LatticeOut>;
+
+/** All of it here and now. */
+export function workHere<T>(work: LatticeWork<T>): T {
+  let r = work.next();
+  while (!r.done) r = work.next(solveLattice(r.value));
+  return r.value;
 }
 
 export interface FlowOptions {
@@ -938,7 +1049,8 @@ export interface FlowOptions {
 }
 
 /** Air through the tunnel round the solid cubes (lattice Boltzmann, D3Q19, BGK with Smagorinsky eddies). */
-export function solveFlow(inp: FlowInput & FlowOptions): FlowResult {
+export const solveFlow = (inp: FlowInput & FlowOptions): FlowResult => workHere(flowWork(inp));
+export function* flowWork(inp: FlowInput & FlowOptions): LatticeWork<FlowResult> {
   const [nx, ny, nz] = inp.dims;
   const N = nx * ny * nz;
   const solid = inp.solid;
@@ -967,7 +1079,7 @@ export function solveFlow(inp: FlowInput & FlowOptions): FlowResult {
     }
     width = Math.max(width, rowAny);
   }
-  const out = solveLattice({ dims: inp.dims, kind, inU, inRho: inp.floatInlet ? inRho : undefined, wrap: true, steps, vectors: inp.vectors, tail: 0.25, progress: inp.progress, walls: inp.wallLaw || inp.wallStress ? undefined : inp.walls, tau0: inp.tau0, regular: inp.regular, ...(inp.wallLaw ? { wallDist: wallDistances(inp.dims, kind), mix2: mixingLengths(inp.dims, kind, inp.wallLaw) } : {}), ...(inp.wallStress && !inp.wallLaw ? { wallDist: wallDistances(inp.dims, kind), attachedAlong: inp.attachedOnly ? ([1, 0, 0] as Vec3) : undefined } : {}) });
+  const out = yield ({ dims: inp.dims, kind, inU, inRho: inp.floatInlet ? inRho : undefined, wrap: true, steps, vectors: inp.vectors, tail: 0.25, progress: inp.progress, walls: inp.wallLaw || inp.wallStress ? undefined : inp.walls, tau0: inp.tau0, regular: inp.regular, ...(inp.wallLaw ? { wallDist: wallDistances(inp.dims, kind), mix2: mixingLengths(inp.dims, kind, inp.wallLaw) } : {}), ...(inp.wallStress && !inp.wallLaw ? { wallDist: wallDistances(inp.dims, kind), attachedAlong: inp.attachedOnly ? ([1, 0, 0] as Vec3) : undefined } : {}) });
   const forces = out.forces;
   // The flow at the end: speed and pressure in each cube.
   const u = new Float32Array(3 * N);
@@ -1216,7 +1328,9 @@ export function wallLinks(g: Grid, meshes: Meshes, solid: (i: number) => boolean
  * the air let in at the tunnel's speeds on the upstream face and the sides, out at the far face. The same Reynolds
  * number (the viscosity in cubes scaled with them); the walls where the surface is.
  */
-export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: number }, meshes: Meshes, opt: { factor?: number; regular?: boolean; wallLaw?: number; wallStress?: boolean; progress?: (f: number) => void } = {}): { grid: Grid; result: FlowResult } {
+export const solveNested = (coarse: Parameters<typeof nestedWork>[0], meshes: Meshes, opt: NestedOptions = {}): { grid: Grid; result: FlowResult } => workHere(nestedWork(coarse, meshes, opt));
+type NestedOptions = { factor?: number; regular?: boolean; wallLaw?: number; wallStress?: boolean; progress?: (f: number) => void };
+export function* nestedWork(coarse: { grid: Grid; result: FlowResult; tau0?: number }, meshes: Meshes, opt: NestedOptions = {}): LatticeWork<{ grid: Grid; result: FlowResult }> {
   const factor = opt.factor ?? 2;
   const cg = coarse.grid;
   const cr = coarse.result;
@@ -1271,7 +1385,7 @@ export function solveNested(coarse: { grid: Grid; result: FlowResult; tau0?: num
   const stress = !law && !!opt.wallStress;
   const walls = law || stress || thin ? undefined : wallLinks(grid, meshes, (i) => kind[i] === SOLID, (i) => kind[i] === AIRC);
   const steps = Math.round((2 * nx) / U0);
-  const out = solveLattice({ dims, kind, inU, inRho, steps, tail: 0.25, tau0, walls, regular: opt.regular, progress: opt.progress, ...(law ? { wallDist: wallDistances(dims, kind), mix2: mixingLengths(dims, kind, law) } : {}), ...(stress ? { wallDist: wallDistances(dims, kind), attachedAlong: [1, 0, 0] as Vec3 } : {}) });
+  const out = yield ({ dims, kind, inU, inRho, steps, tail: 0.25, tau0, walls, regular: opt.regular, progress: opt.progress, ...(law ? { wallDist: wallDistances(dims, kind), mix2: mixingLengths(dims, kind, law) } : {}), ...(stress ? { wallDist: wallDistances(dims, kind), attachedAlong: [1, 0, 0] as Vec3 } : {}) });
   // Frontal area and coefficients as the tunnel gives them (fine cubes).
   let area = 0;
   for (let z = 0; z < nz; z++)

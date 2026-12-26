@@ -184,6 +184,8 @@ export interface Settings {
    * the screen (till the app is closed).
    */
   penOnly: "auto" | "on" | "off";
+  /** What the airflow is worked out on: the graphics card where there is one (else the cores), it alone, the processor's cores, one core. */
+  airEngine: "auto" | "gpu" | "cores" | "one";
   /** With Pen only: a finger's drag turns the view, or moves it. */
   penOnlyDrag: "orbit" | "pan";
   /** With Pen only: a finger's tap picks (a curve in a sketch while a drawing tool stays on), or does nothing. */
@@ -587,6 +589,7 @@ const DEFAULTS: Settings = {
   touchTwoTap: "undo",
   touchThreeTap: "redo",
   penOnly: "auto",
+  airEngine: "auto",
   penOnlyDrag: "orbit",
   penOnlyTap: "select",
   loupe: "drag",
@@ -669,6 +672,7 @@ const DEFAULTS: Settings = {
 
 /** The settings that are one of a few words, and those words. */
 const CHOICES: Partial<Record<keyof Settings, readonly string[]>> = {
+  airEngine: ["auto", "gpu", "cores", "one"],
   // (STL was offered once: one saved as STL is STEP now, as asked.)
   slicerFormat: ["step", "3mf"],
   shader: ["shaded", "wireframe", "xray"],

@@ -4,7 +4,7 @@
 // the part gave, the openings it takes air through drawing it out. The part's own numbers stay as they were: what is
 // past an outlet in open air holds back what is inside by next to nothing. Plain functions: tests/ductroom.test.ts.
 
-import { AIRC, INLET, OPEN, SOLID, solveLattice, speedAt, surfaceCells, toGrid, toWorld, traceLines, voxelize, type Grid, type Vec3 } from "./airflow";
+import { AIRC, INLET, OPEN, SOLID, workHere, type LatticeWork, speedAt, surfaceCells, toGrid, toWorld, traceLines, voxelize, type Grid, type Vec3 } from "./airflow";
 import { facePlane, type DuctResult, type Opening } from "./duct";
 
 type Meshes = { positions: ArrayLike<number>; indices: ArrayLike<number> }[];
@@ -43,7 +43,8 @@ const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 type Field = Pick<RoomPart, "grid" | "dims" | "solid" | "u">;
 
 /** The air past the outlets, or null when none blows out. */
-export function solveRoom(duct: DuctResult, meshes: Meshes, openings: Opening[], opt: RoomOptions): RoomResult | null {
+export const solveRoom = (duct: DuctResult, meshes: Meshes, openings: Opening[], opt: RoomOptions): RoomResult | null => workHere(roomWork(duct, meshes, openings, opt));
+export function* roomWork(duct: DuctResult, meshes: Meshes, openings: Opening[], opt: RoomOptions): LatticeWork<RoomResult | null> {
   const planes = openings.map(facePlane);
   const outs = openings.map((_, k) => k).filter((k) => duct.openings[k].flow < 0 && duct.openings[k].area > 0);
   if (!outs.length) return null;
@@ -54,8 +55,8 @@ export function solveRoom(duct: DuctResult, meshes: Meshes, openings: Opening[],
   // end were nearly as big as the outlet, and shut it.
   const near = 8 * Math.max(...outs.map((k) => Math.sqrt(planes[k].area)));
   const progress = opt.progress;
-  if (L <= 1.25 * near) return stage(duct, meshes, planes, outs, main, L, opt)?.room ?? null;
-  const first = stage(duct, meshes, planes, outs, main, near, { ...opt, progress: progress && ((f) => progress(f * 0.5)) });
+  if (L <= 1.25 * near) return (yield* stage(duct, meshes, planes, outs, main, L, opt))?.room ?? null;
+  const first = yield* stage(duct, meshes, planes, outs, main, near, { ...opt, progress: progress && ((f) => progress(f * 0.5)) });
   if (!first) return null;
   // What of the first is kept: not its last stretch, where the jet meets its open edge.
   const { grid, dims } = first.room;
@@ -80,7 +81,7 @@ export function solveRoom(duct: DuctResult, meshes: Meshes, openings: Opening[],
     }
     return on > 0 ? (sum.map((v) => v / on) as Vec3) : sum;
   });
-  const second = stage(duct, meshes, planes, outs, main, L, { ...opt, progress: progress && ((f) => progress(0.5 + f * 0.5)) }, { field: first.room, core, from: 0.85 * near, drift });
+  const second = yield* stage(duct, meshes, planes, outs, main, L, { ...opt, progress: progress && ((f) => progress(0.5 + f * 0.5)) }, { field: first.room, core, from: 0.85 * near, drift });
   // (Not past it: the first's alone, as far as it goes.)
   if (!second) return first.room;
   // Past its kept part the first gives way to the second; its lines go on in it.
@@ -104,7 +105,7 @@ function reachOf(most: (at: number) => number, L: number, step: number, v0: numb
 }
 
 /** One go of it: as far as `L`. `inner`: a finer one already worked out, its kept part's air let in at its edges. */
-function stage(duct: DuctResult, meshes: Meshes, planes: ReturnType<typeof facePlane>[], outs: number[], main: number, L: number, opt: RoomOptions, inner?: { field: Field; core: (p: Vec3) => boolean; from: number; drift: Vec3[] }): { room: RoomResult; seeds: Vec3[]; most: (at: number) => number } | null {
+function* stage(duct: DuctResult, meshes: Meshes, planes: ReturnType<typeof facePlane>[], outs: number[], main: number, L: number, opt: RoomOptions, inner?: { field: Field; core: (p: Vec3) => boolean; from: number; drift: Vec3[] }): LatticeWork<{ room: RoomResult; seeds: Vec3[]; most: (at: number) => number } | null> {
   // The box: each outlet, its jet's way on (wider as it goes: a free jet opens by about a fifth of its way to each
   // side), and a little behind it.
   const lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
@@ -266,7 +267,7 @@ function stage(duct: DuctResult, meshes: Meshes, planes: ReturnType<typeof faceP
     }
     return sum;
   };
-  const out = solveLattice({ dims, kind, inU, inRho, steps, settle, ramp: Math.min(steps / 6, 600), tau0, regular: true, tail: 0.25, tooFast: 0.4, progress: opt.progress });
+  const out = yield ({ dims, kind, inU, inRho, steps, settle, ramp: Math.min(steps / 6, 600), tau0, regular: true, tail: 0.25, tooFast: 0.4, progress: opt.progress });
   if (out.wild !== undefined) return null;
   for (let i = 0; i < N; i++) {
     if (held?.[i]) continue;

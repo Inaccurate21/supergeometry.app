@@ -1,7 +1,8 @@
 // The airflow off the page's thread (airflow.ts, duct.ts): seconds to a minute or two on a fine grid.
-import { airAt, realTau, solidOf, solveFlow, solveNested, streamlines, tunnelFor, U0, wallLinks, windFrame, frontalWidth, type FlowDir, type FlowResult, type Grid, type Vec3 } from "./airflow";
-import { solveRoom, type RoomResult } from "./ductRoom";
-import { boxGrid, solveDuct, type DuctResult, type Fan, type Opening } from "./duct";
+import { airAt, realTau, solidOf, flowWork, nestedWork, streamlines, tunnelFor, U0, wallLinks, windFrame, frontalWidth, type FlowDir, type FlowResult, type Grid, type Vec3 } from "./airflow";
+import { roomWork, type RoomResult } from "./ductRoom";
+import { workOn, type Engine } from "./latticeFast";
+import { boxGrid, ductWork, type DuctResult, type Fan, type Opening } from "./duct";
 
 type MeshIn = { positions: Float32Array; indices: Uint32Array };
 
@@ -72,9 +73,10 @@ export interface DuctDone {
   room?: RoomResult;
 }
 
-self.onmessage = (e: MessageEvent<AirflowJob | DuctJob>) => {
+self.onmessage = async (e: MessageEvent<(AirflowJob | DuctJob) & { engine?: Omit<Engine, "said"> }>) => {
   try {
     const job = e.data;
+    const engine: Engine = { ...job.engine, said: (on) => self.postMessage({ on }) };
     const all = new Float32Array(job.meshes.reduce((s, m) => s + m.positions.length, 0));
     let at = 0;
     for (const m of job.meshes) (all.set(m.positions, at), (at += m.positions.length));
@@ -83,8 +85,8 @@ self.onmessage = (e: MessageEvent<AirflowJob | DuctJob>) => {
       const grid = boxGrid(all, job.n);
       const on = (job.room ?? 0) > 0;
       const air = job.temp === undefined ? undefined : airAt(job.temp);
-      const duct = solveDuct(grid, job.meshes, job.openings, { speed: job.speed, flow: job.flow, fan: job.fan, real: job.real, air, lines: job.lines, progress: on ? (f) => progress(f * 0.5) : progress });
-      const room = on ? solveRoom(duct, job.meshes, job.openings, { length: job.room!, cells: job.roomCells ?? 130000, lines: job.lines, progress: (f) => progress(0.5 + f * 0.5) }) : null;
+      const duct = await workOn(ductWork(grid, job.meshes, job.openings, { speed: job.speed, flow: job.flow, fan: job.fan, real: job.real, air, lines: job.lines, progress: on ? (f) => progress(f * 0.5) : progress }), engine);
+      const room = on ? await workOn(roomWork(duct, job.meshes, job.openings, { length: job.room!, cells: job.roomCells ?? 130000, lines: job.lines, progress: (f) => progress(0.5 + f * 0.5) }), engine) : null;
       (self as unknown as Worker).postMessage({ done: { duct, ...(room ? { room } : {}) } satisfies DuctDone }, [duct.u.buffer, duct.p.buffer, duct.solid.buffer, ...[room, room?.far].flatMap((r) => (r ? [r.u.buffer, r.solid.buffer] : []))]);
       return;
     }
@@ -99,11 +101,11 @@ self.onmessage = (e: MessageEvent<AirflowJob | DuctJob>) => {
     const walls = thin ? undefined : wallLinks(grid, job.meshes, (i) => solid[i] === 1, (i) => solid[i] === 0);
     // (Real air: the law of the wall where the air stays on the surface - friction as a coarse grid cannot give it; the
     // plain bounce drags several times too hard - and the plain bounce in the bubbles where it comes off.)
-    const coarse = solveFlow({ dims: grid.dims, solid, walls, tau0, regular: job.real, wallStress: !!job.real, attachedOnly: !!job.real, steps: job.longer && job.longer !== 1 ? Math.round((2 * grid.dims[0] * job.longer) / U0) : undefined, progress: job.finer ? (f) => progress(f * 0.4) : progress });
+    const coarse = await workOn(flowWork({ dims: grid.dims, solid, walls, tau0, regular: job.real, wallStress: !!job.real, attachedOnly: !!job.real, steps: job.longer && job.longer !== 1 ? Math.round((2 * grid.dims[0] * job.longer) / U0) : undefined, progress: job.finer ? (f) => progress(f * 0.4) : progress }), engine);
     const lines = streamlines(coarse, job.lines ?? 9);
     const field: FlowField = { grid, dims: grid.dims, u: coarse.u, solid };
     if (job.finer) {
-      const fine = solveNested({ grid, result: coarse, tau0 }, job.meshes, { regular: job.real, wallStress: !!job.real, progress: (f) => progress(0.4 + f * 0.6) });
+      const fine = await workOn(nestedWork({ grid, result: coarse, tau0 }, job.meshes, { regular: job.real, wallStress: !!job.real, progress: (f) => progress(0.4 + f * 0.6) }), engine);
       const done: AirflowDone = { grid: fine.grid, result: fine.result, lines, field, finer: true, reReal };
       (self as unknown as Worker).postMessage({ done }, [fine.result.u.buffer, fine.result.cp.buffer, coarse.u.buffer]);
       return;

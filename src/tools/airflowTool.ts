@@ -15,6 +15,7 @@ import type { BodyMesh } from "../kernel/protocol";
 import type { ToolPointer } from "../view/input";
 import type { AppContext, Sel, Tool } from "./tool";
 import { faceTris } from "./feaTool";
+import { settings, type Settings } from "../settings";
 import { tr } from "../i18n";
 import { resultCard } from "../ui/resultCard";
 import { explain, guideCard, workCard, workPart, type Word } from "../ui/workCard";
@@ -64,6 +65,13 @@ const LINES = [
   { id: "many", label: "Many" },
 ];
 const LINE_COUNT: Record<string, { tunnel: number; duct: number }> = { few: { tunnel: 5, duct: 25 }, some: { tunnel: 9, duct: 60 }, many: { tunnel: 15, duct: 160 } };
+/** What it is worked out on. */
+const ENGINES: { id: Settings["airEngine"]; label: string }[] = [
+  { id: "auto", label: "The quickest there is (by itself)" },
+  { id: "gpu", label: "Graphics card" },
+  { id: "cores", label: "Processor, several cores" },
+  { id: "one", label: "Processor, one core (keeps a phone cool)" },
+];
 const SLICES = [
   { id: "", label: "None" },
   { id: "z", label: "Level (across Z)" },
@@ -93,6 +101,7 @@ const WORDS: Word[] = [
   { name: "Angle of attack (°)", art: "angle", text: "How far the wind comes at it from below: a wing leaned back by it lifts." },
   { name: "Real air (turbulence model)", art: "lines", text: "Off: thick, calm air, quick and good for comparing shapes. On: air as thin as it really is, with its eddies: closer to the truth, slower." },
   { name: "Grid", art: "mesh", text: "The air is worked out in small cubes. Finer: narrow places come out better, but it takes many times longer." },
+  { name: "Worked out on", art: "mesh", text: "The graphics card works out thousands of cubes at once, many times quicker than the processor - on newer phones too. Where the browser does not let it be used, the processor's cores share the work. One core is the slowest, but a phone stays cool and its battery lasts." },
   { name: "Slice", art: "slice", text: "A sheet through the air coloured by its speed, blue still to red fast; its place is dragged with the slider." },
 ];
 
@@ -241,6 +250,7 @@ export class AirflowTool implements Tool {
     const words = () => explain("Airflow", WORDS);
     const go: import("../ui/ui").PanelItem = { type: "button", label: busy ? "Stop" : this.done || this.duct ? "Blow again" : "Blow", icon: busy ? "close" : "play", primary: true, onClick: () => (busy ? this.stopWork() : this.solve()) };
     const more: import("../ui/ui").PanelItem[] = [
+      { type: "choice", label: "Worked out on", list: true, options: ENGINES, value: settings.value.airEngine, onChange: (v) => (settings.set("airEngine", v as Settings["airEngine"]), this.show()) },
       { type: "choice", label: "Lines: how many", list: true, options: LINES, value: kept.lines, onChange: (v) => ((kept.lines = v), this.show()) },
       { type: "number", label: "Air temperature (°C)", value: kept.temp, kind: "number", onInput: (v) => (kept.temp = Math.max(-60, Math.min(300, v))) },
     ];
@@ -320,7 +330,8 @@ export class AirflowTool implements Tool {
       );
     }
     items.push({ type: "button", label: "What the words mean", icon: "hint", onClick: words });
-    this.card(this.mode === "tunnel" ? this.tunnelLines() : this.ductLines());
+    const said = this.mode === "tunnel" ? this.tunnelLines() : this.ductLines();
+    this.card(said && [...said, this.ranLine()]);
     if (!has && this.mode === "duct") this.app.ui.setHint(this.picking === "fan" ? "Tap the face of the opening the fan sits in." : "Tap into the part's openings (or their faces): where the air comes in, where it leaves. An open end with no edge of its own: draw a shape over it in a sketch and tap the shape.");
     else this.app.ui.setHint(null);
     const role = this.picks.some((q) => q.role === "in") || this.fanAt ? "out" : "in";
@@ -361,6 +372,14 @@ export class AirflowTool implements Tool {
     this.progress = null;
     workCard("airflow", null);
     this.show();
+  }
+
+  /** What the result was worked out on, and how long it took (s). */
+  private ranOn: { gpu?: string; cores?: number } = {};
+  private took = 0;
+  private ranLine(): string {
+    const { gpu, cores } = this.ranOn;
+    return `${tr("Worked out on")}: ${gpu ? `${tr("graphics card")} (${gpu})` : cores === 1 ? tr("one core of the processor") : `${tr("processor cores")}: ${cores ?? 1}`} · ${this.took < 10 ? this.took.toFixed(1) : Math.round(this.took)} s`;
   }
 
   private tunnelLines(): string[] | null {
@@ -440,8 +459,10 @@ export class AirflowTool implements Tool {
     workCard("airflow", null);
     this.show();
     workCard("airflow", { says: "Working out the flow…", stop: () => this.stopWork() });
-    w.onmessage = (e: MessageEvent<{ progress?: number; done?: AirflowDone | DuctDone; error?: string }>) => {
+    const began = performance.now();
+    w.onmessage = (e: MessageEvent<{ progress?: number; on?: { gpu?: string; cores?: number }; done?: AirflowDone | DuctDone; error?: string }>) => {
       if (this.worker !== w) return;
+      if (e.data.on) return void (this.ranOn = e.data.on);
       if (e.data.progress !== undefined) {
         // (In the card over the line only: the window drawn again would shut the list being picked from.)
         this.progress = e.data.progress;
@@ -461,6 +482,7 @@ export class AirflowTool implements Tool {
         if (u) for (let i = 0; i < u.length; i += 3) this.roomTop = Math.max(this.roomTop, Math.hypot(u[i], u[i + 1], u[i + 2]));
       }
       else if (d) this.done = d;
+      this.took = (performance.now() - began) / 1000;
       if (d) this.draw();
       this.show();
     };
@@ -471,7 +493,9 @@ export class AirflowTool implements Tool {
       this.app.ui.toast("The airflow stopped (too fine a grid?)", "error");
       this.show();
     };
-    w.postMessage(job, meshes.flatMap((m) => [m.positions.buffer, m.indices.buffer]));
+    const on = settings.value.airEngine;
+    const engine = { gpu: on === "auto" || on === "gpu", softGpu: on === "gpu", ...(on === "one" ? { cores: 1 } : {}) };
+    w.postMessage({ ...job, engine }, meshes.flatMap((m) => [m.positions.buffer, m.indices.buffer]));
   }
 
   /** The results in a small window of their own (the hint line shows only warnings). */

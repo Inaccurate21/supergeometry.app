@@ -6,7 +6,7 @@
 // choked), and for a fan the point it runs at on its curve. Plain functions: tests/duct.test.ts runs them.
 
 import { rowLift } from "./blades";
-import { AIRC, INLET, OPEN, SOLID, TAU0, U0, AIR as SEA_AIR, realTau, solveLattice, wallDistances, mixingLengths, surfaceCells, toGrid, toWorld, traceLines, voxelize, wallLinks, type Grid, type Vec3 } from "./airflow";
+import { AIRC, INLET, OPEN, SOLID, TAU0, U0, AIR as SEA_AIR, realTau, workHere, type LatticeInput, type LatticeWork, wallDistances, mixingLengths, surfaceCells, toGrid, toWorld, traceLines, voxelize, wallLinks, type Grid, type Vec3 } from "./airflow";
 
 type Meshes = { positions: ArrayLike<number>; indices: ArrayLike<number> }[];
 
@@ -483,17 +483,18 @@ export interface DuctResult {
  * the lattice's speed of sound (it came out as nonsense, or as no numbers at all) - and slower again if a narrow place
  * inside still does.
  */
-export function solveDuct(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOptions): DuctResult {
+export const solveDuct = (grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOptions): DuctResult => workHere(ductWork(grid, meshes, openings, opt));
+export function* ductWork(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOptions): LatticeWork<DuctResult> {
     const wide = (role: "in" | "out") => openings.filter((o) => (role === "in" ? o.role === "in" : o.role !== "in")).reduce((s, o) => s + outlineArea(o), 0);
   const tight = opt.fan ? 1 : wide("in") / (wide("out") || 1);
   const way = opt.fan ? (Math.PI / 4) * opt.fan.diameter ** 2 : wide("in");
   const narrow = opt.past === false ? [] : openings.flatMap((o, k) => (o.role !== "in" && outlineArea(o) < 0.6 * way ? [k] : []));
   if (narrow.length) grid = gridPast(grid, narrow.map((k) => openings[k]));
   let ul = Math.min(U0, (narrow.length ? 0.12 : 0.16) / Math.max(1e-6, tight));
-  if (opt.ulat) return ductOnce(grid, meshes, openings, opt, opt.ulat, narrow);
+  if (opt.ulat) return yield* ductOnce(grid, meshes, openings, opt, opt.ulat, narrow);
   for (let k = 0; ; k++) {
     try {
-      return ductOnce(grid, meshes, openings, opt, ul, narrow);
+      return yield* ductOnce(grid, meshes, openings, opt, ul, narrow);
     } catch (e) {
       if (!(e instanceof TooFast) || k > 3) throw e instanceof TooFast ? new Error("the air is choked too much somewhere for this grid: a finer grid, or wider openings") : e;
       ul *= Number.isFinite(e.speed) ? Math.min(0.6, 0.2 / e.speed) : 0.4;
@@ -512,7 +513,7 @@ function outlineArea(o: Opening): number {
   return facePlane(o).area;
 }
 
-function ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOptions, ul: number, narrow: number[]): DuctResult {
+function* ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOptions, ul: number, narrow: number[]): LatticeWork<DuctResult> {
   const { rho: AIR, nu: NU } = opt.air ?? { rho: SEA_AIR, nu: 1.5e-5 };
   // (Walls thinner than a cube let the air out between the cubes' middles: then again with every cube a wall passes
   // through taken as wall.)
@@ -588,7 +589,7 @@ function ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOpti
   };
   // Spinning blades: the way round over ω r, ω in the lattice's time (a step is h / vref × the lattice speed).
   let swirl: Float32Array | undefined;
-  let bladesLat: NonNullable<NonNullable<Parameters<typeof solveLattice>[0]["fan"]>["blades"]> | undefined;
+  let bladesLat: NonNullable<NonNullable<LatticeInput["fan"]>["blades"]> | undefined;
   if (set.fanBlades && opt.fan?.rpm) {
     const wLat = ((Math.abs(opt.fan.rpm) * 2 * Math.PI) / 60) * ((h * 1e-3 * ul) / vref);
     bladesLat = { ...set.fanBlades, omega: wLat };
@@ -596,7 +597,7 @@ function ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOpti
     const wLat = ((Math.abs(opt.fan.rpm) * 2 * Math.PI) / 60) * ((h * 1e-3 * ul) / vref);
     swirl = set.fanRound.map((v) => v / wLat);
   }
-  const out = solveLattice({
+  const out = yield ({
     dims: grid.dims,
     kind,
     inU: set.inU,
