@@ -46,6 +46,8 @@ let BASE = 0;
 async function toBase() {
   await calm(page);
   await back(page, BASE);
+  // (The part made anew after the Undo, seconds on a busy machine: fitted before, the view was of the part undone.)
+  await page.waitForFunction(() => !window.sg.app.regenerating, null, { timeout: 60000 });
   await fit();
 }
 
