@@ -35,7 +35,7 @@ export async function open(o = {}) {
         env: { ...process.env, LIBGL_ALWAYS_SOFTWARE: "1", MOZ_WEBGL_FORCE_EGL: "1" },
         firefoxUserPrefs: { "webgl.force-enabled": true, "gfx.x11-egl.force-enabled": true, "webgl.out-of-process": false, "services.settings.server": "http://127.0.0.1:9" },
       })
-    : await ({ firefox, webkit }[process.env.SG_BROWSER ?? ""] ?? chromium).launch(LAUNCH);
+    : await ({ firefox, webkit }[process.env.SG_BROWSER ?? ""] ?? chromium).launch({ ...LAUNCH, ...(o.args ? { args: o.args } : {}) });
   const context = await browser.newContext({ viewport: VIEW, hasTouch: false, isMobile: false, locale: o.locale ?? "pl-PL", deviceScaleFactor: 1 });
   const page = await context.newPage();
   if (own) {

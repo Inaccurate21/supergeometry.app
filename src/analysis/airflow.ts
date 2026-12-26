@@ -243,6 +243,9 @@ export interface FlowResult {
   area: number;
   /** The force coefficients over the last steps: how steady the flow got (largest less smallest drag coefficient). */
   wobble: number;
+  /** How far the mean coefficients may be off because the air was not followed for ever (their standard error, from the
+   *  means of eight stretches of the time they are counted over). */
+  spread: Vec3;
   /** The lattice Reynolds number (speed × frontal width ÷ viscosity, before the eddy part). */
   re: number;
   steps: number;
@@ -1044,8 +1047,26 @@ export interface FlowOptions {
   /** The air's own relaxation time (real air at a real size: much nearer 0.5). */
   tau0?: number;
   regular?: boolean;
+  /** With `wallStress`: the walls where the surface is as well, not on the cubes' steps. */
+  wallsToo?: boolean;
+  /** The share of the steps at the end the forces and the flow are the mean of (none: a quarter). */
+  tail?: number;
   /** See LatticeInput.vectors. */
   vectors?: boolean;
+}
+
+/** The largest less the smallest. (Not Math.max(...): the steps are too many for its arguments.) */
+const wobbleOf = (v: number[]) => (v.length ? v.reduce((m, x) => Math.max(m, x), -Infinity) - v.reduce((m, x) => Math.min(m, x), Infinity) : 0);
+
+/** The standard error of the forces' mean, over `per`: from the means of eight stretches, one after another. */
+export function spreadOf(forces: Vec3[], per: number): Vec3 {
+  const n = Math.floor(forces.length / 8);
+  if (n < 1) return [0, 0, 0];
+  return [0, 1, 2].map((k) => {
+    const m = Array.from({ length: 8 }, (_, b) => forces.slice(b * n, (b + 1) * n).reduce((s, F) => s + F[k], 0) / n / per);
+    const mean = m.reduce((s, x) => s + x, 0) / 8;
+    return Math.sqrt(m.reduce((s, x) => s + (x - mean) ** 2, 0) / 7 / 8);
+  }) as Vec3;
 }
 
 /** Air through the tunnel round the solid cubes (lattice Boltzmann, D3Q19, BGK with Smagorinsky eddies). */
@@ -1079,7 +1100,7 @@ export function* flowWork(inp: FlowInput & FlowOptions): LatticeWork<FlowResult>
     }
     width = Math.max(width, rowAny);
   }
-  const out = yield ({ dims: inp.dims, kind, inU, inRho: inp.floatInlet ? inRho : undefined, wrap: true, steps, vectors: inp.vectors, tail: 0.25, progress: inp.progress, walls: inp.wallLaw || inp.wallStress ? undefined : inp.walls, tau0: inp.tau0, regular: inp.regular, ...(inp.wallLaw ? { wallDist: wallDistances(inp.dims, kind), mix2: mixingLengths(inp.dims, kind, inp.wallLaw) } : {}), ...(inp.wallStress && !inp.wallLaw ? { wallDist: wallDistances(inp.dims, kind), attachedAlong: inp.attachedOnly ? ([1, 0, 0] as Vec3) : undefined } : {}) });
+  const out = yield ({ dims: inp.dims, kind, inU, inRho: inp.floatInlet ? inRho : undefined, wrap: true, steps, vectors: inp.vectors, tail: inp.tail ?? 0.25, progress: inp.progress, walls: inp.wallLaw || (inp.wallStress && !inp.wallsToo) ? undefined : inp.walls, tau0: inp.tau0, regular: inp.regular, ...(inp.wallLaw ? { wallDist: wallDistances(inp.dims, kind), mix2: mixingLengths(inp.dims, kind, inp.wallLaw) } : {}), ...(inp.wallStress && !inp.wallLaw ? { wallDist: wallDistances(inp.dims, kind), attachedAlong: inp.attachedOnly ? ([1, 0, 0] as Vec3) : undefined } : {}) });
   const forces = out.forces;
   // The flow at the end: speed and pressure in each cube.
   const u = new Float32Array(3 * N);
@@ -1116,7 +1137,8 @@ export function* flowWork(inp: FlowInput & FlowOptions): LatticeWork<FlowResult>
     cp,
     coeff: [mean[0] / per, mean[1] / per, mean[2] / per],
     area,
-    wobble: cds.length ? Math.max(...cds) - Math.min(...cds) : 0,
+    wobble: wobbleOf(cds),
+    spread: spreadOf(forces, per),
     re: (U0 * width) / nu0,
     steps,
   };
@@ -1433,6 +1455,6 @@ export function* nestedWork(coarse: { grid: Grid; result: FlowResult; tau0?: num
   const cds = out.forces.map((F) => F[0] / per);
   return {
     grid,
-    result: { dims, solid, u, cp, coeff: [mean[0] / per, mean[1] / per, mean[2] / per], area, wobble: cds.length ? Math.max(...cds) - Math.min(...cds) : 0, re: (cr.re * 1), steps },
+    result: { dims, solid, u, cp, coeff: [mean[0] / per, mean[1] / per, mean[2] / per], area, wobble: wobbleOf(cds), spread: spreadOf(out.forces, per), re: (cr.re * 1), steps },
   };
 }

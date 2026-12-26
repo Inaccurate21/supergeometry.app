@@ -285,7 +285,6 @@ export function joinParts(cells: number, parts: { own: Int32Array; rho: Float32A
 }
 
 /** Does a step's sum go into anything (the parts have to wait for each other's then)? */
-export const sumsCount = (inp: { fan?: unknown; tail?: number; steps: number }, s: number) => !!inp.fan || s >= inp.steps - tailOf(inp as LatticeInput);
 
 /** The parts one after another on this thread: as the threads do it (tests hold it against the lattice in one piece). */
 export function solveParts(inp: LatticeInput, parts: LatticePart[]): LatticeOut {

@@ -1001,3 +1001,23 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   wentylatora) liczy się razem z częścią kawałek otoczenia za nim (2 szerokości dalej, 1,5 na boki). Wobec wzoru na
   ostrą krawędź (Cd 0,61): otwór 9,6 kostki −31% → −4% (prawdziwe powietrze −35% → +4%), otwór 4,8 kostki −56% → −43%
   (prawdziwe −51% → −18%), 9 kostek przy 1/16 pola −38% → −13%. duct.test. Czas liczenia do 1,5 raza dłuższy.
+
+## Przepływ powietrza: szybkość, dokładność, wygląd (26.12, prośba właściciela) – zrobione, po 1.10.51.0, do listy zmian następnego wydania
+- [x] **Karta graficzna i rdzenie** (`latticeGpu.ts`, `latticeParts.ts`, `latticeWorker.ts`, `latticeFast.ts`): „Obliczane na” – samo wybiera
+  (karta graficzna, a gdy jej nie ma: rdzenie), karta, kilka rdzeni, jeden rdzeń; zapamiętane; wynik mówi, na czym i ile sekund.
+  Rdzenie: wynik ten sam co do bitu, tutaj 1,6–2 × szybciej na 4 rdzeniach. Karta: ten sam wynik w granicach pojedynczej precyzji.
+  **Szybkości na prawdziwej karcie i na telefonie nie dało się tu zmierzyć** (jest tylko karta udawana przez procesor) – do sprawdzenia u właściciela.
+  Na telefonie: Chrome na Androidzie 12+ albo aplikacja z WebView 146+; inaczej rdzenie.
+- [x] **Dokładność opływu** (`airTunnel.ts`): szerszy tunel (blokada najwyżej ok. 7% dla kostki, było 11%), ścianki tam, gdzie powierzchnia,
+  dłuższe uśrednianie, pole z prawdziwego obrysu. Pomiar przy 10 m/s, 50 mm (60 tys. / 180 tys. / 600 tys. sześcianików; prawda):
+  płytka 1,65 / 1,38 / 1,21 (1,17); kula 0,73 / 0,57 / 0,39 (0,47); kostka 0,91 / 1,15 / 0,89 (1,05); półkula 0,97 / 0,77 / 0,65 (0,42).
+- [x] **Margines ±** przy oporze, sile, spadku ciśnienia i wentylatorze: liczone dwa razy, na rzadszej i gęstszej siatce. Kryza w kanale:
+  błąd do 90% przy 3–5 sześcianikach w otworze, 5% przy 8 – margines to obejmuje.
+- [x] Prawdziwe powietrze włączone od początku; siatka „bardzo gęsta” (dla karty graficznej).
+- [x] „Gęstsza siatka przy bryłach” usunięta z ustawień: brała prędkości z rzadkiej siatki i zniekształcała ciśnienie za bryłą (płytka 0,69 zamiast 1,17);
+  zastępują ją gęstsze siatki całego tunelu. (`nestedWork` zostaje w kodzie z testami.)
+- [x] **Wygląd** (`airShow.ts`): miękki dym, smugi z ogonem albo drobinki, kolor według prędkości albo jeden; linie jako gładkie wstęgi ze światłem
+  biegnącym z powietrzem; przekrój z płynnymi kolorami. Wybór zapamiętany.
+- [ ] Opływowe kształty (półkula, kropla) wciąż z oporem za dużym: warstwa przy ścianie jest cieńsza niż sześcianik. Prawdziwa poprawa: siatka
+  gęstsza przy bryle, sprzężona w obie strony. Duża praca.
+- [ ] Wąskie otwory: szerokość zaokrągla się do całych sześcianików. Próba ścianek „tam, gdzie powierzchnia” razem z prawem ściany w kanale przeciekała (16%), odrzucona.

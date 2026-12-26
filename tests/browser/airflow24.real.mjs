@@ -9,7 +9,7 @@
  * 4. round the bodies again, the wind at a 10° angle of attack: the lift and the side force said (the frame is askew);
  * 5. real air switched on (the eddy model and the law of the wall where the air stays on the surface): said in the
  *    card, the drag coefficient in range and below the thick air's; switched off again;
- * 6. a finer grid round the bodies: said in the card, the drag coefficient in range.
+ * 6. a finer grid: more cubes, the drag coefficient in range, its margin said.
  * The app is read from the page (read only); taps and typing are real.
  *
  *   npm run build && npx vite preview --port 5179 &   node tests/browser/airflow24.real.mjs
@@ -107,7 +107,7 @@ await t.step(1, "Through a tube: top ring the inlet, bottom ring the outlet, 10 
   const c = await card();
   await P.screenshot({ path: join(SHOTS, "airflow24-duct.png") });
   const vin = num(c, /Wlot 1: ([\d.,]+) m\/s/), qin = num(c, /Wlot 1: [\d.,]+ m\/s [^·]*· ([\d.,]+) m³\/h/), qout = num(c, /Wylot 1: [\d.,]+ m\/s [^·]*· ([\d.,]+) m³\/h/);
-  const drop = num(c, /Spadek ciśnienia wlot → wylot ([-\d.,e+]+) Pa/);
+  const drop = num(c, /Spadek ciśnienia wlot → wylot ([-\d.,e+]+)(?: ± [\d.,e+]+)? Pa/);
   const lines = await P.evaluate(() => { const l = window.sg.app.view.overlay.children.find((o) => o.name === "airflow-lines"); return l ? l.geometry.getAttribute("position").count / 2 : 0; });
   check(slots.some((s) => /Wloty\s*1 ściana/.test(s)) && slots.some((s) => /Wyloty\s*1 ściana/.test(s)), `slots: ${JSON.stringify(slots)}`);
   check(Math.abs(vin - 10) < 1.5, `inlet speed ${vin} m/s (10 asked)`);
@@ -144,7 +144,7 @@ await t.step(3, "A fan on the bottom opening: its working point under its free f
   await sleep(800);
   const c = await card();
   await P.screenshot({ path: join(SHOTS, "airflow24-fan.png") });
-  const q = num(c, /Wentylator pracuje przy ([\d.,e+-]+) m³\/h/), p = num(c, /m³\/h · ([\d.,e+-]+) Pa/);
+  const q = num(c, /Wentylator pracuje przy ([\d.,e+-]+)(?: ± [\d.,e+-]+)? m³\/h/), p = num(c, /m³\/h · ([\d.,e+-]+) Pa/);
   check(fields.some((f) => /Średnica wentylatora/.test(f)), `fan fields: ${JSON.stringify(fields)}`);
   check(q > 0 && q < 20 && p > 0 && p < 30, `fan runs at ${q} m³/h, ${p} Pa (free 20 m³/h, most 30 Pa)`);
   check(!/wiruje/.test(c), "no swirl said while the blades do not spin");
@@ -169,7 +169,7 @@ await t.step(3, "A fan on the bottom opening: its working point under its free f
   await P.waitForFunction(() => /Wentylator pracuje przy/.test(document.body.innerText) && !/Liczenie/.test(document.body.innerText), null, { timeout: 240000 });
   await sleep(800);
   const c3 = await card();
-  const q3 = num(c3, /Wentylator pracuje przy ([\d.,e+-]+) m³\/h/);
+  const q3 = num(c3, /Wentylator pracuje przy ([\d.,e+-]+)(?: ± [\d.,e+-]+)? m³\/h/);
   check(q3 > 0 && c3 !== c2, `the fan from its blades runs at ${q3} m³/h`);
   return c.replace(/\n/g, " | ") + " || " + c2.replace(/\n/g, " | ") + " || " + c3.replace(/\n/g, " | ");
 });
@@ -191,32 +191,35 @@ await t.step(4, "Round the bodies, the wind at 10° angle of attack: lift and si
   return c.replace(/\n/g, " | ");
 });
 
-await t.step(5, "Real air: the law of the wall said, the drag coefficient in range and below the thick air's", async () => {
-  const thick = num(await card(), /Cd ([\d.]+)/);
+// (Real air is on from the start since 26.12.2026, its margin said with it: here it is switched off and on again.)
+await t.step(5, "Real air: how far off it may be said, the drag coefficient in range and below the thick air's", async () => {
+  const c = await card(), cd = num(c, /Cd ([\d.]+)/), pm = num(c, /Cd [\d.]+ ± ([\d.]+)/);
+  await P.screenshot({ path: join(SHOTS, "airflow24-real.png") });
   await click(P, btn(/Prawdziwe powietrze/));
   await sleep(300);
   await click(P, btn(/^\s*Dmuchnij ponownie\s*$/));
-  await P.waitForFunction(() => /prawem ściany tam, gdzie struga przylega/.test(document.body.innerText) && !/Liczenie/.test(document.body.innerText), null, { timeout: 240000 });
+  await P.waitForFunction(() => /Cd [\d.]+ ·/.test(document.body.innerText) && !/Liczenie/.test(document.body.innerText), null, { timeout: 240000 });
   await sleep(800);
-  const c = await card();
-  await P.screenshot({ path: join(SHOTS, "airflow24-real.png") });
-  const cd = num(c, /Cd ([\d.]+)/);
-  check(cd > 0.3 && cd < thick, `real air: Cd ${cd} (thick air ${thick}) - ${c}`);
+  const thick = num(await card(), /Cd ([\d.]+)/);
+  check(cd > 0.3 && pm > 0 && pm < cd && cd < thick, `real air: Cd ${cd} ± ${pm} (thick air ${thick}) - ${c}`);
   await click(P, btn(/Prawdziwe powietrze/));
   await sleep(300);
-  return `Cd ${cd} (thick air ${thick})`;
+  return `Cd ${cd} ± ${pm} (thick air ${thick})`;
 });
 
-await t.step(6, "A finer grid round the bodies: said, the drag coefficient in range", async () => {
-  await click(P, btn(/Gęstsza siatka przy bryłach/));
+await t.step(6, "A finer grid: more cubes, the drag coefficient in range, its margin said", async () => {
+  const cubes = (s) => (s.match(/siatka (\d+)×(\d+)×(\d+)/) ?? []).slice(1).reduce((a, b) => a * Number(b), 1), was = cubes(await card());
+  await click(P, P.locator('button:visible[title="Siatka"]').first());
+  await sleep(300);
+  await click(P, btn(/^\s*Normalna\s*$/));
   await sleep(300);
   await click(P, btn(/^\s*Dmuchnij ponownie\s*$/));
-  await P.waitForFunction(() => /gęściej przy bryłach/.test(document.body.innerText) && !/Liczenie/.test(document.body.innerText), null, { timeout: 400000 });
+  await P.waitForFunction(() => /Cd [\d.]+ ±/.test(document.body.innerText) && !/Liczenie/.test(document.body.innerText), null, { timeout: 400000 });
   await sleep(800);
   const c = await card();
   await P.screenshot({ path: join(SHOTS, "airflow24-finer.png") });
   const cd = num(c, /Cd ([\d.]+)/);
-  check(cd > 0.3 && cd < 3, `finer: ${c}`);
+  check(cd > 0.3 && cd < 3 && cubes(c) > 2 * was, `finer: ${c} (${was} cubes before)`);
   await P.keyboard.press("Escape");
   await sleep(500);
   const left = await P.evaluate(() => window.sg.app.view.overlay.children.filter((o) => /^airflow-/.test(o.name)).length);

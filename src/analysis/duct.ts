@@ -743,3 +743,17 @@ function* ductOnce(grid: Grid, meshes: Meshes, openings: Opening[], opt: DuctOpt
 const CXs = [0, 1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0];
 const CYs = [0, 0, 0, 1, -1, 0, 0, 1, -1, -1, 1, 0, 0, 0, 0, 1, -1, 1, -1];
 const CZs = [0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 1, -1, -1, 1, 1, -1, -1, 1];
+
+/**
+ * How far off the pressure drop (Pa) and a fan's flow (m³/h) may still be: what changed since the same was worked out on
+ * a coarser grid, and what the narrowest place's rounding to whole cubes may do. (Its width told by the flow over the
+ * fastest speed. `rough` null: too coarse for the part to be there at all. Checked on sharp holes in a plate of 3 to 9 cubes, where the drop was 0 to 90% off the textbook's.)
+ */
+export function ductMargin(fine: DuctResult, rough: DuctResult | null): { drop: number; flow: number } {
+  const through = fine.openings.reduce((s, o) => s + Math.max(0, o.flow), 0) / 3600;
+  const narrow = Math.max(1, (Math.sqrt(through / Math.max(fine.fastest.speed, 1e-9)) * 1000) / fine.grid.h);
+  const drop = Math.abs(fine.drop), flow = Math.abs(fine.fan?.flow ?? 0);
+  // (Of a grid too coarse for the part the coarser one's result may be anything: it counts for no more than the drop.)
+  const moved = (a: number, b: number) => Math.min(Math.abs(a), 1.5 * Math.abs(a - b));
+  return { drop: moved(fine.drop, rough?.drop ?? 0) + (0.1 + 2 / narrow) * drop, flow: moved(flow, Math.abs(rough?.fan?.flow ?? 0)) + (0.05 + 1 / narrow) * flow };
+}

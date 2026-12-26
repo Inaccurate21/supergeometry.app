@@ -123,7 +123,7 @@ await t.step(2, "Przez część: top face the inlet, the square over the open en
 
   await P.screenshot({ path: join(SHOTS, "airflow-opening-done.png") });
   const qin = num(c, /Wlot 1: [\d.,]+ m\/s [^·]*· ([\d.,]+) m³\/h/), qout = num(c, /Wylot 1: [\d.,]+ m\/s [^·]*· ([\d.,]+) m³\/h/);
-  const drop = num(c, /Spadek ciśnienia wlot → wylot ([-\d.,e+]+) Pa/);
+  const drop = num(c, /Spadek ciśnienia wlot → wylot ([-\d.,e+]+)(?: ± [\d.,e+]+)? Pa/);
   const lines = await P.evaluate(() => { const l = window.sg.app.view.overlay.children.find((o) => o.name === "airflow-lines"); return l ? l.geometry.getAttribute("position").count / 2 : 0; });
   check(qin > 0 && Math.abs(qin - qout) < 0.08 * qin, `in ${qin} m³/h, out ${qout} m³/h`);
   check(drop > 0, `pressure drop ${drop} Pa`);

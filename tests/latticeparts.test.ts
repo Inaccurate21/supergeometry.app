@@ -41,6 +41,7 @@ const cases: Record<string, Omit<LatticeInput, "dims">> = {
   "round a block": { ...T, wrap: true, steps: 160, tail: 0.25 },
   "its walls where they are": { ...T, wrap: true, steps: 160, tail: 0.25, regular: true, tau0: 0.51, walls: links },
   "the law of the wall": { ...T, wrap: true, steps: 160, tail: 0.25, regular: true, tau0: 0.502, wallDist: wallDistances(dims, T.kind), attachedAlong: [1, 0, 0] },
+  "the law of the wall, its walls where they are": { ...T, wrap: true, steps: 160, tail: 0.25, regular: true, tau0: 0.502, walls: links, wallDist: wallDistances(dims, T.kind), attachedAlong: [1, 0, 0] },
   "a duct": { ...D, steps: 160, regular: true, tau0: 0.505, inRho, mix2: mixingLengths(dims, D.kind, 1.2), wallDist: wallDistances(dims, D.kind) },
   "a duct till it settles": { ...D, steps: 3000, tau0: 0.6, inRho, settle, ramp: 200 },
   "a fan": { kind: open, steps: 200, regular: true, tau0: 0.505, fan: { ...fan, swirl: round.map((v) => 20 * v) } },
