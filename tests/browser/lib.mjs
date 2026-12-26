@@ -234,6 +234,8 @@ export function suite(name0) {
       mkdirSync(SHOTS, { recursive: true });
       writeFileSync(join(SHOTS, `${name}.json`), JSON.stringify({ name, when: new Date().toISOString(), url: URL, failed, rows, errors }, null, 1));
       console.log(`\n${name}: ${rows.length - rows.filter((r) => !r.ok).length} of ${rows.length} steps work, ${errors.length} page errors`);
+      // (A set that only calls this ends with it: a step that failed is said in the exit code too.)
+      if (failed) process.exitCode = 1;
       return failed;
     },
   };

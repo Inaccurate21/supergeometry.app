@@ -2,7 +2,7 @@
  * Etap 13 as a hand does it, on a box from Create › Basic solids:
  * 1. Display modes › Views at once › 4: three flat views beside the main one, each with the box drawn in it;
  *    a tap on Front turns the main view to look from the front;
- * 2. Units & grid › 3D printer: a tap on the "0.4 · PETG" profile sets the play for fits to its 0.25 mm;
+ * 2. 3D printing & slicer › 3D printer: a tap on the "0.4 · PETG" profile sets the play for fits to its 0.25 mm;
  * 3. More › Notes by hand: a stroke drawn with the mouse across the box is kept in the project, on the box;
  *    Wipe all notes takes it away;
  * 4. File › Export › Web page (3D preview): the page it gives, opened on its own, draws the box and asks nothing
@@ -113,7 +113,7 @@ await t.step(2, "3D printer profile 0.4 · PETG: play for fits 0.25", async () =
   await desk();
   await click(P(), rightBtn("settings"));
   await sleep(400);
-  await click(P(), P().locator("#popover .pop-nav:visible", { hasText: /^\s*Jednostki i siatka/ }).first());
+  await click(P(), P().locator("#popover .pop-nav:visible", { hasText: /^\s*Druk 3D i slicer/ }).first());
   await sleep(400);
   await click(P(), P().locator(".print-profile-list .chip", { hasText: "0.4 · PETG" }));
   await sleep(300);

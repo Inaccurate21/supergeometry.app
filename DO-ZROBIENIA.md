@@ -741,7 +741,7 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
       płyta) od prędkości względnej powietrza; zawsze z prawdziwym powietrzem. Test: prawa podobieństwa wentylatorów –
       2× obroty → przepływ ×1,98, ciśnienie ×3,99; 3 łopatki dają mniej niż 5; łopatki płasko nie pchają. Model
       tarczy z elementów łopatek, nie kształt 3D łopatki.
-      Wzajemny wpływ łopatek i straty na końcach – zrobione 26.12 (po 1.10.49): siła nośna łopatki w rzędzie z dokładnego
+      Wzajemny wpływ łopatek i straty na końcach – zrobione 26.12 (wydane w 1.10.50.0): siła nośna łopatki w rzędzie z dokładnego
       wzoru dla płaskich płytek (sprawdzony rachunkiem na wirach: różnica poniżej 1%), na końcach ubytek Prandtla, gdy
       wokół jest miejsce; ściana tuż przy końcach go znosi (szczeliny węższej niż komórka siatki nie widać). 4× więcej
       łopatek → ciśnienie ×2,1, a nie ×4. blades.test 12/12, duct.test 29/29.
@@ -939,7 +939,7 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
 - Testy w Node: dodana zależność deweloperska wabt (Apache-2.0) do budowania przykładowego modułu .wat → .wasm.
 
 ## Pomysł właściciela (26.12): bryła naciska na bryłę
-- [x] Wariant obciążenia w Wytrzymałości i Analizie naprężeń (26.12, po 1.10.49): „Obciążenie od” → „Bryła, która
+- [x] Wariant obciążenia w Wytrzymałości i Analizie naprężeń (26.12, wydane w 1.10.50.0): „Obciążenie od” → „Bryła, która
   naciska”. Wybiera się bryłę naciskającą (gdy są tylko dwie, program bierze drugą sam) i miejsce: tak jak stoi albo
   wskazane na części. Jak mocno: własny ciężar (materiał bryły lub wpisane kg; grawitacja Ziemi, Księżyca, Marsa,
   własna), siła w N, upadek (wysokość wzięta z projektu lub wpisana), uderzenie (prędkość). Miejsce styku ze spotkania
@@ -959,7 +959,7 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   najmniej jedną ścianę” (żadna kostka nie trafiała w ściankę). Sprawdzone: wspornik 100 × 20 × 0,5 – ugięcie 2% od
   teorii belki, naprężenie przy utwierdzeniu 4%, rozciąganie 2%; skrzynka 400 × 600 × 250 rozwiązana w sekundę;
   model właściciela (~7 tys. trójkątów) ok. 50 s. Testy feashell.test, thinwalls.real nr 2–3.
-- [x] Część mieszana (26.12, po 1.10.49): cienkie ścianki jako powłoka w środku ich grubości, grube miejsca kostkami,
+- [x] Część mieszana (26.12, wydane w 1.10.50.0): cienkie ścianki jako powłoka w środku ich grubości, grube miejsca kostkami,
   połączone (ścianka na krawędzi trzyma się kostek przesuwem i obrotem) – w obu narzędziach (Analiza naprężeń,
   Wytrzymałość, także wydruk z wypełnieniem). feamixed.test 11/11: płytka 1 mm z bloku −2,5% od teorii belki, z
   połowy wysokości bloku −2,8%, blok na końcu trzymanej płytki −1,4%, słupek na płytce +2,6%, obudowa 1,5 mm z blokiem
@@ -986,7 +986,7 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   daje sensowny wynik (wcześniej wychodziły bzdury albo brak liczb).
 - [x] „Co to znaczy?” – okno z wyjaśnieniami i rysunkami (unieruchomienie, naciskane, obciążenie, współczynnik
   bezpieczeństwa, wloty, wyloty…) i karta podpowiedzi, co stuknąć; × wyłącza ją na stałe.
-- [x] Spadek ciśnienia na wąskim wylocie (26.12, po 1.10.49): struga za ostrą krawędzią jeszcze się zwęża i tam ginie
+- [x] Spadek ciśnienia na wąskim wylocie (26.12, wydane w 1.10.50.0): struga za ostrą krawędzią jeszcze się zwęża i tam ginie
   większość ciśnienia, a liczenie kończyło się w samym wylocie. Teraz przy wylocie węższym niż 0,6 wlotu (lub
   wentylatora) liczy się razem z częścią kawałek otoczenia za nim (2 szerokości dalej, 1,5 na boki). Wobec wzoru na
   ostrą krawędź (Cd 0,61): otwór 9,6 kostki −31% → −4% (prawdziwe powietrze −35% → +4%), otwór 4,8 kostki −56% → −43%
