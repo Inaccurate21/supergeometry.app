@@ -1,0 +1,17 @@
+{
+ "version": "1.10.51.0",
+ "date": "2026-12-26",
+ "notes": {
+  "pl": [
+   "Przepływ powietrza, „Za wylotami”: struga i dym dochodzą do samego końca. Przy dużej odległości zatrzymywały się tuż za wylotem, jakby trafiły na ścianę.",
+   "Przepływ powietrza z zadanym wydatkiem w m³/h: wchodzi dokładnie tyle powietrza, ile ustawisz, i tyle samo podaje wynik."
+  ],
+  "en": [
+   "Air flow, Behind the outlets: the stream and the smoke go on to the far end. With a far distance set they stopped just past the outlet, as if they had met a wall.",
+   "Air flow with a flow set in m³/h: exactly that much air goes in, and the result says the same number."
+  ]
+ },
+ "zip": "supergeometry-update-1.10.51.0.zip",
+ "apk": "supergeometry.apk",
+ "apkVersion": "0.10.21.0"
+}
