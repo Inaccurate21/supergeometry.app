@@ -1,0 +1,23 @@
+{
+ "version": "1.10.50.0",
+ "date": "2026-12-26",
+ "notes": {
+  "pl": [
+   "Wytrzymałość i Analiza naprężeń: jedna bryła może naciskać na drugą – Obciążenie od › Bryła, która naciska. Naciska tam, gdzie stoi, albo we wskazanym miejscu: własnym ciężarem (Ziemia, Księżyc, Mars albo własna grawitacja), siłą, po upadku z wysokości albo uderzając z prędkością. Animacja pokazuje, jak spada, naciska i odbija się.",
+   "Wytrzymałość części w jednym miejscu cienkich, a w innym grubych: cienkie ścianki i grube miejsca są liczone każde po swojemu i połączone.",
+   "Przepływ powietrza: spadek ciśnienia na wąskim wylocie wychodzi dużo bliżej wzorów z podręczników.",
+   "Wentylator podany łopatkami: liczy się wpływ łopatek na siebie i straty na ich końcach.",
+   "Gdy na ekranie jest wynik wytrzymałości, dotknięcie części wybiera dotkniętą ścianę, a nie inną albo żadną."
+  ],
+  "en": [
+   "Strength and Stress Analysis: a body can press on another one - Load from › A body that presses. It presses where it stands or where you tap: with its own weight (Earth, Moon, Mars or your own gravity), with a force, dropped from a height or hitting at a speed. The animation shows it fall, press and bounce back.",
+   "Strength of parts that are thin in one place and thick in another: thin walls and thick places are each worked out their own way, and joined.",
+   "Air flow: the pressure lost at a narrow outlet comes out much closer to the textbook rules.",
+   "A fan given by its blades: the blades' effect on each other and the loss at their ends are counted.",
+   "With a strength result on the screen, a tap on the part picks the face you tap, not another one or none."
+  ]
+ },
+ "zip": "supergeometry-update-1.10.50.0.zip",
+ "apk": "supergeometry.apk",
+ "apkVersion": "0.10.21.0"
+}
