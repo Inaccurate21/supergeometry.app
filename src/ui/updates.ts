@@ -19,6 +19,24 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-26",
+    version: "1.10.49.0",
+    added: [
+      "Air flow: the stream is followed on past the outlet - how far is a setting - with a coloured slice through the air, the number of lines, the smoke and the speed shown to set; its progress is on the page, with a Stop button.",
+      "Strength: 30 more materials - structural, stainless and high-strength steels, aluminium, woods and more - in both strength tools, and \"What the words mean\", with what holding a face is for.",
+      "Fillet: a radius of its own at points along the edge, and a different one on each side. Coil: on a cone or as a flat spiral. Pipe: square or three-sided. Draft: both ways from a plane. Shell: walls outside or on both sides. Replace Face: onto a curved face.",
+      ".f3d files: more of the timeline comes in as steps you can change - the kinds above, threads in holes, texts raised on round faces, patterns that turn along their path, mirrored and scaled moves.",
+      ".rvt files: round walls joined at their corners, round mullions, rails that follow a round curtain wall, nosings along the sides of open treads; a project put in a .zip with the files it links comes in with each in its place.",
+      "2D design: moving pictures of what 74 tools do, and Offset to both sides at once.",
+    ],
+    fixed: [
+      "The Browser panel stays as you left it, open or closed, when the app starts again.",
+      "Mesh to Solid: rounded corners come out as true balls, and much faster; hair-thin triangles in an STL no longer leave a damaged body.",
+      "DWG: the views on a sheet are cut to their frames, hatches and dimensions too; slanted and perspective views come in.",
+      "A drawing's own words are in Polish in its SVG and DXF files too; the numbers in Move follow Undo in a sketch; closed drawings no longer hold on to memory.",
+    ],
+  },
+  {
     date: "2026-12-24",
     added: [
       "In a sketch, tap a line, a point or a circle's centre, then an edge of the face you are drawing on, and type how far apart they are. The distance stays when the body changes. Parallel, Perpendicular, Tangent and the others work with an edge too.",
