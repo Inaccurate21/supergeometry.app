@@ -20,6 +20,19 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: "2026-12-26",
+    version: "1.10.52.0",
+    added: [
+      "Air flow is worked out on the graphics card, on a computer and on a phone that allows it, or on several processor cores. Worked out on picks by itself or by your choice, and the result says what it ran on and how long it took.",
+      "Air flow results say how far off they may be: a ± at the drag, the force, the pressure drop and the fan's flow. A denser grid usually makes it smaller, and there is a very dense one for graphics cards.",
+      "Smoother air: soft smoke, streaks with a tail or specks, coloured by speed or in one colour, and lines with light running along them with the air. The choice is remembered.",
+    ],
+    fixed: [
+      "Drag of a body in the wind comes out closer to measured values: the tunnel is wider and the real outline is counted. Streamlined shapes still come out too high.",
+      "Air flow: real air is on from the start, so the coarse grid takes a little longer. Denser grid by the bodies is gone, as it spoiled the pressure behind them; the denser grids take its place.",
+    ],
+  },
+  {
+    date: "2026-12-26",
     version: "1.10.51.0",
     fixed: [
       "Air flow, Behind the outlets: the stream and the smoke go on to the far end. With a far distance set they stopped just past the outlet, as if they had met a wall.",

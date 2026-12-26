@@ -1002,7 +1002,7 @@ Odpowiedź: tak, ale strona w przeglądarce na laptopie nie może sama uruchomi�
   ostrą krawędź (Cd 0,61): otwór 9,6 kostki −31% → −4% (prawdziwe powietrze −35% → +4%), otwór 4,8 kostki −56% → −43%
   (prawdziwe −51% → −18%), 9 kostek przy 1/16 pola −38% → −13%. duct.test. Czas liczenia do 1,5 raza dłuższy.
 
-## Przepływ powietrza: szybkość, dokładność, wygląd (26.12, prośba właściciela) – zrobione, po 1.10.51.0, do listy zmian następnego wydania
+## Przepływ powietrza: szybkość, dokładność, wygląd (26.12, prośba właściciela) – zrobione (wydane w 1.10.52.0)
 - [x] **Karta graficzna i rdzenie** (`latticeGpu.ts`, `latticeParts.ts`, `latticeWorker.ts`, `latticeFast.ts`): „Obliczane na” – samo wybiera
   (karta graficzna, a gdy jej nie ma: rdzenie), karta, kilka rdzeni, jeden rdzeń; zapamiętane; wynik mówi, na czym i ile sekund.
   Rdzenie: wynik ten sam co do bitu, tutaj 1,6–2 × szybciej na 4 rdzeniach. Karta: ten sam wynik w granicach pojedynczej precyzji.
