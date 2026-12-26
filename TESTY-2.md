@@ -32,7 +32,7 @@ Zadanie: `ZADANIE-TESTY-2.md`. Wynik: `—` (jeszcze nie), `działa`, `poprawion
 |---|---|---|---|---|
 | 1 | Telefon | start aplikacji, okno startowe mieści się | działa | Test: the start window fits the screen and closes by a tap |
 | 2 | Telefon | górny pasek: wszystkie przyciski na ekranie | nie działa | nie działa przy 390 px szerokości strony (u właściciela, ok. 550 px, mieści się; z Roboto mieści się od 540 px): Historia i Więcej poza ekranem - menu Więcej nieosiągalne; do decyzji (DO-ZROBIENIA). |
-| 3 | Telefon | dolny pasek: podpisy całe | nie działa | nie działa przy 390 px (z Roboto całe od 412 px; u właściciela w porządku): podpisy ucięte; do decyzji (DO-ZROBIENIA). |
+| 3 | Telefon | dolny pasek: podpisy całe | nie działa | nie działa przy 390 px (z Roboto całe od 412 px; u właściciela w porządku): podpisy ucięte; właściciel 26.12: zostaje jak jest. |
 | 4 | Telefon | menu dolnego paska otwierają się dotknięciem i mieszczą się | działa | Test: each opened by a tap, its list on the screen (scrolls inside): Swobodna forma (7: Prostopadłościan…), Przekształć (7: Przesuń/obróć…), Konstrukcja (3: Płaszczyzna ▾…), Modyfikuj (11: Zaokrąglenie…), Połącz (4: Odejmij…), Utwórz (44: Wyciągnij…), Więcej (10: Sprawdź ▾…) |
 | 5 | Telefon | szkic: prostokąt dwoma dotknięciami | działa | Test: Szkic › XY › Rysuj › Prostokąt, two taps: a rectangle (the sketch says "Brakuje 4 wymiarów lub wiązań") |
 | 6 | Telefon | klawiatura numeryczna na ekranie: wymiar dotknięciami | działa | Test: ⌫ ×4, 4, 0 on the pad: the box reads 40; ↵ sets it (the sketch says "Brakuje 3 wymiarów lub wiązań") |
